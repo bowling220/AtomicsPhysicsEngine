@@ -1,12 +1,19 @@
-// All sound is made here from noise and sine waves. The GPU says how much is breaking, fizzing and running up the sand
-// near you (sound.comp); rock hits, splashes and steps arrive as single events.
+// The sea, steps and knocks are made here from noise and sine waves. Splashes and moving water are recordings
+// (assets/sound, CC0) played back at a slightly different speed each time so no two sound the same.
+// The GPU says how much is breaking, fizzing and running up the sand near you (sound.comp); rock hits, splashes and
+// steps arrive as single events.
 #pragma once
 #include <windows.h>
 #include <mmsystem.h>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <algorithm>
+#include <string>
 #include <thread>
+#include <vector>
 #pragma comment(lib, "winmm.lib")
 
 struct Sound {
@@ -16,6 +23,14 @@ struct Sound {
   // events: strength, taken by the sound thread
   std::atomic<float> boom{ 0 }, rock{ 0 }, thud{ 0 }, splash{ 0 }, step{ 0 }; std::atomic<bool> stepWet{ false };
 
+  // reads assets/sound: splash_01.wav to splash_15.wav and flow_01.wav to flow_03.wav, 16 bit mono at 44100 Hz.
+  // A missing file only leaves that sound out.
+  void load(const std::wstring& dir) {
+    if (loaded) return; loaded = true;
+    for (int i = 0; i < 15; i++) { wchar_t n[32]; swprintf(n, 32, L"\\splash_%02d.wav", i + 1); wav(dir + n, splashes[i]); }
+    for (int i = 0; i < 3; i++) { wchar_t n[32]; swprintf(n, 32, L"\\flow_%02d.wav", i + 1); wav(dir + n, flows[i]); }
+    for (int i = 0; i < 2; i++) { stream[i].s = &flows[i]; stream[i].pos = i * 9000.f; stream[i].rate = 1; stream[i].loop = true; stream[i].pan = i ? 0.75f : 0.25f; }
+  }
   void start() {
     WAVEFORMATEX f{}; f.wFormatTag = WAVE_FORMAT_PCM; f.nChannels = 2; f.nSamplesPerSec = RATE; f.wBitsPerSample = 16; f.nBlockAlign = 4; f.nAvgBytesPerSec = RATE * 4; ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (waveOutOpen(&out, WAVE_MAPPER, &f, (DWORD_PTR)ready, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) { out = nullptr; return; }   // no sound card: stay silent
@@ -33,7 +48,7 @@ struct Sound {
     if (float e = rock.exchange(0); e > 0) for (int m = 0; m < 5; m++) { static const float ratio[5] = { 1, 1.58f, 2.24f, 2.92f, 4.1f }; const float f0 = 420 + 500 * rnd(); ring(f0 * ratio[m], e * 0.16f / (1 + m), 0.035f / (1 + 0.4f * m), 0, 0.5f); burst = std::max(burst, e * 0.5f); }
     if (float e = boom.exchange(0); e > 0) { ring(34, e, 0.40f, -0.6f, 0.5f); ring(52, e * 0.8f, 0.22f, -1.2f, 0.4f); ring(83, e * 0.5f, 0.10f, -2.f, 0.6f); burst = std::max(burst, e * 1.5f); spl = std::min(1.2f, spl + 0.8f * e); }
     if (float e = thud.exchange(0); e > 0) { ring(70 + 40 * rnd(), e * 0.5f, 0.06f, -0.3f, 0.5f); burst = std::max(burst, e * 0.3f); }
-    if (float e = splash.exchange(0); e > 0) { spl = std::min(1.2f, spl + e); plop = std::min(40.f, plop + e * 30); }
+    if (float e = splash.exchange(0); e > 0) { spl = std::min(1.2f, spl + 0.3f * e); play(&splashes[pick(15)], std::min(2.6f, 1.0f + 2.0f * e), 1.12f - 0.3f * e + 0.12f * rnd(), 0.35f + 0.3f * rnd()); plop = std::min(12.f, plop + e * 8); }
     if (float e = step.exchange(0); e > 0) { foot = e; footWet = stepWet; footT = 0; if (footWet) plop += 4; }
     for (int i = 0; i < n; i++) {
       for (int k = 0; k < 8; k++) lv[k] += (want[k] - lv[k]) * dt * 9;
@@ -42,9 +57,14 @@ struct Sound {
       for (int s = 0; s < 2; s++) { const float a = lv[s], c = cut(140 + 1500 * a); float& p = low[s][0]; float& q = low[s][1]; p += ((s ? wr : wl) - p) * c; q += (p - q) * c; (s ? r : l) += q * (1.8f + 3.0f * a) * (0.03f + a); }
       // the sheet of water running up the sand, and foam: thin bright noise
       hp[0] += (wl - hp[0]) * cut(2600); hp[1] += (wr - hp[1]) * cut(2600); slow += (noise() - slow) * cut(3); const float flick = 0.8f + 12 * slow; l += (wl - hp[0]) * (0.16f * lv[4] + 0.05f * lv[2]) * flick; r += (wr - hp[1]) * (0.16f * lv[5] + 0.05f * lv[3]) * flick;
-      // single bubbles popping: a bubble of radius r rings at 3.26 / r hertz (Minnaert)
-      if (rnd() < (lv[2] + lv[3]) * 260 * dt) { const float rad = 0.0006f + 0.0016f * rnd() * rnd(); ring(3.26f / rad, 0.012f + 0.03f * rnd(), 0.004f + rad * 2, 0.4f, lv[3] / (lv[2] + lv[3] + 1e-4f) * 0.6f + 0.4f * rnd()); }
-      if (plop > 0 && rnd() < plop * 9 * dt) { const float rad = 0.003f + 0.010f * rnd(); ring(3.26f / rad, 0.10f, 0.020f + rad, 2.5f, 0.3f + 0.4f * rnd()); plop -= 1; } plop = std::max(0.f, plop - dt * 4);
+      // foam popping: short clicks of bright noise with no pitch. Bubbles that ring as pure tones sounded like a bell.
+      if (rnd() < (lv[2] + lv[3]) * 220 * dt) { crack = std::max(crack, 0.03f + 0.07f * rnd()); crackPan = lv[3] / (lv[2] + lv[3] + 1e-4f); }
+      crack *= 1 - dt / 0.0018f; l += (wl - hp[0]) * crack * (1.2f - crackPan); r += (wr - hp[1]) * crack * (0.2f + crackPan);
+      // drops falling back after a splash or a wet step: small recorded splashes, played faster so they sound smaller
+      if (plop > 0 && rnd() < plop * 3 * dt) { static const int drops[5] = { 5, 8, 9, 13, 14 }; play(&splashes[drops[pick(5)]], 0.08f + 0.12f * rnd(), 1.25f + 0.4f * rnd(), 0.25f + 0.5f * rnd()); plop -= 1; } plop = std::max(0.f, plop - dt * 4);
+      // water on the move near you (foam and run-up): two recorded streams, louder the more is moving
+      { const float m = std::min(1.f, 0.8f * (lv[2] + lv[3]) + 1.2f * (lv[4] + lv[5])); flowLv += (m - flowLv) * dt * 3; for (auto& v : stream) { v.amp = 0.45f * flowLv; const float x = v.next(); l += x * (1 - v.pan); r += x * v.pan; } }
+      for (auto& v : plays) if (v.s) { const float x = v.next(); l += x * (1 - v.pan); r += x * v.pan; }
       // splash, knocks, digging, steps: short shaped noise
       mid[0] += (wl - mid[0]) * cut(2200); mid[1] += (mid[0] - mid[1]) * cut(350); const float band = mid[0] - mid[1]; spl *= 1 - dt * 5; burst *= 1 - dt * 45; float b = band * (1.6f * spl + 1.2f * burst); gritt += (rnd() - gritt) * cut(60); b += (wr - hp[1]) * 0.5f * lv[7] * gritt;
       if (foot > 0) { footT += dt; const float e = std::min(footT / 0.012f, 1.f) * std::exp(-std::max(0.f, footT - 0.012f) / (footWet ? 0.07f : 0.045f)); b += (footWet ? band * 1.1f : band * 0.5f + (wl - hp[0]) * 0.25f * (gritt + 0.5f)) * foot * e; if (footT > 0.5f) foot = 0; }
@@ -56,6 +76,26 @@ struct Sound {
   }
 
 private:
+  struct Clip { std::vector<float> d; };
+  struct Play {            // one recording being played
+    const Clip* s = nullptr; float pos = 0, rate = 1, amp = 0, pan = 0.5f; bool loop = false;
+    float next() {
+      if (!s || s->d.size() < 2) { s = loop ? s : nullptr; return 0; }
+      const size_t n = s->d.size(); size_t i = (size_t)pos; const float f = pos - i, a = s->d[i % n], b = s->d[(i + 1) % n]; pos += rate;
+      if (pos >= n - 1) { if (loop) pos -= n - 1; else s = nullptr; }
+      return (a + (b - a) * f) * amp;
+    }
+  } plays[16], stream[2];
+  Clip splashes[15], flows[3]; bool loaded = false; int nextPlay = 0; float crack = 0, crackPan = 0.5f, flowLv = 0;
+  int pick(int n) { return std::min(n - 1, int(rnd() * n)); }
+  void play(const Clip* c, float amp, float rate, float pan) { if (c->d.empty()) return; plays[nextPlay] = { c, 0, rate, amp, pan, false }; nextPlay = (nextPlay + 1) % 16; }
+  static void wav(const std::wstring& path, Clip& c) {   // 16 bit PCM; the first channel if there are more
+    FILE* f = _wfopen(path.c_str(), L"rb"); if (!f) return; std::vector<uint8_t> b; uint8_t t[65536]; size_t k; while ((k = fread(t, 1, sizeof t, f)) > 0) b.insert(b.end(), t, t + k); fclose(f);
+    if (b.size() < 44 || memcmp(b.data(), "RIFF", 4) || memcmp(b.data() + 8, "WAVE", 4)) return; int ch = 1, bits = 16; size_t p = 12;
+    while (p + 8 <= b.size()) { uint32_t len; memcpy(&len, &b[p + 4], 4); if (!memcmp(&b[p], "fmt ", 4) && p + 24 <= b.size()) { ch = b[p + 10] | b[p + 11] << 8; bits = b[p + 22] | b[p + 23] << 8; }
+      if (!memcmp(&b[p], "data", 4)) { if (bits != 16 || ch < 1) return; const size_t n = std::min<size_t>(len, b.size() - p - 8) / (2 * ch); c.d.resize(n); for (size_t i = 0; i < n; i++) { int16_t v; memcpy(&v, &b[p + 8 + i * 2 * ch], 2); c.d[i] = v / 32768.f; } return; }
+      p += 8 + len + (len & 1); }
+  }
   struct Voice { float f = 0, amp = 0, len = 1, up = 0, ph = 0, pan = 0.5f; } voice[48]; int next = 0; uint32_t seed = 2463534242u;
   float lv[8] = {}, low[2][2] = {}, hp[2] = {}, mid[2] = {}, out1[2] = {}, out2[2] = {}, slow = 0, gritt = 0, burst = 0, spl = 0, plop = 0, foot = 0, footT = 0; bool footWet = false;
   HWAVEOUT out = nullptr; HANDLE ready = nullptr; WAVEHDR head[BLOCKS] = {}; int16_t pcm[BLOCKS][BLOCK * 2] = {}; std::thread th; std::atomic<bool> on{ false };

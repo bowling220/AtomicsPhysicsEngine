@@ -576,7 +576,7 @@ static bool startContext(HWND engineWindow, const std::wstring& docsDir, bool te
 static void showGame(Game* g) {
   if (!testing && game != g) g->give(); game = g; editing = menuOpen = false; ready = true;
   fit(); ShowWindow(hwnd, SW_SHOW); SetFocus(hwnd); in = {}; ui.mDown=ui.mPressed=ui.mReleased=false;
-  if (!testing) { mouseTo(hwnd); capture(true); game->sound.start(); }
+  if (!testing) { mouseTo(hwnd); capture(true); game->sound.load(docs + L"\\..\\assets\\sound"); game->sound.start(); }
   game->last = now();
 }
 
