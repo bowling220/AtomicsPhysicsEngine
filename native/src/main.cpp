@@ -1314,6 +1314,7 @@ static void drawUI(int vpX, int vpY, int vpW, int vpH) {
     if (ui.button("Quit",false)) running=false;
     const char* tip = planetHover ? "Hold LMB pick up sand, let go to drop it   1-4 ground   Space take off, F land   U picture quality   Delete editor" : "Enter or click the card to play   WASD move   M menu   Delete editor";
     ui.text(m.x+26,m.y+m.h-31,msgT > 0 ? msg.c_str() : tip,0.61f,0.76f,0.82f);
+    { const char* credit = "NVIDIA DLSS by NVIDIA"; ui.text(m.x+m.w-26-ui.textW(credit),m.y+m.h-31,credit,0.61f,0.76f,0.82f); }   // the credit NVIDIA's DLSS licence asks for in a game's credits
     ui.end(); return;
   }
   if (!editor) {

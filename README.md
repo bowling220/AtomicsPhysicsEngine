@@ -73,7 +73,12 @@ You need:
 
 How the engine works, file by file, is in [docs/DIRECTION.md](docs/DIRECTION.md).
 
+## Licence
+
+Free and open source. The code is under the [MIT licence](LICENSE). NVIDIA DLSS and the third-party assets keep their own terms, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Credits
 
-- NVIDIA DLSS by NVIDIA. The upscaler is a choice on the Picture page of the Esc menu; on other cards the engine uses its own upscaler.
+- NVIDIA DLSS by NVIDIA. It is a choice on the Picture page of the Esc menu and works on NVIDIA RTX cards; on other cards the engine uses its own upscaler.
 - Trees from Poly Haven (CC0) and plants from Geo-Scatter.
+- Bucket, cup, stick and crate models generated with Meshy AI.
