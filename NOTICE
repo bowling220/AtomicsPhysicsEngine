@@ -1,0 +1,11 @@
+What this licence does not cover
+
+This licence covers the source code, shaders, build script and tools written
+for this project. It does not cover:
+
+- NVIDIA DLSS (nvngx_dlss.dll, and the DLSS SDK files a builder downloads into
+  native/dlss). These belong to NVIDIA Corporation and are used under the
+  NVIDIA RTX SDKs licence (NVIDIA_DLSS_LICENSE.txt in the game download). They
+  are not open source and this licence does not apply to them.
+- Third-party models, textures and other assets. Each is under its own terms,
+  listed in THIRD_PARTY_NOTICES.md.

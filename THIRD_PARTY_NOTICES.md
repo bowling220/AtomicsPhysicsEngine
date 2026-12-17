@@ -1,6 +1,6 @@
 # Third-party notices
 
-Atomics Physics Engine is free and open source. Its own code is under the MIT licence in [LICENSE](LICENSE). The parts below come from others and keep their own terms. The MIT licence does not apply to them.
+Atomics Physics Engine is free and open source. Its own code is under the MIT licence in [LICENSE](LICENSE). The parts below come from others and keep their own terms. The MIT licence does not apply to them (see also [NOTICE](NOTICE)).
 
 ## NVIDIA DLSS
 
