@@ -1,0 +1,287 @@
+// How things look: light on sand, rocks and other bodies, above and under water. Used by every fragment shader that draws the world.
+#include "view.glsl"
+#include "bodies.glsl"
+float pxLong = 0.0;                   // its longer side
+float px;                              // size of this pixel on the surface it shows (m)
+
+layout(constant_id = 1) const bool UNDER = false;   // every drawing shader is built twice: for an eye above the water and for one below
+bool isUnder() { return UNDER; }
+const vec3 ABSORB = vec3(0.46, 0.105, 0.075);   // per metre: water swallows red first
+
+// small wind ripples the grid cannot hold: g = slope, H = second derivatives (xx, zz, xz) for the caustics
+void ripples(vec2 p, float strength, out vec2 g, out vec3 H) {
+  g = vec2(0.0); H = vec3(0.0);
+  for (int i = 0; i < 9; i++) {
+    float f = float(i), l = 0.95 * pow(0.74, f), k = 2.0 * PI / l, fade = MAP == 2 ? clamp(l / (max(px, pxLong * 0.8) * 5.0) - 0.7, 0.0, 1.0) : clamp(l / (px * 4.0) - 0.5, 0.0, 1.0); if (fade <= 0.0) break;
+    float a = 0.35 + sin(f * 2.4 + 1.0) * 1.15; vec2 d = vec2(cos(a), sin(a));
+    float ph = dot(d, p) * k - sqrt(G * k + 7e-5 * k * k * k) * pc.g.time + f * 1.9 + 2.1 * sin(dot(p, vec2(-d.y, d.x)) * k * 0.31 + f), s = 0.030 * strength * fade;
+    g += s * cos(ph) * d; H -= s * k * sin(ph) * vec3(d.x * d.x, d.y * d.y, d.x * d.y);
+  }
+}
+
+// caustics: how strongly the sun rays bent by the surface above converge at p, `depth` metres down. The surface is the
+// simulated waves plus the ripples; where its curvature brings rays together the light is stronger.
+float focusAt(vec2 p, float depth) {
+  vec3 R = refract(-pc.g.sun, vec3(0, 1, 0), 0.75), H; vec2 up = p - R.xz / max(-R.y, 0.2) * depth, gg; ripples(up, smoothstep(0.0, 0.12, depth), gg, H);
+  if (px < 0.1 && inWinBy(up, 1.5, 1.0)) {
+    vec2 a = bil(pc.g.DW, up + vec2(2.0 * DX, 0)).yz - bil(pc.g.DW, up - vec2(2.0 * DX, 0)).yz, b = bil(pc.g.DW, up + vec2(0, 2.0 * DX)).yz - bil(pc.g.DW, up - vec2(0, 2.0 * DX)).yz;
+    H += clamp(vec3(a.x, b.y, 0.5 * (a.y + b.x)) / (4.0 * DX), vec3(-2.0), vec3(2.0)) * 0.35;
+  }
+  H *= 0.8 * depth; float J = abs((1.0 - H.x) * (1.0 - H.y) - H.z * H.z); return mix(min(0.55 / max(J, 0.16), 3.2) + 0.25, 1.0, smoothstep(0.6, 2.5, depth));
+}
+
+// ---- shadows
+// How much of the sun a body leaves free: follow the ray towards the sun to where it comes closest to the body, and compare that
+// distance with the width of the sun's disc seen from here. No noise, and one answer near and far, so edges are smooth.
+float bodyShade(int id, vec3 o) {
+  Body b = getBody(pc.g.B[pc.b], id); if (b.type == 0) return 1.0; vec3 S = pc.g.sun, c = drawPosition(b) - o; float m = dot(c, S), rb = reach(b), soft = 0.0105 * max(m, 0.0) + 0.8 * px + 0.0015, side = dot(c, c) - m * m;
+  if (m < -rb || side > (rb + soft) * (rb + soft)) return 1.0;
+  if (b.type == SHOVEL) { float t; vec3 x; return rayBodyAt(b, c + o, o, S, t, x) ? 0.0 : 1.0; }
+  mat3 R = rot(b.q); vec3 a = (-c * R) / b.r, e = (S * R) / b.r; float lo = max(0.0, m - rb), hi = m + rb; if (hi <= 0.0) return 1.0; vec4 g = vec4(0.0);
+  for (int i = 0; i < 7; i++) { float t = 0.5 * (lo + hi); g = gauge(b, a + e * t); if (dot(g.xyz, e) > 0.0) hi = t; else lo = t; }
+  return smoothstep(-soft, soft, (g.w - 1.0) / max(length(g.xyz / b.r), 1e-4));
+}
+// trees: splatted once per sun position into a map that is slid along the sunlight to y = 0, so any height can look itself up
+float treeTap(ivec2 c, float y) { float top = float(pc.g.TSH.d[(c.x & 2047) + 2048 * ((c.y + 1000 * NZ) % NZ)]) / 256.0 - 8.0; return top > y ? 0.0 : 1.0; }
+float treeSoft(ivec2 i, vec2 t, float y) { return mix(mix(treeTap(i, y), treeTap(i + ivec2(1, 0), y), t.x), mix(treeTap(i + ivec2(0, 1), y), treeTap(i + ivec2(1, 1), y), t.x), t.y); }
+bool treeFar(vec3 p) { return !MOSS_TREES || MAP != 1 || p.x < 20.0 || p.x > 118.0; }
+// on the planet: a map of the crowns' shadows on the ground round you, 1024 cells of 20 cm (tree.comp, k = 6)
+float woodShade(vec2 p) {
+  if (MAP != 2 || PL.shNow.w == 0) return 1.0; vec2 a = p / 0.2 - vec2(PL.shNow.xy) - 0.5; float e = min(min(a.x, a.y), min(1022.0 - a.x, 1022.0 - a.y)); if (e < 0.0) return 1.0;
+  ivec2 i = ivec2(a); vec2 t = a - vec2(i); int n = i.x + 1024 * i.y + PL.shNow.z * 1048576; U1 m = pc.g.TSH; vec4 v = uintBitsToFloat(uvec4(m.d[n], m.d[n + 1], m.d[n + 1024], m.d[n + 1025])); return mix(1.0, mix(mix(v.x, v.y, t.x), mix(v.z, v.w, t.x), t.y), min(e / 60.0, 1.0));
+}
+float treeShadeAt(vec3 p, float up) {   // up: how far above p something has to be to count
+  if (MAP == 2) return woodShade(p.xz);
+  if (treeFar(p)) return 1.0; vec3 S = pc.g.sun; vec2 q = (p.xz - S.xz / max(S.y, 0.06) * p.y) / DX; float v = 0.0;
+  const vec2 O[5] = vec2[](vec2(0.0), vec2(1.7, 0.6), vec2(-0.6, 1.7), vec2(-1.7, -0.6), vec2(0.6, -1.7));
+  for (int k = 0; k < 5; k++) { vec2 a = q + O[k] - 0.5; ivec2 i = ivec2(floor(a)); v += treeSoft(i, a - vec2(i), p.y + up); } return v / 5.0;
+}
+float treeShade1(vec3 p, float up) { if (MAP == 2) return woodShade(p.xz); if (treeFar(p)) return 1.0; vec3 S = pc.g.sun; vec2 a = (p.xz - S.xz / max(S.y, 0.06) * p.y) / DX - 0.5; ivec2 i = ivec2(floor(a)); return treeSoft(i, a - vec2(i), p.y + up); }
+float treeShade0(vec3 p, float up) { if (MAP == 2) return woodShade(p.xz); if (treeFar(p)) return 1.0; vec3 S = pc.g.sun; return treeTap(ivec2(floor((p.xz - S.xz / max(S.y, 0.06) * p.y) / DX)), p.y + up); }   // one look only
+float treeShade(vec3 p) { return px > 0.04 ? treeShade1(p, 0.12) : treeShadeAt(p, 0.12); }
+// march towards the sun over the ground, then ask the bodies and the trees that can reach this spot (not body `self`)
+float sunVisible(vec2 p, float y, int self) {
+  vec3 S = pc.g.sun; if (S.y < 0.01) return 0.0;
+  float v = treeShade(vec3(p.x, y, p.y)); if (v <= 0.0) return 0.0;
+  if (px < 0.12) {
+    float t = 0.03, j = hash3(speckle(gl_FragCoord.xy), 3).x, w = 1.0;
+    for (int i = 0; i < int(pc.g.opt[1].x); i++) { float tt = t * (1.0 + 0.45 * j); vec2 q = p + S.xz * tt; if (!inWin(q)) break; float h = y + 0.006 + S.y * tt - (tt > 0.3 ? pc.g.DS.d[idx(ivec2(floor(q / DX)))].x : bil(pc.g.DS, q).x); w = min(w, 0.5 + 18.0 * h / tt); if (w <= 0.0) return 0.0; t *= pc.g.opt[1].y; }
+    v *= w;
+  }
+  vec2 key = (p - S.xz / max(S.y, 0.06) * y) / (16.0 * DX); ivec2 T = ivec2(NX / 16, NZ / 16), c = (ivec2(floor(key)) + 10000 * T) % T; uint at = 8u * uint(c.x + c.y * T.x);
+  for (uint k = 0u; k < 8u; k++) { uint m = pc.g.BSH.d[at + k]; while (m != 0u) { int id = findLSB(m); m &= m - 1u; id += int(k) * 32; if (id == self) continue; v *= bodyShade(id, vec3(p.x, y + 0.004, p.y)); if (v <= 0.002) return 0.0; } }
+  return v;
+}
+
+// ---- earth, gravel and moss
+const vec3 SANDC = vec3(0.60, 0.47, 0.31), DIRT = vec3(0.165, 0.108, 0.066), STONE = vec3(0.235, 0.21, 0.18), MOSS = vec3(0.066, 0.096, 0.026);
+vec3 madeOf(vec2 p) { if (inWin(p)) return bil(pc.g.M[pc.s], p).xyz; if (MAP == 2) { vec3 top, deep; earthHere(p); strataAt(eDl, footG, eHere, length(chartSlope(eHere.mg)), top, deep); return top; } return ground0(p, 0.0); }
+vec3 flatColour(vec3 m) { return SANDC * max(0.0, 1.0 - m.x - m.y - m.z) + DIRT * m.x + STONE * m.y + MOSS * m.z; }
+// a layer of stones, the highest one wins. xy: slope, z: how high (0 between them), w: a number for its colour
+vec4 stones(vec2 p, float cell, int seed) {
+  vec2 q = p / cell; ivec2 i = ivec2(floor(q)); vec4 r = vec4(0.0);
+  for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) { vec3 h = hash3(i + ivec2(x, z), seed); vec2 d = q - vec2(i) - vec2(x, z) - 0.5 - (h.xy - 0.5) * 0.8; float a = h.z * 6.283; d = vec2(d.x * cos(a) + d.y * sin(a), (d.y * cos(a) - d.x * sin(a)) * 1.35); float R = 0.40 + 0.28 * fract(h.z * 7.3), l = dot(d, d) / (R * R); if (l < 1.0) { float y = sqrt(1.0 - l) * (0.6 + 0.4 * fract(h.x * 5.1)); if (y > r.z) { d = vec2(d.x * cos(a) - d.y * 1.35 * sin(a), d.x * sin(a) + d.y * 1.35 * cos(a)); r = vec4(d / R / max(sqrt(1.0 - l), 0.35) * 0.9, y, fract(h.y * 13.7)); } } }
+  return r;
+}
+// the look of ground made of m at p: changes colour alb, slope g, and how open it is to the sky
+void earthLook(vec2 p, vec3 m, float wet, inout vec3 alb, inout vec2 g, inout float open) {
+  float grit = max(0.0, 1.0 - m.x - m.y - m.z), near = clamp(1.6 - px * 90.0, 0.0, 1.0), mid = clamp(1.6 - px * 18.0, 0.0, 1.0); if (grit > 0.985) return; vec3 sandA = alb; vec2 sandG = g; float sandO = open, covered = MAP == 2 ? smoothstep(0.015, 0.09, 1.0 - grit) : 1.0;
+  vec2 jp = p; if (px < 0.004) jp += (vec2(vnoise(p * 260.0), vnoise(p * 260.0 + 19.0)) - 0.5) * 0.009;   // very close: no square edges on crumbs and moss
+  vec4 w = vec4(grit, m), hi = vec4(0.5); vec3 c1 = DIRT, c2 = STONE, c3 = MOSS; vec2 g1 = vec2(0.0), g2 = vec2(0.0), g3 = vec2(0.0); float o1 = 1.0, o2 = 1.0, o3 = 1.0;
+  if (mid > 0.0) {
+    if (m.x > 0.01) { const float e = 0.004; float a = vnoise(p * 11.0), b = vnoise(p * 43.0); hi.y = 0.25 + 0.5 * a + 0.25 * b; g1 = 0.50 * near * (vec2(vnoise((p + vec2(e, 0)) * 43.0), vnoise((p + vec2(0, e)) * 43.0)) - b) + 0.9 * mid * vec2(vnoise(p * 19.0 + 3.0) - 0.5, vnoise(p * 19.0 + 13.0) - 0.5) * 0.35; vec3 h = hash3(ivec2(floor(jp / 0.0035)), 21); g1 += (h.xy - 0.5) * 0.45 * near; c1 *= mix(1.0, (0.62 + 0.5 * a + 0.35 * b) * (0.80 + 0.4 * h.z * near), mid); o1 = mix(1.0, 0.62 + 0.55 * b, near); if (near > 0.0) { vec4 s = stones(p + 3.0, 0.055, 77); if (s.z > 0.55 && s.w > 0.72) { c1 = mix(c1, STONE * (0.25 + 0.5 * s.w), near); g1 = mix(g1, s.xy, near); o1 = 1.0; } } }
+    if (m.y > 0.01) { vec4 a = stones(p, 0.042, 71), b = stones(p + 7.0, 0.018, 72); bool big = a.z > 0.30; vec4 s = big ? a : b; hi.z = 0.2 + 0.8 * s.z; vec3 t = s.w < 0.35 ? vec3(0.23, 0.215, 0.195) : s.w < 0.6 ? vec3(0.29, 0.225, 0.16) : s.w < 0.8 ? vec3(0.125, 0.12, 0.118) : vec3(0.37, 0.335, 0.29); t *= 0.85 + 0.3 * vnoise(p * 140.0); float seen = clamp(1.8 - px * (big ? 55.0 : 130.0), 0.0, 1.0); hi.z = mix(0.55, hi.z, seen); g2 = s.xy * seen; o2 = mix(0.85, 0.25 + 0.80 * smoothstep(0.0, 0.5, s.z), seen); c2 = mix(STONE, s.z > 0.0 ? t : STONE * 0.5, seen); }
+    if (m.z > 0.01) { const float e = 0.010; float a = vnoise(p * 7.0), b = vnoise(p * 23.0), u = 0.6 * a + 0.4 * b; hi.w = 0.35 + 0.65 * u; g3 = 2.2 * mid * (vec2(0.6 * vnoise((p + vec2(e, 0)) * 7.0) + 0.4 * vnoise((p + vec2(e, 0)) * 23.0), 0.6 * vnoise((p + vec2(0, e)) * 7.0) + 0.4 * vnoise((p + vec2(0, e)) * 23.0)) - u); vec3 h = hash3(ivec2(floor(jp / 0.0040)), 22); g3 += (h.xy - 0.5) * 0.9 * near; c3 = mix(MOSS, mix(vec3(0.044, 0.070, 0.018), vec3(0.098, 0.122, 0.034), smoothstep(0.25, 0.8, u)), mid) * (0.72 + 0.56 * mix(0.5, h.z, near)); o3 = mix(1.0, 0.55 + 0.6 * u, mid); }
+    vec4 k = w * (0.25 + hi); float top = max(max(k.x, k.y), max(k.z, k.w)); w = max(k - top + 0.16 + 0.25 * (1.0 - mid), 0.0) * step(0.005, w);   // the higher one covers the other, so edges are ragged, not blurred
+    w = mix(vec4(grit, m), w / max(w.x + w.y + w.z + w.w, 1e-5), smoothstep(0.0, 0.5, mid));   // and back to a plain mix where that is too fine to see, without a step
+  }
+  float wide = clamp(1.6 - px * 1.2, 0.0, 1.0); if (wide > 0.0) { c3 *= 1.0 + wide * (0.5 * vnoise(p * 0.7 + 4.0) - 0.25); c1 *= 1.0 + wide * (0.36 * vnoise(p * 0.8) - 0.18); c2 *= 1.0 + wide * (0.30 * vnoise(p * 2.1 + 8.0) + 0.20 * vnoise(p * 0.6) - 0.25); }
+  w /= max(w.x + w.y + w.z + w.w, 1e-5); alb = alb * w.x + c1 * w.y + c2 * w.z + c3 * w.w; g = g + (g1 * w.y + g2 * w.z + g3 * w.w) * (1.0 - 0.3 * wet) ; open *= w.x + o1 * w.y + o2 * w.z + o3 * w.w;
+  if (covered < 1.0) { alb = mix(sandA, alb, covered); g = mix(sandG, g, covered); open = mix(sandO, open, covered); }
+}
+
+// sunlight and daylight that reach a point `depth` metres under water
+void lightAt(vec2 p, float depth, out vec3 sunC, out vec3 amb) {
+  sunC = sunlight(); amb = ambient(); if (depth < 0.004) return; vec3 R = refract(-pc.g.sun, vec3(0, 1, 0), 0.75);
+  sunC *= exp(-ABSORB * 0.95 * depth / max(-R.y, 0.3)) * focusAt(p, depth); amb *= exp(-0.35 * depth);
+}
+
+// bedrock: layered, cracked, rough in all three directions
+void bedrock(vec3 o, float rock, float wet, inout vec3 alb, inout vec3 N) {
+  float mid = clamp(1.6 - px * 14.0, 0.0, 1.0), fine = clamp(1.5 - px * 120.0, 0.0, 1.0); vec3 w = o + 0.35 * vec3(n3(o * 1.3), 0.0, n3(o * 1.3 + 7.0)); float bed = w.y * 2.3 + 0.8 * n3(o * 0.7), line = abs(fract(bed) - 0.5) * 2.0, layer = hash3(ivec2(int(floor(bed)), 3), 9).x, broad = n3(o * 2.1), pits = n3(o * 13.0);
+  float crack = smoothstep(0.90, 0.99, line) * mid + smoothstep(0.06, 0.0, abs(n3(vec3(w.x * 1.6, w.y * 0.5, w.z * 1.6)) - 0.5)) * 0.25 * mid;
+  vec3 c = mix(vec3(0.33, 0.305, 0.27), vec3(0.50, 0.435, 0.345), 0.6 * layer + 0.4 * broad) * (0.72 + 0.30 * broad + 0.30 * pits) * (1.0 - 0.55 * min(crack, 1.0)); if (fine > 0.0) { vec3 g = vec3(pcg(uvec3(ivec3(floor(o / 0.006)) + 4000000)) >> 8u) / 16777216.0; c *= mix(1.0, g.x < 0.12 ? 0.5 : g.x > 0.9 ? 1.5 : 1.0, 0.7 * fine); }
+  float moss = smoothstep(0.60, 0.80, 0.6 * n3(o * 1.9 + 20.0) + 0.4 * n3(o * 8.0) + 0.50 * (N.y - 0.35)) * (0.35 + 0.65 * mid); c = mix(c, MOSS * (0.8 + 0.8 * pits), 0.8 * moss);
+  float h = 0.16 * n3(o * 4.0) + 0.05 * pits; vec3 dx = dFdx(o), dy = dFdy(o), q1 = cross(dy, N), q2 = cross(N, dx); float det = dot(dx, q1); vec3 gr = clamp((q1 * dFdx(h) + q2 * dFdy(h)) * sign(det) / max(abs(det), 1e-7), -1.2, 1.2);   // the bumps tilt the light: slope of h from the pixels beside this one
+  alb = mix(alb, c, rock); N = normalize(mix(N, normalize(N - gr * (0.3 + 0.7 * mid) + vec3(0, 1, 0) * 0.35 * (line - 0.5) * mid), rock));
+}
+vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {   // s: from sandAt(); depth: water over this point
+  float wet = s.w, grain = clamp(1.5 - px * 260.0, 0.0, 1.0), fine = clamp(1.5 - px * 60.0, 0.0, 1.0), dry = 1.0 - smoothstep(0.05, 0.45, wet); vec2 g = s.yz;
+  vec3 made = madeOf(p); float earth = made.x + made.y + made.z; dry *= max(0.0, 1.0 - 1.6 * earth);
+  if (dry > 0.0 && px < 0.05) {        // wind ripples on dry sand
+    float w = p.x * 46.0 + 5.0 * vnoise(p * 1.7) + 1.5 * sin(p.y * 5.0 + 3.0 * vnoise(p));
+    g += vec2(1.0, 0.15) * cos(w) * 0.10 * dry * smoothstep(0.35, 0.7, vnoise(p * 0.6 + 9.0)) * clamp(2.0 - px * 60.0, 0.0, 1.0);
+  }
+  vec2 gp = p; if (px < 0.002) gp += (vec2(vnoise(p * 420.0), vnoise(p * 420.0 + 19.0)) - 0.5) * 0.005;   // very close: no square edges on grains and clumps
+  vec3 h1 = grain > 0.0 ? hash3(ivec2(floor(gp / 0.0022)), 1) : vec3(0.5), h2 = fine > 0.0 ? hash3(ivec2(floor(gp / 0.006)), 2) : vec3(0.5);   // single grains, small clumps
+  g += (h1.xy - 0.5) * 0.5 * grain * (1.0 - 0.6 * wet) + (h2.xy - 0.5) * 0.22 * fine * (1.0 - 0.7 * wet);
+  vec3 N = normalize(vec3(-g.x, 1.0, -g.y)), S = pc.g.sun;
+  vec3 alb = vec3(0.60, 0.47, 0.31) * (0.88 + 0.24 * vnoise(p * 0.9)) * mix(1.0, 0.78 + 0.44 * h1.z, grain * 0.8) * mix(1.0, 0.9 + 0.2 * h2.z, fine); if (h1.x > 0.991) alb *= mix(1.0, 0.45, grain);
+  float up_ = MAP == 2 ? s.x - PL.sea : 0.0, snow = MAP == 2 ? snowHere(up_) : 0.0; if (snow > 0.0) alb = mix(alb, SNOWC * (0.94 + 0.10 * h1.z * grain) * (h1.x > 0.985 ? 1.0 + 0.6 * grain : 1.0), snow);
+  float open = 1.0; if (earth > 0.015) { vec2 own = s.yz; vec2 fineG = g - own; fineG *= max(0.0, 1.0 - earth); vec2 e = vec2(0.0); earthLook(p, made, wet, alb, e, open); g = own + fineG + e; N = normalize(vec3(-g.x, 1.0, -g.y)); }
+  float rock = 0.0; if (MAP == 2 && PL.falls.x > 0) { vec3 dl = stepAt(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) { rock = fallRock(uv, dl) * smoothstep(0.9, 0.5, abs(fallBend(uv.x, uv.y)) < 2.0 && uv.x < -0.5 ? 0.5 : 0.0); if (inWin(p)) rock *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (rock > 0.0) { bedrock(vec3(p.x, s.x - PL.sea, p.y), rock, wet, alb, N); earth = max(earth, rock); } } }
+  if (MAP == 2 && up_ > 18.0 && PL.alt < 4000.0) { earthHere(p); float r = cragOf(up_, length(chartSlope(eHere.mg)) + 0.25 * (vnoise(p * 0.35) - 0.5)); if (inWin(p)) r *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (r > 0.0) { float lie = snow * smoothstep(0.35, 0.75, N.y + 0.5 * (vnoise(p * 1.1) - 0.5)); vec3 was = alb, n0 = N; N = normalize(mix(N, normalize(vec3(-s.y, 1.0, -s.z)), r)); open = mix(open, 1.0, r); bedrock(vec3(p.x, up_, p.y), r, wet, alb, N); alb = mix(alb, was, 0.85 * lie); N = normalize(mix(N, n0, 0.6 * lie)); earth = max(earth, r); rock = max(rock, r); } }
+  if (MAP == 0 && abs(p.x - DISC_TARGET.x) < DISC_TARGET_RADIUS + 0.12) {
+    float targetZ = DISC_TARGET.y + LENZ * round((pc.g.cam.z - DISC_TARGET.y) / LENZ);
+    float r = length(p - vec2(DISC_TARGET.x, targetZ)), aa = max(px, 0.006);
+    float mark = 1.0 - smoothstep(0.035, 0.035 + aa, abs(r - DISC_TARGET_RADIUS));
+    mark = max(mark, 1.0 - smoothstep(0.08, 0.08 + aa, r));
+    alb = mix(alb, vec3(0.94, 0.23, 0.038), mark * 0.90);
+  }
+  alb = mix(alb, alb * alb * vec3(0.95, 0.92, 0.86) + alb * 0.10, smoothstep(0.1, 0.8, wet));   // water between the grains traps light: wet sand is darker
+  float sun = max(dot(N, S), 0.0); if (sun > 0.0) sun *= sunVisible(p, s.x, -1); sun *= mix(1.0, open, 0.5);
+  if (inWin(p) && px < 0.06) {   // less sky under something that lies close above: the four cells round this point, blended
+    vec2 q = p / DX - 0.5; ivec2 i = ivec2(floor(q)); vec2 t = q - vec2(i); float o = 0.0;
+    for (int k = 0; k < 4; k++) { ivec2 d = ivec2(k & 1, k >> 1); float top, bottom, w = (d.x == 1 ? t.x : 1.0 - t.x) * (d.y == 1 ? t.y : 1.0 - t.y); int id = bodyAt(idx(i + d), top, bottom); o += w * (id >= 0 ? clamp(0.25 + 5.0 * (bottom - s.x), 0.25, 1.0) : 1.0); } open *= o;
+  }
+  vec3 sunC, amb; lightAt(p, depth, sunC, amb); vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) * open);
+  if (depth < 0.004 && wet > 0.6 && earth < 0.9) {    // freshly wet sand mirrors the sky
+    float sh = smoothstep(0.72, 0.99, wet); vec3 M = normalize(vec3(-s.y, 1.0, -s.z) + vec3(h2.x - 0.5, 0, h2.y - 0.5) * 0.05 * fine), R = reflect(-V, M); R.y = abs(R.y);
+    col = mix(col, skyR(R), (0.02 + 0.6 * pow(1.0 - max(dot(M, V), 0.0), 5.0)) * (sh = sh * (1.0 - earth)) * open); col += sunlight() * pow(max(dot(normalize(S + V), M), 0.0), 260.0) * 0.2 * sh;
+  }
+  return col;
+}
+
+// the pictures of the can (its side unrolled in the upper half, top and bottom in the lower half) and the shovel (from above,
+// from below), each with smaller and smaller copies
+int propOn = 0; vec3 propN; vec2 propT;   // 1: stored mesh, 2: shovel sand, 3: rock render profile
+vec4 propPix(int m, vec2 uv, int l) {
+  int T = int(pc.g.PROP[m].d[0].z), n = T >> l, at = (T * T - n * n) / 3 * 4; vec2 q = uv * float(n) - 0.5; ivec2 a = ivec2(floor(q)), b = a + 1; vec2 f = q - vec2(a); a = clamp(a, ivec2(0), ivec2(n - 1)); b = clamp(b, ivec2(0), ivec2(n - 1));
+  return mix(mix(unpackUnorm4x8(pc.g.PIX[m].d[at + a.y * n + a.x]), unpackUnorm4x8(pc.g.PIX[m].d[at + a.y * n + b.x]), f.x), mix(unpackUnorm4x8(pc.g.PIX[m].d[at + b.y * n + a.x]), unpackUnorm4x8(pc.g.PIX[m].d[at + b.y * n + b.x]), f.x), f.y);
+}
+vec4 propColor(int m, vec2 uv, float lod) { float top = pc.g.PROP[m].d[0].w; if (top < 1.0) return vec4(0.5); lod = clamp(lod, 0.0, top - 1.01); int l = int(lod); return mix(propPix(m, uv, l), propPix(m, uv, l + 1), fract(lod)); }
+vec2 propAt(Body b, vec3 x) {
+  if (b.type == SHOVEL) return vec2((x.x + 1.0) * 0.5, (x.y > 0.0 ? 0.0 : 0.5) + (x.z + 1.0) * 0.25);
+  if (abs(x.y) > 0.9 && length(x.xz) < 0.93) return vec2(((x.y > 0.0 ? 0.0 : 1.0) + (x.x + 1.0) * 0.5) * 0.5, 0.5 + (x.z + 1.0) * 0.25); return vec2(fract(atan(x.z, x.x) / (2.0 * PI)), (1.0 - clamp(x.y, -0.99, 0.99)) * 0.25);
+}
+
+// light on a body. x: the point in its own frame, divided by its half sizes; P: the same point in the world; depth: water over it
+vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
+  mat3 R = rot(b.q); vec3 N = normalize(R * (gauge(b, x).xyz / b.r)), S = pc.g.sun, y = x * b.r, alb; float metal = 0.0, shine = 0.03, fine = clamp(1.5 - px * 150.0, 0.0, 1.0);
+  if (b.type == ROCK) {
+    if (propOn == 3) N = normalize(R * propN);
+    vec3 h = hash3(ivec2(int(b.seed), 5), 6), o = y + h * 17.0; float size = pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0), mid = clamp(1.6 - px * 22.0, 0.0, 1.0);
+    alb = h.x < 0.45 ? mix(vec3(0.27, 0.245, 0.215), vec3(0.37, 0.325, 0.27), h.y) : h.x < 0.75 ? mix(vec3(0.34, 0.28, 0.215), vec3(0.42, 0.345, 0.255), h.y) : mix(vec3(0.135, 0.14, 0.145), vec3(0.22, 0.215, 0.205), h.y);
+    float broad = n3(o * 2.6 / max(size, 0.12)), blot = n3(o * 9.0), pits = n3(o * 38.0), grit = fine > 0.0 ? n3(o * 130.0) : 0.5;
+    alb *= 0.72 + 0.34 * broad + 0.22 * blot * mid; alb = mix(alb, alb * vec3(1.18, 0.96, 0.74), 0.55 * smoothstep(0.50, 0.80, n3(o * 1.7 + 5.0)));   // stains of rust
+    float hole = smoothstep(0.30, 0.14, pits) * mid; alb *= 1.0 - 0.45 * hole;
+    if (fine > 0.0) {                  // grains of mica and feldspar
+      vec3 g = vec3(pcg(uvec3(ivec3(floor(o / 0.0045)))) >> 8u) / 16777216.0, g2 = vec3(pcg(uvec3(ivec3(floor(o / 0.0022)) + 771)) >> 8u) / 16777216.0;
+      alb *= mix(1.0, g.x < 0.13 ? 0.42 : g.x > 0.90 ? 1.65 : 0.88 + 0.24 * g.y, 0.75 * fine); alb *= mix(1.0, g2.x < 0.10 ? 0.60 : g2.x > 0.92 ? 1.35 : 1.0, fine);
+    }
+    if (mid > 0.0) {                   // the rough skin: slope of the noise, from three more looks at it
+      const float e = 0.006; float hh = 0.65 * n3(o * 21.0) + 0.35 * pits; vec3 gr = vec3(0.65 * n3((o + vec3(e, 0, 0)) * 21.0) + 0.35 * n3((o + vec3(e, 0, 0)) * 38.0), 0.65 * n3((o + vec3(0, e, 0)) * 21.0) + 0.35 * n3((o + vec3(0, e, 0)) * 38.0), 0.65 * n3((o + vec3(0, 0, e)) * 21.0) + 0.35 * n3((o + vec3(0, 0, e)) * 38.0)) - hh;
+      vec3 f = vec3(grit, fine > 0.0 ? n3(o * 130.0 + 31.0) : 0.5, fine > 0.0 ? n3(o * 130.0 + 67.0) : 0.5) - 0.5; N = normalize(N - R * (gr * (0.016 / e) * mid + f * 0.35 * fine));
+    }
+    if (MAP == 2) {                    // lichen above the spray, a dark band of weed where the sea comes and goes
+      float up = P.y - PL.sea, li = smoothstep(0.66, 0.74, 0.62 * n3(o * 13.0 + 40.0) + 0.38 * n3(o * 4.0 + 11.0) + 0.22 * (pits - 0.5) + 0.06 * N.y) * smoothstep(1.3, 2.6, up + broad) * smoothstep(0.10, 0.30, size) * mid;
+      alb = mix(alb, (n3(o * 3.1 + 80.0) > 0.72 ? vec3(0.38, 0.235, 0.075) : vec3(0.33, 0.335, 0.265)) * (0.75 + 0.5 * pits), 0.6 * li);
+      alb = mix(alb, alb * vec3(0.40, 0.46, 0.34), 0.75 * smoothstep(0.50, 0.10, up + 0.35 * (broad - 0.5)) * smoothstep(-1.5, -0.2, up));
+    }
+    shine = 0.03;
+  } else if (b.type == DISC) {
+    float r = length(x.xz), aa = max(0.012, px / b.r.x);
+    float stripe = 1.0 - smoothstep(0.024, 0.024 + aa, abs(r - 0.72));
+    float dash = smoothstep(0.78, 0.78 + aa, r) * (1.0 - smoothstep(0.91, 0.91 + aa, r)) * smoothstep(0.33, 0.33 + aa * 3.0, x.x);
+    alb = mix(vec3(0.91, 0.15, 0.024), vec3(0.92, 0.89, 0.65), max(stripe, dash));
+    alb *= mix(0.61, 1.0, smoothstep(-0.7, 0.2, x.y)); shine = 0.19;
+  } else if (b.type == BALL) {
+    float a = atan(x.z, x.x) / (2.0 * PI) * 6.0; int k = int(floor(a + 6.0)) % 6; alb = k % 2 == 0 ? vec3(0.85, 0.85, 0.82) : k == 1 ? vec3(0.80, 0.06, 0.05) : k == 3 ? vec3(0.05, 0.22, 0.65) : vec3(0.90, 0.62, 0.04); if (abs(x.y) > 0.94) alb = vec3(0.85, 0.85, 0.82); shine = 0.05;
+  } else if (propOn == 2) {
+    vec3 h = hash3(ivec2(floor(vec2(y.x, y.z) / 0.0022)), 1), h2 = hash3(ivec2(floor(vec2(y.x, y.z) / 0.006)), 2); N = normalize(R * propN + ((h - 0.5) * 0.45 + (h2 - 0.5) * 0.3) * fine); alb = flatColour(pc.g.paint.xyz) * (0.80 + 0.4 * h.z * fine); alb = mix(alb, alb * alb + alb * 0.10, smoothstep(0.1, 0.8, pc.g.tool.z)); shine = 0.0;
+  } else if (b.type == CAN || b.type == SHOVEL) {
+    int m = b.type - CAN; if (propOn == 1) N = normalize(R * propN); float wide = m == 0 ? 2.0 * PI * b.r.x : 2.0 * b.r.x; vec4 c = propColor(m, propOn == 1 ? propT : propAt(b, x), log2(max(px * pc.g.PROP[m].d[0].z / wide, 1.0))); alb = pow(c.rgb, vec3(2.2)); if (m == 0) metal = 0.3 + 0.6 * c.a; else {
+      shine = 0.5; float on = smoothstep(-0.24, -0.42, x.x) * clamp(b.seed, 0.0, 1.0); if (on > 0.0) {   // sand that stuck to the blade (seed: how much): single grains, thickest at the edge and in the hollow
+        vec2 q = y.xz + y.y * vec2(0.7, 0.9); float inside = smoothstep(-0.1, 0.5, (propOn == 1 ? propN.y : x.y)), patchy = vnoise(q * 38.0) * 0.65 + vnoise(q * 120.0 + 7.0) * 0.35; on *= mix(0.30, 1.0, inside) * (0.10 + 0.95 * smoothstep(0.30, 0.72, patchy) + 0.5 * smoothstep(-0.78, -0.97, x.x)); on = min(on, 0.95);
+        const float SIZE[3] = float[](0.0026, 0.0015, 0.0008); const float MANY[3] = float[](0.55, 0.75, 0.9); float damp = b.wet; vec3 sandC = vec3(0.60, 0.47, 0.31); sandC = mix(sandC, sandC * sandC + sandC * 0.10, damp); vec3 tilt = vec3(0.0);
+        for (int k = 0; k < 3; k++) {
+          vec2 g = q / SIZE[k]; ivec2 cell = ivec2(floor(g)); vec3 h = hash3(cell, 60 + k), e = hash3(cell, 70 + k); vec2 o = fract(g) - 0.5 - (h.yz - 0.5) * 0.35; float seen = clamp(1.6 - px / SIZE[k] * 1.2, 0.0, 1.0), r = 0.30 + 0.14 * e.x, hit = h.x < on * MANY[k] ? 1.0 - smoothstep(r - 0.10, r, length(o)) : 0.0;
+          alb = mix(alb, sandC * (0.65 + 0.65 * e.y), mix(on * MANY[k] * 0.42, hit, seen)); tilt = mix(tilt, vec3(o.x, 0.0, o.y) / r * 0.8, hit * seen); shine *= 1.0 - 0.8 * mix(on * 0.5, hit, seen);
+        }
+        N = normalize(N + R * tilt);
+      }
+    }
+  } else if (propOn == 1 && (b.type == STICK || b.type == CRATE)) {   // a stored mesh with its own picture
+    N = normalize(R * propN); int m = propOf(b.type); alb = pow(propColor(m, propT, log2(max(px * pc.g.PROP[m].d[0].z / ((b.r.x + b.r.y + b.r.z) * (b.type == STICK ? 1.0 : 2.0)), 1.0))).rgb, vec3(2.2)); if (b.type == STICK) alb *= vec3(1.0, 0.90, 0.76); shine = 0.03;
+  } else if (b.type == STICK) {
+    float grain = vnoise(vec2(y.x * 7.0, y.y * 190.0 + y.z * 280.0));
+    float variegation = vnoise(vec2(y.x * 18.0, y.y * 42.0 - y.z * 57.0));
+    alb = mix(vec3(0.14, 0.065, 0.026), vec3(0.35, 0.22, 0.111), 0.48 * grain + 0.40 * variegation);
+    shine = 0.024;
+  } else if (isBin(b.type)) {
+    bool mesh = propOn == 1; vec4 pic = vec4(0.45, 0.47, 0.48, 0.8); if (mesh) { int m = propOf(b.type); bool inner = propT.x > 1.5; pic = propColor(m, propT - vec2(inner ? 2.0 : 0.0, 0.0), log2(max(px * pc.g.PROP[m].d[0].z / (2.0 * (b.r.x + b.r.y + b.r.z)), 1.0))); propT = vec2(inner ? 1.0 : 0.0, x.y); N = normalize(R * propN); if (dot(N, V) < -0.2) N = -N; }
+    else if (propOn != 5) propT = vec2(x.y > 0.92 ? 1.0 : 0.0, x.y); else N = normalize(R * propN); vec3 s = S * R, o = y; vec4 is = pc.g.RK.d[id * 12]; float inside = 1.0; bool in_ = propT.x > 0.5 && propT.x < 2.5; if (in_ && dot(N, V) < 0.0 && propT.x > 1.5) N = -N;
+    if (in_) { float t = (b.r.y - o.y) / max(s.y, 1e-3); vec2 m = o.xz + s.xz * max(t, 0.0); inside = s.y > 0.0 ? 1.0 - smoothstep(0.88, 0.98, length(m) / b.r.x) : 0.0; }   // the sun comes in only through the mouth
+    float deep = in_ ? clamp((b.r.y - o.y) / (2.0 * b.r.y), 0.0, 1.0) : 0.0;
+    if (propT.x > 1.5 && propT.x < 2.5) {
+      if (is.w > 0.6) {                // water: the sky in it, and the bottom of the bucket through it
+        vec3 w = normalize(N + R * vec3(vnoise(y.xz * 60.0 + pc.g.time * 1.3) - 0.5, 0.0, vnoise(y.xz * 60.0 + 9.0 - pc.g.time * 1.1) - 0.5) * 0.05), M = reflect(-V, w); float F = 0.02 + 0.98 * pow(1.0 - max(dot(w, V), 0.0), 5.0); vec3 base = mix(b.type == BUCKET ? vec3(0.30, 0.31, 0.32) : vec3(0.62, 0.64, 0.62), flatColour(is.xyz), clamp((1.0 - is.w) * 8.0, 0.0, 1.0)) * exp(-ABSORB * 4.0 * b.r.y * pc.g.RK.d[id * 12 + 1].x); base = mix(base * 0.55, vec3(0.10, 0.27, 0.30), 0.45 * min(1.0, 3.0 * pc.g.RK.d[id * 12 + 1].x));
+        return mix(base / PI * (sunlight() * max(S.y, 0.0) * inside * 0.8 + ambient() * mix(1.0, 0.5, deep)), skyR(vec3(M.x, abs(M.y), M.z)) * mix(1.0, 0.4, deep), F) + sunlight() * inside * pow(max(dot(normalize(S + V), w), 0.0), 400.0) * 3.0;
+      }
+      vec3 h1 = hash3(ivec2(floor(y.xz / 0.0022)), 1), h2 = hash3(ivec2(floor(y.xz / 0.006)), 2); vec2 g = ((h1.xy - 0.5) * 0.5 + (h2.xy - 0.5) * 0.25) * fine * max(0.0, 1.0 - is.x - is.y - is.z); float open = 1.0, wet = smoothstep(0.02, 0.3, is.w); alb = SANDC * (0.8 + 0.4 * mix(0.5, h1.z, fine)); earthLook(y.xz + float(id), is.xyz, wet, alb, g, open); alb = mix(alb, alb * alb + alb * 0.10, wet); N = normalize(N + R * vec3(-g.x, 0.0, -g.y)); alb *= 0.5 + 0.5 * open; shine = 0.0;
+    } else if (b.type == BUCKET) { alb = propT.x > 2.5 ? vec3(0.30, 0.31, 0.32) : vec3(0.22, 0.23, 0.235); metal = 0.8; shine = 0.15; }
+    else { alb = vec3(0.80, 0.78, 0.70); if (x.y > 0.94) alb = vec3(0.02, 0.035, 0.11); shine = 0.4; }
+    if (mesh) { alb = pow(pic.rgb, vec3(2.2)); metal = pic.a; shine = mix(0.35, 0.12, metal); }
+    vec3 sunC = sunlight() * inside, amb = ambient() * mix(1.0, 0.30, deep * (in_ ? 1.0 : 0.0)); float sun = max(dot(N, S), 0.0); vec4 gr = sandAt(P.xz); if (sun > 0.0 && inside > 0.0) sun *= sunVisible(P.xz + N.xz * 0.02, P.y + 0.01, id); if (depth > 0.0) { sunC *= exp(-ABSORB * depth); amb *= exp(-0.35 * depth); }
+    vec3 bounce = flatColour(madeOf(P.xz)) * (sunlight() * max(S.y, 0.0) + ambient()) * 0.22, M = reflect(-V, N), col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) + bounce * (0.5 - 0.5 * N.y) * (in_ ? 0.3 : 1.0)); col += alb * 0.18 / PI * sunlight() * max(dot(-N, S), 0.0) * (propT.x < 1.5 && b.type == CUP ? 0.5 : 0.0);
+    if (metal > 0.0) { vec3 F = alb + (1.0 - alb) * 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0), env = mix(mix(bounce, vec3(dot(bounce, vec3(0.33))), 0.65) * 1.1 + amb / PI * 0.35, skyR(vec3(M.x, abs(M.y), M.z)), smoothstep(-0.35, 0.55, M.y)) * (in_ ? mix(0.75, 0.22, deep) : 1.0); col = mix(col, col * 0.30 + env * F + sunC * F * pow(max(dot(normalize(S + V), N), 0.0), 35.0) * 0.9 * min(sun * 4.0, 1.0), metal); }   // zinc: dull metal
+    return col + (skyR(vec3(M.x, abs(M.y), M.z)) * (0.04 + 0.9 * pow(1.0 - max(dot(N, V), 0.0), 5.0)) * (in_ ? 1.0 - deep : 1.0) + sunC * pow(max(dot(normalize(S + V), N), 0.0), 80.0) * 0.6 * min(sun * 4.0, 1.0)) * shine;
+  } else if (b.type == CLUMP) {
+    vec4 is = clumpOf(id); if (propOn == 4) N = normalize(R * propN); else propN = x;
+    if (is.w > 0.5) {                  // a ball of water: light bends going in and coming out again, so you see the world behind it upside down
+      vec3 C = drawPosition(b), T = refract(-V, N, 0.75), W = P + T * max(0.2 * b.r.x, -2.0 * dot(T, N) * b.r.x), N2 = normalize(W - C), T2 = refract(T, -N2, 1.333), back; if (dot(T2, T2) < 0.5) T2 = reflect(T, -N2); float F = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0), was = px;
+      if (T2.y < -0.03) { float gy = sandAt(W.xz).x, t = clamp((W.y - gy) / -T2.y, 0.0, 40.0); vec2 q = W.xz + T2.xz * t; px = max(px * 4.0, 0.012); back = sandLit(q, sandAt(q), 0.0, -T2); px = was; } else back = skyR(T2);
+      vec3 M = reflect(-V, N), col = back * exp(-ABSORB * 2.0 * length(W - P)) + vec3(0.010, 0.045, 0.055) * (sunlight() * 0.10 + ambient() * 0.3); col = mix(col, skyR(vec3(M.x, abs(M.y), M.z)), F); return col + sunlight() * pow(max(dot(normalize(S + V), N), 0.0), 500.0) * 4.0;
+    }
+    vec3 a = abs(normalize(propN)), h = hash3(ivec2(int(b.seed), 9), 3); vec2 q = (a.y > a.x && a.y > a.z ? y.xz : a.x > a.z ? y.yz : y.xy) + h.xy * 5.0, g = vec2(0.0); float open = 1.0; vec3 h1 = hash3(ivec2(floor(q / 0.0022)), 1);
+    alb = SANDC * (0.80 + 0.4 * mix(0.5, h1.z, fine)); g = (h1.xy - 0.5) * 0.5 * fine * max(0.0, 1.0 - is.x - is.y - is.z); earthLook(q, is.xyz, b.wet, alb, g, open); vec3 u = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), w = cross(N, u); N = normalize(N - u * g.x - w * g.y); alb *= 0.45 + 0.55 * open; shine = 0.0;
+  } else {
+    vec3 a = abs(x); vec2 q = a.x > a.y && a.x > a.z ? y.zy : a.y > a.z ? y.xz : y.xy; float board = q.y / (b.r.y * 0.5), seam = abs(fract(board) - 0.5) * 2.0, n = vnoise(vec2(q.x * 7.0, q.y * 95.0) + floor(board) * 17.0);
+    alb = vec3(0.50, 0.34, 0.19) * (0.65 + 0.5 * n) * (0.85 + 0.3 * hash3(ivec2(int(floor(board)) + 50, int(b.seed)), 3).x) * mix(0.35, 1.0, smoothstep(1.0, 0.90, seam)); if (max(min(a.x, a.y), min(max(a.x, a.y), a.z)) > 0.84) alb *= 0.75;
+  }
+  float foot = 0.0, laid = 0.0; if (b.type == ROCK) { vec4 sw = sandAt(P.xz); foot = smoothstep(0.45, 0.85, sw.w) * smoothstep(0.30, 0.04, P.y - sw.x + 0.12 * (n3(y * 11.0) - 0.5)); }
+  if (isShelf(b.type) && id < NB && inWin(P.xz)) {
+    vec4 t = bil(pc.g.TP[0], P.xz); if (t.x > 1e-5) {
+      float n = 0.6 * n3(y * vec3(26.0, 9.0, 26.0)) + 0.4 * n3(y * 95.0); laid = smoothstep(0.0, 0.0035, t.x - 0.0060 * (n - 0.28) * (N.y > 0.6 ? 0.7 : 1.5)) * smoothstep(-0.45, 0.05, N.y); t.x = min(t.x, 1.0);
+      if (laid > 0.0) {
+        vec3 h1 = hash3(ivec2(floor(P.xz / 0.0022)), 1), h2 = hash3(ivec2(floor(P.xz / 0.006)), 2); vec3 sandC = flatColour(t.yzw) * (0.84 + 0.32 * h1.z * fine + 0.12 * h2.z * fine);
+        const float e = 0.05; float a0, a1, b0, b1, u; bool ok = bodyAt(idx(ivec2(floor((P.xz - vec2(e, 0)) / DX))), a0, u) == id && bodyAt(idx(ivec2(floor((P.xz + vec2(e, 0)) / DX))), a1, u) == id; ok = ok && bodyAt(idx(ivec2(floor((P.xz - vec2(0, e)) / DX))), b0, u) == id && bodyAt(idx(ivec2(floor((P.xz + vec2(0, e)) / DX))), b1, u) == id;
+        vec3 Ns = propOn == 3 ? normalize(R * propN) : N; if (ok) { vec2 g = vec2(a1 - a0 + bil(pc.g.TP[0], P.xz + vec2(e, 0)).x - bil(pc.g.TP[0], P.xz - vec2(e, 0)).x, b1 - b0 + bil(pc.g.TP[0], P.xz + vec2(0, e)).x - bil(pc.g.TP[0], P.xz - vec2(0, e)).x) / (2.0 * e); Ns = normalize(mix(Ns, normalize(vec3(-g.x, 1.0, -g.y)), smoothstep(0.004, 0.03, t.x))); }
+        Ns = normalize(Ns + (h1 - 0.5) * 0.4 * fine + (h2 - 0.5) * 0.2 * fine); alb = mix(alb, sandC, laid); N = normalize(mix(N, Ns, laid)); shine *= 1.0 - laid;
+      }
+    }
+  }
+  float w = max(max(b.wet * (1.0 - laid), foot), depth > 0.0 ? 1.0 : 0.0) * (propOn == 2 ? 0.0 : b.type == BALL ? 0.2 : b.type == CAN || b.type == SHOVEL ? 0.1 : 1.0); alb = mix(alb, alb * alb + alb * 0.28, w); shine = mix(shine, max(shine, 0.35), (propOn == 2 ? 0.0 : max(b.wet * (1.0 - laid), foot)) * (b.type == BALL ? 0.5 : 1.0));
+  vec4 s = sandAt(P.xz); float low = clamp((P.y - s.x) / (0.6 * b.r.y) * 0.6 + 0.4, 0.35, 1.0), sun = max(dot(N, S), 0.0); if (sun > 0.0) sun *= sunVisible(P.xz + N.xz * 0.04, P.y + 0.02, id);
+  vec3 sunC, amb; lightAt(P.xz, depth, sunC, amb); vec3 bounce = vec3(0.42, 0.33, 0.22) * (sunlight() * max(S.y, 0.0) + ambient()) * 0.25 * exp(-0.35 * depth);
+  vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) * low + bounce * (0.5 - 0.5 * N.y) * low);
+  if (depth <= 0.0) { vec3 M = reflect(-V, N); col += skyR(vec3(M.x, abs(M.y), M.z)) * shine * (0.04 + 0.9 * pow(1.0 - max(dot(N, V), 0.0), 5.0)) * low + sunC * pow(max(dot(normalize(S + V), N), 0.0), 60.0) * shine * 0.22 * min(sun * 4.0, 1.0); }
+  if (metal > 0.0) {                   // painted tin: the paint's colour lies on the mirror
+    vec3 M = reflect(-V, N), F = mix(vec3(0.04), alb, metal); F += (1.0 - F) * 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0); vec3 env = depth > 0.0 ? amb / PI : mix(bounce * 1.3, skyR(vec3(M.x, abs(M.y), M.z)), smoothstep(-0.15, 0.2, M.y));
+    col = col * (1.0 - 0.75 * metal) + env * F * low + sunC * F * pow(max(dot(normalize(S + V), N), 0.0), 70.0) * 1.6 * min(sun * 4.0, 1.0);
+  }
+  return col;
+}
+
+// the last steps for every pixel of the world: haze, or the water between it and you, then the display curve
+vec3 finish(vec3 col, vec3 P) {
+  vec3 D = P - pc.g.cam; float dist = length(D); D /= max(dist, 1e-4);
+  if (MAP == 2 && !isUnder()) { vec3 T, a = airAlong(D, dist, dist < 500.0 ? 1 : dist < 2000.0 ? 2 : dist < 6000.0 ? 4 : 6, T); if (PL.dark > 0.0) { float clear = 0.6 * PL.dark * smoothstep(0.15, 0.8, -dot(D, normalize(vec3(0.0, PL.R + PL.alt, 0.0) + D * dist))); a *= 1.0 - clear; T = mix(T, sqrt(T), clear); }   // from space the eye adapts to the ground, not to the haze before it
+    col = col * T + a; vec4 f = mist(D, dist); col = mix(col, f.rgb, f.a); if (PL.alt < 700.0) return display(col, gl_FragCoord.xy); float lit; vec4 c = cloudsSeen(D, dist, lit); return display(col * (1.0 - c.a) + c.rgb, gl_FragCoord.xy); }
+  if (!isUnder()) return display(mix(col, skyAt(normalize(vec3(D.x, 0.015, D.z))), 1.0 - exp(-dist * 0.00035)), gl_FragCoord.xy);
+  vec3 S = pc.g.sun, glow = vec3(0.020, 0.105, 0.125) * (sunlight() * max(S.y, 0.05) * 0.30 + ambient() * 0.45); vec3 ext = ABSORB * 0.75 + 0.03, sunW = -refract(-S, vec3(0, 1, 0), 0.75); float shaft = 0.0, n = 0.0, far = min(dist, 11.0), j = hash3(ivec2(gl_FragCoord.xy), 11).x;
+  px = 0.08; for (int i = 0; i < 7; i++) { float t = far * (float(i) + j) / 7.0, w = exp(-0.25 * t); vec3 q = pc.g.cam + D * t; float f = focusAt(q.xz, clamp(pc.g.ST.d[1].y - q.y, 0.05, 1.1)); shaft += w * f * f * 0.75; n += w; }   // light shafts: caustics seen in the water itself
+  float g = 0.6, mu = dot(D, sunW), phase = 0.25 + 0.9 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) * 0.35;
+  return display(col * exp(-ext * dist) + glow * (0.35 + 1.7 * phase * shaft / n) * (1.0 - exp(-(ext * 0.6 + 0.10) * dist)), gl_FragCoord.xy);
+}
+vec4 project(vec3 p) { vec3 v = p - pc.g.cam; return vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)); }   // reversed depth, no far plane

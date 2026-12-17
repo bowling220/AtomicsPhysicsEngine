@@ -1,0 +1,19 @@
+# A three-legged milking stool. Units: metres, Y is up, the model sits on y = 0.
+model "stool"
+category furniture
+param seatH 0.42 0.25 0.7      # seat height (slider in the editor)
+param seatR 0.17 0.10 0.30     # seat radius
+param splay 9 0 20             # leg tilt in degrees
+
+mat oak
+cylinder seatR 0.035 seg 40 at 0 seatH-0.035 0          # seat disc
+torus seatR 0.012 seg 40 at 0 seatH-0.018 0             # rounded rim
+mat walnut
+repeat i 3 {
+  group rot 0 i*120 0 {
+    # each leg: lathe profile (r y) from the floor up, tilted outward
+    lathe seg 16 : 0 0, 0.016 0, 0.019 0.04, 0.014 seatH*0.5, 0.02 seatH-0.04, 0 seatH-0.04 rot 0 0 -splay at seatR*0.6 0 0
+  }
+}
+mat chrome
+torus seatR*0.6+seatH*0.3*sin(splay) 0.006 seg 36 at 0 seatH*0.3 0   # foot ring, where the tilted legs pass

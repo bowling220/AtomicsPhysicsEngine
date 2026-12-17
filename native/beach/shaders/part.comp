@@ -1,0 +1,31 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Flying water and sand: thrown by splash.comp, landing back in the grids with the same amount.
+#include "common.glsl"
+#include "bodies.glsl"
+layout(local_size_x = 64) in;
+void main() {
+  uint n = gl_GlobalInvocationID.x * 2u; vec4 p = pc.g.PT.d[n], v = pc.g.PT.d[n + 1u]; if (p.w < 0.5) return;
+  if (p.w > 5.9) {                     // dust: slows down at once, then drifts with the wind and fades
+    v.w -= pc.dt; if (v.w <= 0.0) p.w = 0.0; v.xyz = mix(p.w > 6.92 ? vec3(0.35, -0.30, 0.10) : vec3(0.22, 0.05, 0.10), v.xyz, exp(-2.6 * pc.dt)); p.xyz += v.xyz * pc.dt; if (MAP == 2 && !insidePatch(p.xz, 0.1)) { pc.g.PT.d[n] = vec4(0.0); return; } int i = idx(ivec2(floor(p.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; p.y = max(p.y, s.x + s.z + pc.g.U[pc.u].d[i].x + 0.03); pc.g.PT.d[n] = p; pc.g.PT.d[n + 1u] = v; return;
+  }
+  v.y -= GRAV * pc.dt; v.xyz *= exp(-pc.dt * (p.w < 1.5 ? 0.5 : 0.25)); p.xyz += v.xyz * pc.dt; if (MAP == 2 && !insidePatch(p.xz, 0.1)) { pc.g.PT.d[n] = vec4(0.0); return; } int i = idx(ivec2(floor(p.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; float h = pc.g.U[pc.u].d[i].x;
+  float top, bottom; int id = bodyAt(i, top, bottom);
+  if (id >= 0 && p.y < top + 0.1 && isBin(int(pc.g.B[pc.b].d[id * BV].w))) {   // into a bucket or a cup
+    Body b = getBody(pc.g.B[pc.b], id); vec3 x = ((p.xyz - near(b.p, p.xyz)) * rot(b.q)) / b.r; float y = 0.5 * x.y + 0.5, level = 0.05 + 0.95 * pc.g.RK.d[id * 12 + 1].x;
+    if (y > 0.0 && y < max(level, 0.12) + 0.06 && length(x.xz) < binWide(clamp(y, 0.0, 1.0)) + 0.02) { wake(p.xz); atomicAdd(pc.g.BIN.d[8 * id + int(p.w) - 1], uint(v.w * 1048576.0 + 0.5)); if (p.w < 1.5) atomicAdd(pc.g.CNT.d[10], 1u); pc.g.PT.d[n] = vec4(0.0); return; }
+    if (y > 0.0 && y < 1.0 && length(x.xz) < binWide(y)) { v.xz *= 0.9; p.xyz -= vec3(v.x, 0.0, v.z) * pc.dt; }   // between the walls: down, not sideways
+  }
+  if (id >= 0 && p.w > 1.5 && p.y < top + 0.7 && isShelf(int(pc.g.B[pc.b].d[id * BV].w))) {   // onto a rock: some bounce, the rest stays lying on it
+    Body b = getBody(pc.g.B[pc.b], id); mat3 R = rot(b.q); vec4 f = gauge(b, ((p.xyz - near(b.p, p.xyz)) * R) / b.r); float lies = pc.g.TP[0].d[i].x;
+    if (f.w < 1.02 || p.y < top + lies + 0.003 && p.y > top - 0.05) {
+      vec3 N = normalize(R * (f.xyz / b.r)), r = hash3(ivec2(int(n), int(pc.t * 120.0)), 71); float vn = dot(v.xyz, N);
+      if (vn < -1.0 && r.x < (p.w > 3.5 && p.w < 4.5 ? 0.85 : 0.50) * smoothstep(0.02, 0.0, lies)) { v.xyz = (v.xyz - N * vn * (1.15 + 0.35 * r.y)) * 0.55 + (r - 0.5) * 0.5; p.xyz += N * max(0.01, (1.03 - f.w) * 0.5 * min(b.r.x, min(b.r.y, b.r.z))); pc.g.PT.d[n] = p; pc.g.PT.d[n + 1u] = v; return; }
+      if (top > s.x + 0.015) { wake(p.xz); atomicAdd(pc.g.TDEP.d[4 * i + int(p.w) - 2], uint(v.w * 1048576.0 + 0.5)); pc.g.PT.d[n] = vec4(0.0); return; }
+    }
+  }
+  if (p.y < s.x + (h > 0.003 ? s.z + h : 0.0) || p.y < SEA() - 12.0) { wake(p.xz); uint n_ = uint(v.w * 1048576.0 + 0.5); ivec2 c = ivec2(floor(p.xz / DX));
+    if (p.w > 1.5 && n_ > 3000u && (MAP == 2 ? insidePatch(p.xz, 0.2) : p.x > 0.2 && p.x < LEN - 0.2)) { uint q = n_ / 6u; n_ -= 4u * q; for (int k = 0; k < 4; k++) atomicAdd(pc.g.DEP.d[5 * idx(c + ivec2(k < 2 ? 2 * k - 1 : 0, k < 2 ? 0 : 2 * k - 5)) + int(p.w) - 1], q); }
+    atomicAdd(pc.g.DEP.d[5 * i + int(p.w) - 1], n_); if (p.w < 1.5) atomicAdd(pc.g.CNT.d[10], 1u); p.w = 0.0; }
+  pc.g.PT.d[n] = p; pc.g.PT.d[n + 1u] = v;
+}

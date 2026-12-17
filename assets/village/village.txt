@@ -1,0 +1,24 @@
+# AtomicsVoxelEngine village layout.  Read by native/src/island.h and src/village.js.
+# plot <prefab> <x> <z> <yawDeg> <terraceRadius_m> <sink_m>
+# pad  <x> <z> <radius_m>                       (flat ground, no building)
+# path <x0> <z0> <x1> <z1> <width_m>            (recolours the top voxel to gravel)
+# All coordinates are metres in world space; the island centre is (4.16, 4.16).
+water 0.32
+sun -0.34 0.74 0.26
+
+plot cathedral  4.15 3.95    0  0.62 0.010
+plot longhouse  3.25 4.60   95  0.48 0.010
+plot longhouse  5.10 4.55  -95  0.48 0.010
+plot barn       3.85 5.42   20  0.42 0.010
+plot well       4.80 5.02    0  0.28 0.010
+plot boat       2.30 4.10  125  0.42 0.020
+pad 5.62 3.42 0.72
+pad 4.75 2.65 0.42
+
+path 4.15 4.30 4.20 4.60 0.10
+path 4.20 4.90 3.52 4.60 0.10
+path 4.50 4.85 4.83 4.55 0.10
+path 4.20 5.05 4.00 5.22 0.10
+path 4.45 4.95 4.75 5.05 0.10
+path 3.30 5.05 2.70 4.60 0.09
+path 2.70 4.60 2.45 4.25 0.09

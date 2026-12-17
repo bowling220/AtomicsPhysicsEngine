@@ -1,0 +1,191 @@
+# Engine direction (from 2026-12-14)
+
+The owner's call: the engine keeps two maps only, and the open world stops looking like voxels.
+
+## Maps
+- **Original room**: unchanged. 1 cm voxels, voxel water, GPU (PBF) water, props, explosions.
+- **Day at the Beach** (main map) and **Mossbrook** (new, see the last section) run on the beach engine in `native/beach`.
+- **The Planet** (last section): a whole globe, also on the beach engine.
+- **Procedural world**: off the menu since 2026-12-15; its code and tests are kept. Smooth, mesh-rendered, streamed in chunks.
+- Removed: island village, shooting range, sandbox. Procedural villages are switched off (`kVillages = false` in
+  `native/src/features.h`): no houses, paths, plots, plaza or boat; the terrain is left untouched.
+
+## What the world is made of
+- **Ground you see**: a heightmap terrain made of real triangle meshes, streamed in tiles around the camera, with
+  distance LOD that blends between levels (no seams, no popping). Rolling hills, meadows.
+- **Ground physics uses**: a hidden sparse voxel grid built from the same heightmap. It is never drawn. It exists so
+  that every physics system works the same in both maps: rigid props, the GPU particle water, and the voxel water.
+  One source of truth (the heightmap plus edits) feeds both, so what you see and what you collide with agree.
+- **Terraforming**: brush edits change the height (a delta on top of the generated heightmap). Only the touched
+  render tiles and collision columns rebuild, in the background. Caves and overhangs are not part of this map.
+- **Water**: both waters work in both maps. Voxel (cellular) water and GPU particle water both collide with the
+  hidden grid. Water painter with Shift + scroll to resize the brush.
+- **Grass**: GPU blades on the heightmap, instanced, with per-tile frustum and horizon culling, per-blade culling in
+  the vertex shader, smooth LOD falloff, soft circular edge, wind, and bending under the player.
+- **Trees**: real meshes (not voxels), with wind sway.
+- **Clouds**: raymarched volumetric clouds on the GPU (approach from shuya-tamaru/volmetric_cloud: noise-shaped
+  density, light marching toward the sun). Not voxels, almost no CPU. You can fly up into them.
+- **Props**: spawn as many as wanted with no hitching (GPU props and rigid bodies, as in the room).
+
+## Rules we hold to
+- No hitching: generation, meshing and rebuilds run on background threads; the frame thread only commits and uploads
+  under fixed time budgets.
+- Test with the built-in flags (`--world-shot`, `--room-shot`, `--flood-shot`, `--terra-shot`, `--menu-shot`), which
+  write reports and screenshots to `docs/`. Close Unreal Editor before trusting frame times.
+- No backups or git: the owner edits this engine in place.
+
+## Status (2026-12-15)
+Done:
+- Mesh terrain (`native/src/terrain.h`): quadtree tiles 1 km down to 16 m, 64 x 64 quads each, skirts, 2 builder
+  threads, 2 ms upload budget, slope/height/moisture colouring with detail mottling. Visible to ~3 km.
+  The world's voxel grid is plain heightmap terrain (no voxel trees or rocks) and is never meshed (`voxShow = false`).
+- Grass (`native/src/grass.h`): works on the mesh terrain, 55 m radius. Fixed: GLSL `%` on negative coordinates, and
+  the draw needing a bound VAO in the core profile.
+- Both waters in the world: voxel water (window round the pour) and GPU water. The GPU water collides with a fine
+  2 cm box placed at the pour plus a coarse 0.25 m height grid (128 m) outside it (`WaterField` in `main.cpp`,
+  `Fd`/`Fe` uniforms in `fluid.h`). Both are prepared at load: no first-pour hitch (was 1 s).
+- Clouds (`native/src/clouds.h`): raymarched slab 220-480 m, 96^3 Perlin-Worley noise, half-res, ~2-3 ms GPU.
+- Tests: `--world-shot` (now also `_sky`, `_incloud`, `_abovecloud` views), `--wwater-shot` (new: pours both waters
+  on the terrain).
+
+Numbers (RTX 3050, Unreal Editor closed or not noted): world flight avg 6.4 ms, p99 8.6, max 9.1 with clouds on
+(3.4 ms without). GPU water 120k particles: ~11-13 ms GPU. Room unchanged (idle 3.6 ms).
+
+Known issues:
+- Clouds look too blobby and blown out at the tops; need shape and lighting tuning.
+- Some GPU water drops render as floating dots; under investigation.
+- Terrain does not cast sun shadows yet (hills do not shadow valleys).
+- Terraforming still edits the hidden voxel grid only; the mesh terrain does not show the edit yet.
+
+## Status (2026-12-15, later)
+Done:
+- Frame-time pass (Unreal Editor closed): world flight avg 3.9 ms (~255 fps), p99 ~4.3 ms (was 6.3 / 8.6).
+  - The HUD walked all 634k grid chunks every frame (`memoryStats`): now refreshed twice a second (UI 3 ms to 0.3 ms).
+  - Grass horizon map uses slopes instead of `atan2` (CPU 1.3-2.4 ms to 0.5 ms).
+  - Terrain builders: 4 threads at below-normal priority (were 2 at normal).
+  - `--world-shot` logs every frame over 8 ms with a breakdown (pre, stream, select/terrain/grass parts, render, ui, swap).
+- Sea and lakes are GPU compute water (`native/src/seawater.h`): shallow-water "virtual pipes" sim, 512 x 512 cells of
+  25 cm (128 m) following the player, toroidal storage, ground from the terrain heightmap filled on background threads.
+  Open-sea border with a swell, bottom friction, props float (buoyancy + drag on read-back depths) and push the water
+  (volume-scaled displacement gives splashes and wakes). Drawn as a displaced grid with the sea shading; the analytic
+  plane covers everything outside the window. Sim ~0.25 ms GPU. Key I: simulated sea / static plane.
+  Test: `--sea-shot` (docs/native_sea.txt, native_sea_*.png).
+
+## Status (2026-12-15, evening)
+Done:
+- Sea: distance LOD for the drawn grid, foam on it, poured GPU particles join the sea, GPU props float or sink in it by density.
+- Voxel water can run in compute shaders (`native/src/voxelwater.h`) with the amount of water kept exactly.
+- Terrain occlusion culling behind hills: the picture is identical in 12 views, but the gain is small
+  (108 to 99 tiles, terrain GPU 0.41 to 0.39 ms on average).
+- Prop physics fixes in `physics.h`.
+- Runs with a `-shot` flag ignore mouse and keyboard, so touching the PC no longer spoils them.
+
+Tests added: `--occl-shot`, `--foam-shot`, `--vwater-shot`, `--wwater-shot`.
+
+Numbers (RTX 3050, s&box closed): sea tests avg 3.6 ms with p99 up to 5.0; 300 GPU props in the sea avg 4.0 ms, p99 5.0;
+sea pass 0.22 to 0.31 ms GPU; foam views 2.9 to 3.5 ms. `--foam-shot` had one 63 ms frame in its first view, cause not looked into.
+
+## Still to do (in order)
+1. Cloud look pass; terrain shadows.
+2. Terraform brush on the heightmap (mesh + collision together).
+3. Mesh trees with wind.
+4. Water painter (Shift + scroll brush size), MCP server for engine control.
+
+## State on 2026-12-15 (Day at the Beach techniques in the world)
+- Main menu: Day at the Beach, Procedural world, Original room. Beach extras: Monster can (V), editor (Delete), shovel (E, LMB scoop/tip, RMB fling). Their models are baked with `tools/bake_prop.py` into `assets/beach`.
+- World sea (`seawater.h`): swell, breaking foam, run-up, wet sand, caustics, spray, underwater view. Key C: sound.
+- World digging (`groundedit.h`): a 25 cm height offset inside `wg::heightAt`. Mesh, hidden voxels, grass, sea floor and loose water follow it. T tool, B/Q and blasts use it. Saved as `saves/world_<seed>.ground`; the old `.edits` files are no longer read. Test runs use `_test` files.
+- Startup shader errors now stop the engine; test runs write them to `docs/error.txt`.
+- Open: foam in a flooded trench stays solid white (`CS_FOAM`); faint dashed seam at the edge of the simulated sea; small foam specks on wet sand; waves do not move the world's sand.
+- Not yet run after these changes: `--room`, `--occl`, `--vwater`, `--wwater`, flood and menu tests; sound, spray and underwater not checked by eye or ear.
+
+## State on 2026-12-15, night (beach first, Mossbrook, buckets)
+Menu: Day at the Beach, Mossbrook, Original room.
+
+**Both beach-engine maps**
+- The ground is made of sand, dirt, gravel and moss in any mix (buffer `M`, per cell). Every litre is accounted for; the tests weigh it.
+- Hold LMB: a clump of ground or a ball of water comes out and floats in front of you. Let go to drop it, RMB to throw it. The wheel sets its size. Dry earth gives dust, water splats.
+- 1 to 4 choose sand, dirt, gravel or moss; RMB piles it up. This works on every map of the beach engine.
+- X bucket, Z cup. What you drop in stays in, up to what fits. Carry it with LMB, hold RMB to pour, dip it in water to fill it.
+- E picks things up, T disc, R rock, B ball, C crate, V can, Delete editor, M menu.
+
+**Mossbrook** (map 1): sea, creek with a spring, pond, hills, forest. `shaders/common.glsl` (`ground0`) shapes the land.
+- 24 plants in `assets/beach/trees.bin` (232 MB), baked by `tools/bake_trees.py` from models exported with `tools/grok_export/*.py` into `F:\GrokExport`. The bake keeps finished plants in `F:\GrokExport\cache`.
+- Sources: Poly Haven (CC0), Geo-Scatter plants, two trees from `F:\zaluskia`. Before giving the engine to others, check the Geo-Scatter licence: it does not cover passing on the raw plants.
+- `tree.comp` places, culls and picks detail on the GPU; `tree.vert` adds wind; trunks stop bodies and you; grass goes where you dig.
+
+**Speed** (RTX 3050, 1600 x 900): beach 83 to 89 fps (was 64 to 70), Mossbrook 64 fps (first version 34 without trees).
+- Tiles of 8 x 8 cells sleep when nothing happens there (`tiles.comp`, `asleep`, `wake` in `common.glsl`). Anything that changes the ground from outside a moving body must call `wake`.
+- Foam and splashes run every second step. Rocks that lie still are solved every second step. Bodies, foam and sand run side by side.
+- Open water is shaded two pixels at a time on cards that can (`surfcoarse.vert`).
+
+**Waves**: they come in sets; breakers let light through; mist at the crests; clearer water with light shafts below the surface.
+
+**Tests**: `--beach-shot` (everything on the beach), `--beach-shot ground` (clumps and buckets only), `--beach-shot moss [ground]` (Mossbrook, `docs/mossbrook.txt`), `--beach-shot surf` (waves). All other flags were run after these changes and report no failure. Not checked: the sounds by ear, and play with a real mouse and keyboard.
+
+## State on 2026-12-16: The Planet (map 2)
+Third card on the menu. A whole globe of 120 km radius on the beach engine: walk on it, dig in it, swim, fly up to space and land anywhere. It replaces the OpenGL globe prototype, whose terrain was a placeholder; that code was never installed here.
+
+**How it works**
+- One set of formulas gives ground, materials, ocean, woods and air from a grain of sand to the view from space: `shaders/planet.glsl`, `shaders/planetground.glsl`, `shaders/planetfar.glsl`. `planet.h` has the same ground and woods in double precision for the processor. Change both sides together, or you walk above or below what you see.
+- Near you everything is measured on a flat local map ("chart") of about 1.2 km that touches the globe; there are fixed charts, so dug ground is found again cell for cell. What you carry comes along when the chart changes.
+- The simulated area is the same 38 x 38 m of water and ground as on the beach. It follows you in steps of 3.2 m and its grid wraps round, so nothing is copied. It closes above 45 m of height and opens again below 32 m. Along its edge the water is held to the ocean formula.
+- Ground you change is handed back by the GPU when it leaves the area (`page.comp`) and saved in `saves/planet_3_5f3759df.bin` (the number goes up when the formulas of the land change, because old changes would no longer fit) when you go to the menu or close the map. Tests never touch that file.
+- Trees stand on a grid fixed to the globe (`planet::Wood`), so they never move. They throw shadows from a map worked out a few rows a frame (`tree.comp`, k = 6). Trunks stop you but not yet rocks and other bodies.
+- The mesh of rings gets its heights from `rings.comp`. Rings thinner than a pixel cost far more than anything else, so their number falls with height.
+
+**Keys**: as on the beach, and Space takes off, F flies or lands, WASD flies where you look, Space and Ctrl go up and down, Shift is three times faster. Speed grows with height.
+
+**Test**: `--beach-shot planet` (pictures and tools) or `--beach-shot planet tools`; report in `docs/planet.txt`, pictures `docs/planet_*.png`.
+
+**Known limits**: what you leave lying more than 19 m away stands still until you come back, and landing more than 150 m from your tools lays out a new set beside you. Loose objects are not saved. Far shore foam is a formula and can differ from the simulated foam by some decimetres where the two meet.
+
+Backup from before this change: `backups/2026-12-16_before_planet`.
+
+## State on 2026-12-16, evening: the planet is the one map
+The menu has one card, The Planet, and the Original Room. Day at the Beach and Mossbrook are off the menu; the planet uses their code, and the tests still open them.
+
+**New on the planet**
+- **Sand on rocks** (`cover.comp`): a clump you drop crumbles on the way down and bursts into grains and dust. What lands on a boulder lies there as a layer of its own (`TP`: thickness, dirt, gravel, moss), slides off steep sides and piles up at the foot. Water washes it off. Nothing is lost: what leaves the rock is added to the ground.
+- **Boulders** (`body.comp` k = 5, 6, 7; `bodies.glsl` `crag()`): 512 slots. 0-127 have physics, the rest stand outside the simulated area and are only drawn. Boulders over 700 kg stay put until you dig them out, and you cannot walk through them.
+- **Land**: coves (octave 22), dunes behind the beaches with beach grass, fields with grass and flowers, palms in groves, far fewer rivers and trees. `planet.h` `height()` and `planetground.glsl` `earthAt()` must stay the same; so must `Wood::density` and `woodsAt`.
+- **Waterfalls** (`findFall`, `fallShape`): about one local map in twenty has one, at a river or from a headland into the sea. The water is simulated only within 75 m of you; from farther off it is a drawn strip. The cliff and the pool are bedrock and cannot be dug.
+- **Picture quality** (key U, also in the editor; `upscale.comp`): Full, Quality, Balanced, Fast. The scene is drawn small and put together sharp from several frames. Physics does not change with it.
+- `tools/bake_trees.py` builds the palms from its own measures (kinds 24 and 25), about 750 triangles each.
+
+**Fixed**: ground changed in the wrong place at negative chart positions (GLSL `%` of a negative number is undefined; see `ring()`), bushes, ferns and flowers never drawn on the planet.
+
+**Tests** (`--beach-shot` and then): `planet tools`, `planet`, `rocks`, `falls`, `scenery`, `picture`, `loop planet` (also `loop sea`, `loop moss`), `trailer`. Each writes `docs/<name>.txt` and pictures. `docs/error.txt` exists only after an error.
+
+Backup from before this change: `backups/2026-12-16_before_planet_only`.
+
+## Props and sky (2026-12-16)
+
+- Bucket, cup, stick and crate are Meshy models, cut down by `tools/bake_mesh.py` to `assets/beach/*.prop`. Physics still uses the simple shapes in `bodies.glsl`; only the drawing changed. Without a `.prop` file the old drawn shape comes back. A new prop needs a place in `propOf()` and in the name list in `beach.h`.
+- Clouds have a body when you look from below 700 m (`sky.comp` k = 5, a sixteenth of the sky per frame). Higher up they fade to the flat ones, which are also what you see from space. Their shade on the land comes from a map made every frame (k = 4, `cloudLight()`).
+- `mist()` in `view.glsl`: low haze, thickest while the sun is low.
+- `upscale.comp` k = 2 works out ambient occlusion, rays of light and mirror images of the land in water and wet sand, at a quarter of the scene's pixels. It only sees what is on the screen.
+- At night `Globals.sun` is the moon and `Globals.day` the real sun. Anything about the sky must use `day`, anything lit must use `sun`.
+- Test: `--beach-shot look` writes `docs/look.txt` and pictures.
+
+## Settings, mountains, clouds and the showcase (2026-12-16)
+
+- `native/beach/settings.h` lists every setting of the Esc menu with its range and its value at each level (Potato, Low, Medium, High, Ultra, Max). Add a row there and read it through `set_`; the shaders get it in `Globals.opt`. Saved in `saves/settings.txt`.
+- Upscalers: temporal (the FSR 2 kind), single frame (the FSR 1 kind) and plain. Render scale 25 to 200 %. There is no DLSS: that needs NVIDIA's own library.
+- Mountains: `planet.h` and `planetground.glsl` have the same sums and must stay the same. Mesh rings and the view step use the height over the ground, not over the sea.
+- `earthAt()` leaves its noise in `eO`, `eF`, so `strataAt()` and `woodsHere()` must be called right after it for the same place.
+- The far, cheap shading takes over at 100 to 190 m, or where a pixel is wider than 7 to 13 cm. This is what keeps flying fast.
+- Clouds near you: `cloud.glsl` and `upscale.comp` k = 3. Delete menu: drag a cloud, or use Pull on sand.
+- H is a blast. While holding a lump, Alt frees the mouse to stretch it. The Showcase page in the Esc menu builds towers, walls, rains of rocks and the giant wave.
+- 224 bodies (`NB` in the shaders, `BODIES` in `beach.h`) and 65536 grains in the air.
+- Tests: `--beach-shot menu`, `menu cost` (card time per pass), `peaks`, `force`.
+
+## NVIDIA DLSS (2026-12-16)
+
+The Picture page of the Esc menu has a fourth upscaler, NVIDIA DLSS. `native/beach/dlss.h` starts it and runs it; the files from NVIDIA are in `native/dlss` and `build.bat` copies `nvngx_dlss.dll` next to the program. Without that file, or on a card from another maker, the menu says why and the engine's own upscaler is used.
+
+- `upscale.comp` with k = 4 makes the two pictures DLSS reads: the scene with its dim places and mirrors, and how far each point moved (from where the camera was; things that move by themselves are not in it).
+- DLSS writes into the history picture; the sharpening, clouds and rays after it are the same as before. Native size is DLAA.
+- It costs 1 to 2 ms more than the engine's own upscaler on an RTX 3050. It is nearer to the full picture at the shore at 33 to 77 % and at 33 % on land, and a little further from it in the other cases. The engine's own stays the default.
+- Test: `--beach-shot menu dlss`, and `menu dlss things` for dust, crates and spray.
+- NVIDIA's licence (`native/dlss/LICENSE.txt`): the program has to credit NVIDIA, the credit is on the Picture page. NVIDIA has to be told before any commercial release: https://developer.nvidia.com/sw-notification. The DLL may only be passed on as part of the program.

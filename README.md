@@ -1,0 +1,79 @@
+# Atomics Physics Engine
+
+A physics sandbox on a whole planet, written from scratch in C++ with its own Vulkan renderer. Walk on the beach, dig the sand, pick up the sea and throw it, blow things up, then take off, fly through the clouds and out into space, and land anywhere else on the globe.
+
+No game engine and no physics library: the renderer, the water, sand and rigid body physics, the clouds and the planet are all in `native/`.
+
+![The planet from space](docs/images/space.jpg)
+
+## What you can do
+
+- **Water you can hold.** The sea near you is simulated on the GPU. Hold the left mouse button to lift a ball of water out of it, stretch it, drop it or throw it. Waves break on the shore and push things around.
+
+  ![Surf on the beach](docs/images/surf.jpg)
+  ![A ball of sea stretched out](docs/images/stretch.jpg)
+
+- **Sand and ground you can move.** Dig, pile and throw sand, dirt and rocks. Dug ground is saved and is still there when you come back.
+
+  ![Pulling sand up into heaps](docs/images/sand.jpg)
+
+- **Things that fall over.** Crates, rocks and balls are rigid bodies. Build a tower and blow it up.
+
+  ![A crate tower after a blast](docs/images/crates.jpg)
+
+- **Clouds you can fly in and drag around.** The clouds are volumes, not pictures. Fly through them, or grab one and pull it across the sky; its shadow moves with it.
+
+  ![Dragging a cloud over the sea](docs/images/cloud_drag.jpg)
+  ![The curve of the planet under the clouds](docs/images/clouds.jpg)
+
+- **A whole globe.** Beaches, dunes, coves, fields, mountains with snow, and waterfalls, on a planet of 120 km radius. Fly up and watch the horizon curve.
+
+  ![Round the mountain](docs/images/mountain.jpg)
+  ![Evening over the clouds](docs/images/evening.jpg)
+
+## Play it
+
+Download the zip from the [Releases](../../releases) page, unzip it anywhere and run `Play.bat`.
+
+You need:
+- Windows 10 or 11, 64 bit
+- A graphics card with Vulkan 1.3 (most NVIDIA, AMD and Intel cards from the last few years)
+- A processor with AVX
+
+![The main menu](docs/images/menu.jpg)
+
+## Keys
+
+| Key | What it does |
+|---|---|
+| WASD | Walk, or fly where you look |
+| Mouse | Look |
+| Hold left mouse | Pick up sand, ground or water; let go to drop it |
+| Right mouse | Throw what you hold |
+| Mouse wheel | Size of what you pick up |
+| Alt (while holding) | Free the mouse to stretch what you hold |
+| 1 to 4 | Choose the ground you place |
+| H | Blast |
+| Space | Take off |
+| F | Fly or land |
+| Space / Ctrl (flying) | Up / down |
+| Shift | Faster |
+| U | Picture quality |
+| Esc | Settings: graphics from Potato to Max, upscaling, view distance, and a Showcase page with ready-made scenes |
+| M | Main menu |
+| Delete | Editor |
+
+## Build it yourself
+
+1. Install Visual Studio 2022 (or its Build Tools) with the C++ desktop workload.
+2. Install the [Vulkan SDK](https://vulkan.lunarg.com/).
+3. NVIDIA DLSS: the NVIDIA files are not in this repository. Download the [DLSS SDK](https://github.com/NVIDIA/DLSS) and copy the files from its `include` folder, `nvsdk_ngx_s.lib` from `lib/Windows_x86_64/x64` and `nvngx_dlss.dll` from `lib/Windows_x86_64/rel` into `native/dlss`.
+4. Run `native/build.bat`. The program is written to `native/bin/AtomicsVoxelEngine.exe`.
+5. Large assets that are not in the repository (`assets/beach/trees.bin`, the trees) come with the release zip: copy that file into `assets/beach`.
+
+How the engine works, file by file, is in [docs/DIRECTION.md](docs/DIRECTION.md).
+
+## Credits
+
+- NVIDIA DLSS by NVIDIA. The upscaler is a choice on the Picture page of the Esc menu; on other cards the engine uses its own upscaler.
+- Trees from Poly Haven (CC0) and plants from Geo-Scatter.

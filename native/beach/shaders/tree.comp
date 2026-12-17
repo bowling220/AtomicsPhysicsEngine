@@ -1,0 +1,77 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Plants on the GPU. k = 1: the shadow map of the trees, once per position of the sun. k = 2: empty the lists. k = 3: trees, k = 4: bushes and
+// ferns, k = 5: grass and flowers: what is in view goes into the list of its mesh, with as much detail as its size on screen needs.
+#include "common.glsl"
+#include "tree.glsl"
+layout(local_size_x = 64) in;
+bool inView(vec3 c, float r) { vec3 d = c - pc.g.cam; float z = dot(d, pc.g.fwd); return z > -r && abs(dot(d, pc.g.right)) * pc.g.fx < z + r * (1.0 + pc.g.fx) && abs(dot(d, pc.g.up)) * pc.g.fy < z + r * (1.0 + pc.g.fy); }
+void add(Plant t, int detail) {
+  int m = t.kind * 3 + detail; uint n = atomicAdd(pc.g.TDR.d[4 * m + 1], 1u); if (n >= uint(SLOTS)) { atomicAdd(pc.g.TDR.d[4 * m + 1], 0xFFFFFFFFu); return; }
+  uint at = 2u * (uint(m * SLOTS) + n); pc.g.INST.d[at] = vec4(t.p, t.size); pc.g.INST.d[at + 1u] = vec4(t.yaw, t.h);
+}
+void main() {
+  if (pc.k == 1u) {                    // one thread per triangle of the middle mesh, slid along the sunlight onto y = 0
+    int cell = int(gl_WorkGroupID.y), per = NZ / 96; Plant t = treeAt(ivec2(8 + cell / per, cell % per)); if (t.kind < 0 || t.p.x > 115.0) return; vec4 m = meshOf(t.kind, 1); int tri = int(gl_GlobalInvocationID.x); if (tri * 3 >= int(m.y)) return;
+    t.p.y = landAt(t.p.xz) - 0.06; vec3 S = pc.g.sun; vec2 lean = S.xz / max(S.y, 0.06); float ca = cos(t.yaw), sa = sin(t.yaw); vec3 q[3]; vec2 uv[3]; float lay = 0.0;
+    for (int k = 0; k < 3; k++) { int at = 161 + 2 * (int(m.x) + tri * 3 + k); vec4 a = pc.g.TREE.d[at], b = pc.g.TREE.d[at + 1]; vec3 p = vec3(a.x * ca - a.z * sa, a.y, a.x * sa + a.z * ca) * t.size + t.p; q[k] = vec3((p.xz - lean * p.y) / DX, p.y); uv[k] = vec2(a.w, b.z); lay = floor(b.w); }
+    vec2 e1 = q[1].xy - q[0].xy, e2 = q[2].xy - q[0].xy; float area = e1.x * e2.y - e1.y * e2.x; if (abs(area) < 0.02) return; vec2 lo = min(q[0].xy, min(q[1].xy, q[2].xy)), hi = max(q[0].xy, max(q[1].xy, q[2].xy)); ivec2 a = ivec2(floor(lo)), b = min(ivec2(floor(hi)), a + 90);
+    vec2 u1 = uv[1] - uv[0], u2 = uv[2] - uv[0]; float T = pc.g.TREE.d[97 + int(lay)].y; int l = clamp(int(0.5 * log2(max(abs(u1.x * u2.y - u1.y * u2.x) * T * T / abs(area), 1.0)) + 0.5), 0, 5);
+    for (int y = a.y; y <= b.y; y++) for (int x = a.x; x <= b.x; x++) {
+      vec2 d = vec2(x, y) + 0.5 - q[0].xy; float v = (d.x * e2.y - d.y * e2.x) / area, w = (e1.x * d.y - e1.y * d.x) / area; if (v < 0.0 || w < 0.0 || v + w > 1.0) continue; if (plantPix(int(lay), uv[0] + u1 * v + u2 * w, l).a < 0.5) continue;
+      atomicMax(pc.g.TSH.d[(x & 2047) + 2048 * ((y + 1000 * NZ) % NZ)], uint(max(0.0, (q[0].z + (q[1].z - q[0].z) * v + (q[2].z - q[0].z) * w + 8.0) * 256.0)));
+    }
+    return;
+  }
+  if (pc.k == 2u) {
+    int m = int(gl_GlobalInvocationID.x); if (m < KINDS * 3) { pc.g.TDR.d[4 * m] = fineGrass(m/3) ? uint(grassVertices(m%3)) : uint(meshOf(m / 3, m % 3).y); pc.g.TDR.d[4 * m + 1] = 0u; pc.g.TDR.d[4 * m + 2] = 0u; pc.g.TDR.d[4 * m + 3] = uint(m * SLOTS); }
+    if (m == 0 && !MOSS_TREES) pc.g.ST.d[14] = vec4(0,0,0,1e3);
+    if (m == 0 && MAP == 2) {
+      vec4 best = vec4(0.0, 0.0, 0.0, 1e3); ivec2 c = ivec2(floor(pc.g.cam.xz / TREE_CELL)); for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) for (int k = 0; k < 2; k++) { Plant t = woodAt(woodCell(c + ivec2(x, z)) + k); if (t.kind < 0 || t.kind > 7 && !palm(t.kind)) continue; float r = trunkOf(t.kind) * t.size, d = distance(t.p.xz, pc.g.cam.xz) - r; if (d < best.w) best = vec4(t.p.xz, r, d); }
+      pc.g.ST.d[14] = best;
+    }
+    if (m == 0 && MOSS_TREES) {         // nearest trunk, when a scene uses them
+      vec4 best = vec4(0.0, 0.0, 0.0, 1e3); ivec2 c = ivec2(floor(pc.g.cam.xz / TREE_CELL)); for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) { Plant t = treeAt(c + ivec2(x, z)); if (t.kind < 0 || t.kind > 9 || TRUNK[t.kind] == 0.0) continue; float r = TRUNK[t.kind] * t.size, d = distance(t.p.xz, pc.g.cam.xz) - r; if (d < best.w) best = vec4(t.p.xz, r, d); }
+      pc.g.ST.d[14] = best;
+    }
+    return;
+  }
+  if (pc.k == 6u) {                    // the planet: how much sunlight the crowns let down to each 20 cm of ground, some rows every frame
+    ivec2 a = ivec2(gl_GlobalInvocationID.x, int(gl_WorkGroupID.y) + PL.shNext.z); vec2 p = (vec2(PL.shNext.xy + a) + 0.5) * 0.2; vec3 S = pc.g.sun; float v = 1.0;
+    if (S.y > 0.05) {
+      vec2 d = S.xz / max(S.y, 0.2), e = p + d * 16.0, lo = min(p, e) - 4.5, hi = max(p, e) + 4.5; ivec2 A = ivec2(floor(lo / TREE_CELL)), B = ivec2(floor(hi / TREE_CELL)); float dd = max(dot(d, d), 1e-4);
+      for (int z = A.y; z <= B.y; z++) for (int x = A.x; x <= B.x; x++) {
+        vec2 c = (vec2(x, z) + 0.5) * TREE_CELL - p; c -= d * clamp(dot(c, d) / dd, 0.0, 16.0); if (dot(c, c) > 72.0) continue;
+        for (int k = 0; k < 2; k++) {
+          Plant t = woodAt(woodCell(ivec2(x, z)) + k); if (t.kind < 0) break; vec4 m = meshOf(t.kind, 0); bool fir = t.kind < 3 || t.kind == 4 || t.kind == 5; float H = m.z * t.size; vec3 r = vec3(m.w * t.size * (fir ? 0.72 : 0.92), H * (fir ? 0.46 : 0.40), 0.0), o = vec3((p.x - t.p.x) / r.x, -0.58 * H / r.y, (p.y - t.p.z) / r.x), D = normalize(S / r.xyx); float along = -dot(o, D), q = dot(o, o) - along * along; if (palm(t.kind)) { r = vec3(m.w * t.size * 0.80, 0.16 * H, 0.0); o = vec3((p.x - t.p.x - 1.2 * cos(t.yaw)) / r.x, -0.88 * H / r.y, (p.y - t.p.z - 1.2 * sin(t.yaw)) / r.x); D = normalize(S / r.xyx); along = -dot(o, D); q = dot(o, o) - along * along; q = along > 0.0 ? q * 1.25 + 0.25 * vnoise(p * 2.6) : 9.0; }
+          if (q < 1.7 && along > -1.0) v *= 1.0 - 0.86 * smoothstep(1.25, 0.60, sqrt(max(q, 0.0)) + 0.55 * (vnoise(p * 1.9 + t.h.x * 40.0) - 0.5) + 0.35 * (vnoise(p * 4.7) - 0.5));
+        }
+      }
+    }
+    pc.g.TSH.d[a.x + 1024 * a.y + (1 - PL.shNow.z) * 1048576] = floatBitsToUint(v); return;
+  }
+  if (pc.k == 3u && MAP == 2) {        // the planet's trees
+    int n = int(gl_GlobalInvocationID.x) + 4096 * int(gl_WorkGroupID.y); Plant t = woodAt(n); if (t.kind < 0) return; vec3 d = pc.g.cam - t.p; float far = length(d), steep = d.y / far; t.size *= 1.0 - treesGone(far, steep); if (t.size < 0.1 || t.kind > 9 && !palm(t.kind) && far > 110.0 * max(pc.g.opt[5].y / 48.0, 0.5)) return;
+    vec4 m = meshOf(t.kind, 0); if (!inView(t.p + vec3(0, m.z * 0.5 * t.size, 0), t.size * length(vec2(m.z * 0.5, m.w)))) return; float big = m.z * t.size / max(far, 0.5); add(t, t.kind > 9 && !palm(t.kind) ? (far < 12.0 ? 0 : 1) : big > 0.55 ? 0 : big > 0.16 || steep > 0.30 && far < 345.0 * min(pc.g.opt[4].z / 550.0, 1.0) ? 1 : 2); return;
+  }
+  ivec2 g = ivec2(gl_WorkGroupID.xy) * 8 + ivec2(gl_LocalInvocationIndex % 8u, gl_LocalInvocationIndex / 8u);
+  if (pc.k == 3u) {
+    ivec2 c = ivec2(8, int(floor(pc.g.cam.z / TREE_CELL)) - 56) + g; Plant t = treeAt(c); if (t.kind < 0) return; float far = distance(t.p.xz, pc.g.cam.xz); if (far > 280.0 || t.kind > 7 && far > 70.0) return; vec4 m = meshOf(t.kind, 0); vec3 mid = t.p; t.p.y = landAt(t.p.xz) - (t.kind > 7 ? 0.02 : 0.08);
+    if (!inView(t.p + vec3(0, m.z * 0.5 * t.size, 0), t.size * length(vec2(m.z * 0.5, m.w)))) return; float big = m.z * t.size / max(far, 0.5); add(t, t.kind > 7 ? (far < 14.0 ? 0 : 1) : big > 0.55 ? 0 : big > 0.16 ? 1 : 2); return;
+  }
+  bool low = pc.k == 5u; float cell = MAP == 2 ? (low ? 0.28 : 0.8) : low ? GRASS_CELL : UNDER_CELL, reach = low ? pc.g.opt[5].x : pc.g.opt[5].y; ivec2 n = ivec2(8 * int(ceil(reach / cell / 4.0))), c = ivec2(floor(pc.g.cam.xz / cell)) - n / 2 + g; int per = int(LENZ / cell + 0.5); ivec2 key = MAP == 2 ? c : ivec2(c.x, (c.y + 1000 * per) % per);
+  Plant t; t.h = hash3(key, low ? 311 : 312); vec3 h = hash3(key, low ? 313 : 314); vec2 p = (vec2(c) + 0.5 + (t.h.xy - 0.5) * 0.9) * cell; if (MAP != 2 && (p.x < 33.0 || p.x > 130.0)) return; float far = distance(vec3(p.x, pc.g.cam.y, p.y), pc.g.cam); if (far > reach) return; float few = min(1.0, (low ? 17.0 : 45.0) / far); few = clamp((few - hash3(key, 317).x) * 7.0 + step(1.0, few), 0.0, 1.0); if (few < 0.05) return; bool out_ = MAP == 2 && !inWin(p); if (out_ && !inView(vec3(p.x, pc.g.cam.y, p.y), 14.0)) return;   // far out fewer, and those the window does not hold from the formulas
+  float y, moss, wet = 0.0, gravel; if (out_) { vec3 dl = chartStep(p), top, deep; Earth e = earthAt(dl, 0.3); strataAt(dl, 0.3, e, length(chartSlope(e.mg)), top, deep); y = e.y + PL.sea; if (e.y < 2.2 || e.calm > 0.02) return; moss = top.z; gravel = top.y; } else if (MAP == 2 || p.x < LEN) { int i = idx(ivec2(floor(p / DX))); y = pc.g.S[pc.s].d[i].x; vec4 m = pc.g.M[pc.s].d[i]; if (m.w - y > 0.06) return; moss = m.z; gravel = m.y; wet = pc.g.U[pc.u].d[i].x; } else { vec3 m = ground0(p, 0.0); moss = m.z; gravel = m.y; y = sand0(p); }   // grass goes where you dig, and does not grow on a pile
+  if (wet > 0.03) return; t.yaw = h.x * 6.2832; t.size = 0.75 + 0.5 * h.y; t.p = vec3(p.x, y - 0.01, p.y); if (MAP == 2 && y < SEA() + 2.2) return; float near_ = min(pondOff(p) - 5.6, creekOff(p) - 0.6), bank = MAP != 2 && p.x < LEN ? smoothstep(3.0, 0.3, near_) : 0.0, patch_ = MAP == 2 ? vnoise(p / 3.2 + 23.0) : pnoise(p / 3.2 + vec2(23.0, 0.0), NZ / 64);
+  if (low) {
+    // Short tufts on dry patches; leave bare earth and water visible between them.
+    bool dune = MAP == 2 && moss < 0.42; if (moss < (MAP == 2 ? 0.10 + 0.18 * h.z : 0.30 + 0.25 * h.z) || t.h.z > (MAP == 2 ? 0.34 + 0.46 * smoothstep(0.25, 0.65, patch_) : 0.17 + 0.30 * smoothstep(0.35, 0.75, patch_)) + 0.08 * bank) return;
+    t.kind = 15 + min(3,int(h.z * 4.0)); t.size *= mix(0.68, 1.00, max(bank * 0.55, patch_)); if (MAP == 2) t.size *= dune ? 2.4 + 0.8 * h.x : 1.15 + 1.15 * smoothstep(0.30, 0.75, vnoise(p / 9.0 + 5.0)) * smoothstep(0.42, 0.75, moss);   // tall dune grass; in fields long and short grass by turns
+  } else {
+    if (moss + gravel * 0.3 < (MAP == 2 ? 0.45 : 0.3) || t.h.z > (MAP == 2 ? 0.30 : 0.16) + 0.30 * smoothstep(0.45, 0.7, patch_) + 0.35 * bank + 0.12 * smoothstep(70.0, 90.0, p.x)) return; float r = h.z; t.kind = r < 0.13 ? 10 : r < 0.24 ? 11 : r < 0.52 ? 12 : r < 0.74 ? 13 : r < 0.86 ? 14 : 23; if (bank > 0.3 && t.kind == 23) t.kind = 12;
+    if (MAP == 2 && woodsAt(chartStep(p), 1.0, y - SEA()) < 0.03) { if (y < SEA() + 5.0) return; float f = vnoise(p / 7.0 + 51.0) + 0.5 * (r - 0.5); t.kind = h.x < 0.010 ? 10 + int(r * 2.0) : f < 0.35 ? 19 : f < 0.52 ? 20 : f < 0.66 ? 21 : f < 0.74 ? 22 : 14; if (t.kind >= 19) t.size *= t.kind == 21 ? 0.62 : t.kind == 22 ? 0.85 : 1.25; } else if (MAP == 2 && t.h.x > 0.36) return;   // the open field: clover and flowers in drifts
+  }
+  t.size *= (1.0 - smoothstep(reach * 0.82, reach, far)) * few;
+  if (fineGrass(t.kind)) { if (inView(t.p+vec3(0,0.10,0)*t.size,0.26*max(t.size,1.0))) add(t,far<5.0 ? 0 : 1); return; }
+  vec4 m = meshOf(t.kind, 0); if (!inView(t.p + vec3(0, m.z * 0.5 * t.size, 0), t.size * (m.z + m.w))) return; add(t, far < (low ? 4.0 : 8.0) ? 0 : 1);
+}

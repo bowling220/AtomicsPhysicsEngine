@@ -1,0 +1,36 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Between the grids and the particles. First: what has landed on this cell goes back into it. Then: breaking fronts,
+// (it runs every second step, so twice as likely each time) plunging rocks, digging and hard landings throw some water or sand up. A particle carries exactly the amount its cell lost.
+#include "common.glsl"
+#include "bodies.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+vec2 vel(ivec2 c) { vec4 q = pc.g.U[pc.u].d[idx(c)]; return q.x > 2e-3 ? clamp(q.yz / q.x, vec2(-6.0), vec2(6.0)) : vec2(0.0); }
+bool send(vec3 p, vec3 v, float amount, float kind) {
+  if (amount <= 0.0) return false; uint i = atomicAdd(pc.g.CNT.d[0], 1u) % uint(NP); if (pc.g.PT.d[2u * i].w > 0.5) return false;   // that one is still flying: keep the water
+  pc.g.PT.d[2u * i] = vec4(p, kind); pc.g.PT.d[2u * i + 1u] = vec4(v, amount); return true;
+}
+void main() {
+  if (asleep(gl_WorkGroupID.xy)) return;
+  ivec2 c = cellOf(gl_GlobalInvocationID.xy); int i = idx(c); vec4 u = pc.g.U[pc.u].d[i], s = pc.g.S[pc.s].d[i]; vec4 m = pc.g.M[pc.s].d[i]; uint d0 = pc.g.DEP.d[5 * i]; bool change = d0 > 0u;
+  if (d0 > 0u) { u.x += float(d0) / 1048576.0; pc.g.DEP.d[5 * i] = 0u; pc.g.F[pc.f].d[i].x = min(1.0, pc.g.F[pc.f].d[i].x + 0.01); }
+  uvec4 e = uvec4(pc.g.DEP.d[5 * i + 1], pc.g.DEP.d[5 * i + 2], pc.g.DEP.d[5 * i + 3], pc.g.DEP.d[5 * i + 4]); uint d1 = e.x + e.y + e.z + e.w;
+  if (d1 > 0u) { float d = float(d1) / 1048576.0; s.x += d; gained(m, vec3(e.yzw) / float(d1), d); for (int k = 1; k < 5; k++) pc.g.DEP.d[5 * i + k] = 0u; change = true; }
+
+  if (MAP == 2 && PL.falls.y == 1 && u.x > 0.02) { vec3 dl = chartStep((vec2(c) + 0.5) * DX); int fi; vec2 uv; if (fallHere(dl, fi, uv) && uv.x > 0.6 && uv.x < 5.0 && abs(uv.y) < 2.6) {   // a waterfall throws spray and drops
+    vec3 q = hash3(c, int(pc.t * 120.0) + 41000), q2 = hash3(c, int(pc.t * 120.0) + 43000); vec3 at = vec3((float(c.x) + q.y) * DX, s.x + s.z + u.x + 0.03, (float(c.y) + q.z) * DX); float foot = exp(-0.5 * (uv.x - 2.9) * (uv.x - 2.9));
+    if (q.x < 0.0022 * foot) mist(at + vec3(0, 0.15 * q2.x, 0), vec3(q2.x - 0.5, 0.7 + 1.1 * q2.y, q2.z - 0.5) * 1.6); else if (q.x > 1.0 - 0.006 * foot) { float a = whole(min(0.003, u.x * 0.05)); if (send(at, vec3((q2.x - 0.5) * 2.2, 1.0 + 1.8 * q2.y, (q2.z - 0.5) * 2.2), a, 1.0)) { u.yz *= (u.x - a) / u.x; u.x -= a; change = true; } } } }
+  vec2 p = (vec2(c) + 0.5) * DX; vec3 r = hash3(c, int(pc.t * 120.0) + 500), r2 = hash3(c, int(pc.t * 120.0) + 90000); float top, bottom; int id = bodyAt(i, top, bottom);
+  if (u.x > 0.03 && (MAP == 2 || c.x > 8)) {
+    const ivec2 X = ivec2(1, 0), Z = ivec2(0, 1); vec2 v = u.yz / u.x; float sp = length(v), div = (vel(c + X).x - vel(c - X).x + vel(c + Z).y - vel(c - Z).y) / (2.0 * DX);
+    float burst = smoothstep(4.0, 16.0, -div) * smoothstep(1.0, 2.6, sp) * 0.10, plunge = smoothstep(0.7, 2.5, s.w) * 0.30; vec3 go = vec3(v.x * 1.15, 0.6 + 1.3 * sp * r2.x * r2.x, v.y * 1.15);
+    if (plunge > burst && id >= 0) { Body b = getBody(pc.g.B[pc.b], id); vec2 o = p - b.p.xz; o = localDelta(o); go = vec3(o.x, 0, o.y) / max(length(o), 0.03) * 1.1 + vec3(b.v.x * 0.3, min(5.0, 0.8 * s.w * (0.5 + r2.x)), b.v.z * 0.3); }
+    if (r.x < 2.0 * max(burst, plunge)) { float a = whole(min(0.004, u.x * 0.07) * (0.25 + r.z)); if (send(vec3(p.x, s.x + s.z + u.x + 0.02, p.y), go + (r2 - 0.5) * vec3(1.0, 0.6, 1.0), a, 1.0)) { u.yz *= (u.x - a) / u.x; u.x -= a; change = true; if (r.y < 0.12 && burst > plunge && id < 0) mist(vec3(p.x, s.x + s.z + u.x + 0.03, p.y), go * vec3(0.7, 0.45, 0.7)); } }
+  }
+  else if (u.x < 0.005) {
+    vec4 hit = pc.g.ST.d[0]; vec2 d = p - hit.xz; d = localDelta(d); float dig = pc.g.brush.x > 0.5 && pc.g.brush.x < 1.5 && hit.w > 0.5 ? exp(-2.0 * dot(d, d) / (pc.g.brush.y * pc.g.brush.y)) * 0.02 : 0.0, knock = 0.0; vec3 go = vec3(-pc.g.fwd.x * 1.2, 2.0 + r2.x, -pc.g.fwd.z * 1.2);
+    if (id >= 0 && bottom < s.x + 0.03) { Body b = getBody(pc.g.B[pc.b], id); float sp = length(b.v); knock = smoothstep(0.8, 4.0, sp) * 0.25; if (knock > dig) { vec2 o = p - b.p.xz; o = localDelta(o); go = vec3(o.x, 0, o.y) / max(length(o), 0.03) * 0.5 * sp + vec3(b.v.x * 0.3, 0.5 + 0.5 * sp * r2.x, b.v.z * 0.3); } }
+    if (r.x < 2.0 * max(dig, knock)) { float a = whole(0.002 + 0.003 * r.z); if (send(vec3(p.x, s.x + 0.02, p.y), go + (r2 - 0.5) * 1.2, a, kindOf(m.xyz, fract(r.y * 7.0)))) { s.x -= a; lost(m, s.x, a, p); change = true; if (s.y < 0.25 && r.y < 0.10) dust(vec3(p.x, s.x + 0.05, p.y), go * 0.35, m.xyz); } }
+  }
+  if (change) { pc.g.U[pc.u].d[i] = u; pc.g.S[pc.s].d[i] = s; pc.g.M[pc.s].d[i] = m; }
+}

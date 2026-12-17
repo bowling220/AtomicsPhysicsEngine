@@ -1,0 +1,8 @@
+native/bin/
+native/obj/
+native/dlss/
+docs/*.png
+docs/*.txt
+docs/*.bin
+saves/
+assets/beach/trees.bin

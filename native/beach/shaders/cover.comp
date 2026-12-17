@@ -1,0 +1,39 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Earth that lies on rocks and crates: a thin layer of its own over the body map. It slides where it is steeper than it can stand, leaves
+// a film on steep faces, runs over the edge as falling grains, is washed off by water and drops when the rock is taken away.
+// Both cells of a pair work out the same exchange, in whole steps of 2^-20 m, so nothing is lost. k = 0: one step into TP[1]. k = 1: back into TP[0].
+#include "common.glsl"
+#include "bodies.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+const float FILM = 0.0016;             // this much sticks to a steep face for a while
+bool shelfAt(int i, out float top) { float bottom; int id = bodyAt(i, top, bottom); return id >= 0 && isShelf(int(pc.g.B[pc.b].d[id * BV].w)) && top > pc.g.S[pc.s].d[i].x + 0.015; }
+void toGround(int i, float t, vec3 m) {  // t metres over this cell
+  uint n = uint(t * 1048576.0 + 0.5); if (n == 0u) return; uvec3 q = uvec3(clamp(m, 0.0, 1.0) * float(n)); q = min(q, uvec3(n)); if (q.x + q.y + q.z > n) q = uvec3(0); atomicAdd(pc.g.DEP.d[5 * i + 1], n - q.x - q.y - q.z); for (int k = 0; k < 3; k++) if (q[k] > 0u) atomicAdd(pc.g.DEP.d[5 * i + 2 + k], q[k]);
+}
+void main() {
+  if (asleep(gl_WorkGroupID.xy)) return; ivec2 c = cellOf(gl_GlobalInvocationID.xy); int i = idx(c); V4 A = pc.g.TP[0];
+  if (pc.k == 1u) { vec4 n = pc.g.TP[1].d[i]; if (A.d[i] != n) A.d[i] = n; return; }
+  vec4 t = A.d[i]; uvec4 e = uvec4(pc.g.TDEP.d[4 * i], pc.g.TDEP.d[4 * i + 1], pc.g.TDEP.d[4 * i + 2], pc.g.TDEP.d[4 * i + 3]); uint got = e.x + e.y + e.z + e.w;
+  float around = t.x + float(got); if (around == 0.0) { for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) { ivec2 n = c + ivec2(x, z); if (cellIn(n)) around += A.d[idx(n)].x; } if (around == 0.0) { pc.g.TP[1].d[i] = vec4(0); return; } }
+  float top; bool rock = shelfAt(i, top); vec4 s = pc.g.S[pc.s].d[i]; float h = pc.g.U[pc.u].d[i].x, sum = 0.0, plus = 0.0; vec3 what = vec3(0.0); ivec2 side = ivec2(0); float edge = 0.0, drop = 0.0;
+  if (rock) for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) {
+    ivec2 n = c + ivec2(x, z); if (x == 0 && z == 0 || !cellIn(n)) continue; int j = idx(n); vec4 o = A.d[j]; if (t.x + o.x == 0.0) continue; float w = x != 0 && z != 0 ? 0.05 : 0.10, dist = DX * (x != 0 && z != 0 ? 1.41421 : 1.0), y; bool also = shelfAt(j, y);
+    if (!also) y = pc.g.S[pc.s].d[j].x; float d = top + t.x - y - (also ? o.x : 0.0), from = d > 0.0 ? t.x : also ? o.x : 0.0, over = max(0.0, abs(d) - 0.62 * dist); if (from <= 0.0) continue;
+    float move = whole(min(over * 1.2, max(0.0, from - FILM) + from * 0.012) * w + 0.25 * w * min(abs(d), max(0.0, from - 2.0 * FILM)) * step(abs(d), 0.62 * dist) * 0.06); if (move <= 0.0) continue;
+    if (also) { if (d > 0.0) sum += move; else { sum -= move; plus += move; what += move * o.yzw; } }
+    else if (d > 0.0) { edge += move; if (d > drop) { drop = d; side = ivec2(x, z); } }
+  }
+  float left = t.x - sum; vec3 m = plus > 0.0 ? (t.yzw * max(t.x, 0.0) + what) / (max(t.x, 0.0) + plus) : t.yzw;
+  if (got > 0u) { float d = float(got) / 1048576.0; m = (m * max(left, 0.0) + vec3(e.yzw) / 1048576.0) / (max(left, 0.0) + d); left += d; for (int k = 0; k < 4; k++) pc.g.TDEP.d[4 * i + k] = 0u; }
+  if (edge > 0.0) {                    // over the edge: now and then a grain that carries what ran off since the last one
+    vec3 r = hash3(c, int(pc.t * 120.0) + 700), r2 = hash3(c, int(pc.t * 120.0) + 1400); if (r.x < 0.22) {
+      float lot = whole(min(edge * 4.545, left)); if (lot > 0.0) { left -= lot; bool sent = false; vec2 at = (vec2(c) + 0.5 + vec2(side) * (0.75 + 0.3 * r2.x) + (r.yz - 0.5) * 0.7) * DX;
+        if (drop > 0.06) for (int k = 0; k < 4 && !sent; k++) { uint p = atomicAdd(pc.g.CNT.d[0], 1u) % uint(NP); if (pc.g.PT.d[2u * p].w > 0.5) continue; pc.g.PT.d[2u * p] = vec4(at.x, top + left - 0.02 - 0.4 * drop * r2.y, at.y, kindOf(m, r2.z)); pc.g.PT.d[2u * p + 1u] = vec4(float(side.x) * 0.25 * r.y, -0.3, float(side.y) * 0.25 * r.z, lot); sent = true; }
+        if (!sent) toGround(idx(c + side), lot, m); }
+    }
+  }
+  float level = s.x + s.z + h; if (!rock) { if (left > 0.0) { toGround(i, left, m); left = 0.0; } }
+  else if (h > 0.01 && level > top + 0.004 && left > 0.0) { float off = whole(min(left, left * 0.10 + 2e-5)); left -= off; toGround(i, off, m); }   // the sea takes it
+  pc.g.TP[1].d[i] = left > 0.0 ? vec4(left, m) : vec4(0);
+}

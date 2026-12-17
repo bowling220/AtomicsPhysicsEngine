@@ -1,0 +1,97 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Shallow-water equations, second order in space and time (MUSCL-Hancock with an HLL solver), one direction per pass.
+//   d/dt (h, hu, hw) + d/dx (hu, hu^2 + g h^2 / 2, hu w) = (0, -g h db/dx, 0)
+// Why this and not a simple "pipe" height field: momentum is carried, so a swell steepens as it shoals, breaks into a
+// bore, rushes up the sand and drains back. Both cells beside a face compute the identical flux: water is conserved.
+// Still water over any sand shape stays exactly still (hydrostatic reconstruction, Audusse et al. 2004).
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Stability: in one pass nothing may travel further than one cell. A step is split in two, so a pass is 1/240 s and the
+// limit is 12 m/s for flow plus wave speed, sqrt(G h). fastest() keeps the flow under it whatever happens.
+float WG;                              // gravity for the water, inside what the steps can bear
+float fastest(float h) { return clamp(11.5 - sqrt(WG * h), 0.0, 9.0); }
+
+struct Cell { float h, u, w, b; };     // depth, velocity along the pass, velocity across it, height of the ground
+bool alongX;
+
+Cell load(ivec2 c) {
+  ivec2 lo = cellOf(uvec2(0)); c -= lo; bool wall = c.x < 0 || c.x >= NX;    // the seaward and landward edges are mirrors: solid walls (the swell overrides the sea side)
+  if (wall) c.x = c.x < 0 ? -1 - c.x : 2 * NX - 1 - c.x;
+  if (MAP == 2 && (c.y < 0 || c.y >= NZ)) { c.y = c.y < 0 ? -1-c.y : 2*NZ-1-c.y; wall=true; }
+  c += lo;
+  int i = idx(c); vec4 q = pc.g.U[pc.u].d[i]; float h = q.x;
+  float inv = h > 1e-4 ? 2.0 * h / (h * h + max(h * h, 4e-6)) : 0.0;   // 1/h, tamed in thin films
+  float top = fastest(h); vec2 v = clamp(q.yz * inv, vec2(-top), vec2(top)); if (!alongX) v = v.yx;
+  if (wall) v.x = -v.x;
+  vec4 s = pc.g.S[pc.s].d[i]; return Cell(h, v.x, v.y, s.x + s.z);   // bodies in the water count as ground: it flows round them, and a rock dropped in lifts it
+}
+
+// slope limiter: second order where the water is smooth, no new peaks at fronts
+float lim(float a, float b) { return a * b <= 0.0 ? 0.0 : sign(a) * min(1.5 * min(abs(a), abs(b)), 0.5 * abs(a + b)); }
+
+// the state of cell c at its two faces, half a time step ahead
+void faces(Cell a, Cell c, Cell b, float r, out Cell lo, out Cell hi) {
+  float dh = 0.0, de = 0.0, du = 0.0, dw = 0.0;
+  if (min(a.h, min(c.h, b.h)) > 2e-3) {
+    dh = lim(c.h - a.h, b.h - c.h); de = lim(c.h + c.b - a.h - a.b, b.h + b.b - c.h - c.b);
+    du = lim(c.u - a.u, b.u - c.u); dw = lim(c.w - a.w, b.w - c.w);
+  }
+  float ht = -0.5 * r * (c.u * dh + c.h * du), u = c.u - 0.5 * r * (c.u * du + WG * de), w = c.w - 0.5 * r * c.u * dw;
+  float e = c.h + c.b + ht, h = c.h + ht;
+  lo.h = max(0.0, h - 0.5 * dh); lo.b = e - 0.5 * de - lo.h; lo.u = u - 0.5 * du; lo.w = w - 0.5 * dw;
+  hi.h = max(0.0, h + 0.5 * dh); hi.b = e + 0.5 * de - hi.h; hi.u = u + 0.5 * du; hi.w = w + 0.5 * dw;
+}
+
+// HLL flux between two face states. pL, pR: the pressure each side keeps because of the step in the sand
+vec3 flux(Cell L, Cell R, out float pL, out float pR) {
+  float bs = max(L.b, R.b), hl = max(0.0, L.h + L.b - bs), hr = max(0.0, R.h + R.b - bs);
+  pL = 0.5 * WG * (L.h * L.h - hl * hl); pR = 0.5 * WG * (R.h * R.h - hr * hr);
+  if (hl < 1e-5 && hr < 1e-5) return vec3(0.0);
+  float cl = sqrt(WG * hl), cr = sqrt(WG * hr), sl = min(L.u - cl, R.u - cr), sr = max(L.u + cl, R.u + cr);
+  if (hl < 1e-5) sl = R.u - 2.0 * cr;  // a front running onto dry sand
+  if (hr < 1e-5) sr = L.u + 2.0 * cl;
+  vec2 ql = vec2(hl, hl * L.u), qr = vec2(hr, hr * R.u);
+  vec2 fl = vec2(ql.y, ql.y * L.u + 0.5 * WG * hl * hl), fr = vec2(qr.y, qr.y * R.u + 0.5 * WG * hr * hr);
+  vec2 f = sl >= 0.0 ? fl : sr <= 0.0 ? fr : (sr * fl - sl * fr + sl * sr * (qr - ql)) / (sr - sl);
+  return vec3(f, f.x * (f.x > 0.0 ? L.w : R.w));
+}
+
+void main() {
+  WG = clamp(GRAV, 0.5, 9.81);
+  if (asleep(gl_WorkGroupID.xy)) return;
+  ivec2 c = cellOf(gl_GlobalInvocationID.xy); alongX = (pc.k & 1u) == 0u;
+  ivec2 d = alongX ? ivec2(1, 0) : ivec2(0, 1); float r = pc.dt / DX;
+  Cell m2 = load(c - 2 * d), m1 = load(c - d), o = load(c), p1 = load(c + d), p2 = load(c + 2 * d);
+  if (m2.h + m1.h + o.h + p1.h + p2.h == 0.0 && (pc.k & 2u) == 0u) { pc.g.U[1u - pc.u].d[idx(c)] = vec4(0.0); return; }   // dry land
+  Cell al, ah, ol, oh, bl, bh; faces(m2, m1, o, r, al, ah); faces(m1, o, p1, r, ol, oh); faces(o, p1, p2, r, bl, bh);
+  float a0, a1, b0, b1; vec3 fa = flux(ah, ol, a0, a1), fb = flux(oh, bl, b0, b1);
+  vec3 q = pc.g.U[pc.u].d[idx(c)].xyz; if (!alongX) q.yz = q.zy;
+  q.x -= whole(r * fb.x) - whole(r * fa.x); q.yz -= r * (fb.yz - fa.yz); q.y += r * (a1 - b0 + WG * 0.5 * (ol.h + oh.h) * (ol.b - oh.b));
+  q.x = max(q.x, 0.0); if (q.x < 1e-5) q.yz = vec2(0.0); else { float m = q.x * fastest(q.x); q.yz = clamp(q.yz, vec2(-m), vec2(m)); }
+  if (!alongX) q.yz = q.zy;
+
+  if ((pc.k & 2u) != 0u) {             // second pass of the step: friction, soaking into dry sand, the open sea
+    float h = q.x, sp = length(q.yz) / max(h, 1e-4);
+    q.yz /= 1.0 + pc.dt * WG * 0.00035 * sp / pow(max(h, 2e-3), 4.0 / 3.0);
+    if (pc.g.sea.z > 0.5 && o.b > SEA() - 0.02) {
+      float wet = pc.g.S[pc.s].d[idx(c)].y, left = h - whole(min(h, pc.dt * (0.004 * (1.0 - wet) + 0.00012)));
+      q.yz *= left / max(h, 1e-6); q.x = left;
+    }
+    float x = (float(c.x) + 0.5) * DX; if (MAP == 1) { vec2 d = (vec2(c) + 0.5) * DX - SPRING; if (dot(d, d) < 0.36) q.x += whole(0.045 * pc.dt); }   // the spring
+    if (MAP == 2 && PL.falls.y == 1 && o.b > SEA() + 2.0) {   // the stream above a waterfall keeps coming
+      vec3 dl = chartStep((vec2(c) + 0.5) * DX); int fi; vec2 uv; if (fallHere(dl, fi, uv) && uv.x < -0.4) { float k = fallWater(uv); if (k > 0.0) { float H = whole(0.20 * k); vec2 go = vec2(dot(PL.fall[3 * fi + 1].xyz, PL.X), dot(PL.fall[3 * fi + 1].xyz, PL.Z)) * 1.9; q = mix(q, vec3(H, H * go), 1.0 - exp(-5.0 * pc.dt)); q.x = whole(q.x); } }
+    }
+    if (MAP == 2 && q.x + o.b < SEA() + 2.5) {   // the window ends in the open: along its edge the water does what the formula of the ocean says, and swallows what runs out
+      vec2 p = (vec2(c) + 0.5) * DX; float k = 1.0 - edgeOf(p) / 3.0; if (k > 0.0 && o.b < SEA() + 0.3) {
+        vec3 dl = chartStep(p); Earth e = earthAt(dl, 4.0); Sea w = seaAt(dl, e, DX); float H = max(0.0, SEA() + w.e - o.b); k = k > 0.93 ? 1.0 : 1.0 - exp(-k * k * 12.0 * pc.dt); q = mix(q, vec3(H, H * clamp(w.v, vec2(-3.0), vec2(3.0))), k); q.x = whole(q.x);
+      }
+    }
+    if (MAP != 2 && x < 5.0 && pc.g.sea.w > 0.0) { // the incoming swell takes over towards the edge, and soaks up what is reflected
+      vec2 v; float e = swell((vec2(c) + 0.5) * DX, pc.t, v), H = max(0.0, e - o.b), k = 1.0 - x / 5.0;
+      k = c.x < 2 ? 1.0 : 1.0 - exp(-k * k * 6.0 * pc.dt); q = mix(q, vec3(H, H * v), k); q.x = whole(q.x);
+    }
+  }
+  pc.g.U[1u - pc.u].d[idx(c)] = vec4(q, 0.0);
+}

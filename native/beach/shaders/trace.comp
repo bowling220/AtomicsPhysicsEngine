@@ -1,0 +1,64 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "bodies.glsl"
+
+// One lane, one short stroke segment. Serial three-column transfers cannot race at turns.
+// ST[15]: last tip's wrapped XZ, ground height and contact validity. A new press ignores history.
+layout(local_size_x = 1) in;
+bool traceable(ivec2 c) {
+  if (!cellIn(c - 1) || !cellIn(c + 1)) return false;
+  int i = idx(c); vec4 s = pc.g.S[pc.s].d[i], m = pc.g.M[pc.s].d[i];
+  return pc.g.U[pc.u].d[i].x < 0.002 && s.y < 0.60 && m.y + m.z < 0.75;
+}
+void writeColumn(ivec2 c, vec4 s, vec4 m) {
+  int i = idx(c);
+  pc.g.S[pc.s].d[i] = s; pc.g.M[pc.s].d[i] = m;
+  if (MAP != 2) c.y = (c.y + 2 * NZ) % NZ;
+  pc.g.TILE.d[tileOf(ivec2(floor(vec2(c) / 8.0)))] = stepNow() + 12u;
+}
+void carve(ivec2 c, ivec2 across) {
+  ivec2 a = c - across, b = c + across;
+  if (!traceable(c) || !traceable(a) || !traceable(b)) return;
+  int i = idx(c), j = idx(a), k = idx(b);
+  vec4 s = pc.g.S[pc.s].d[i], u = pc.g.S[pc.s].d[j], v = pc.g.S[pc.s].d[k];
+  // Leave a stable shallow furrow, even if a hand jitters back and forth across one cell.
+  float relief = (u.x + v.x) * 0.50 - s.x;
+  float halfCut = whole(clamp((0.034 - relief) / 3.0, 0.0, 0.009));
+  if (halfCut <= 0.0) return;
+  vec4 m = pc.g.M[pc.s].d[i], ma = pc.g.M[pc.s].d[j], mb = pc.g.M[pc.s].d[k];
+  gained(ma, m.xyz, halfCut); gained(mb, m.xyz, halfCut);
+  s.x -= 2.0 * halfCut; u.x += halfCut; v.x += halfCut;
+  lost(m, s.x, 2.0 * halfCut, (vec2(c.x, MAP == 2 ? c.y : (c.y + 2 * NZ) % NZ) + 0.5) * DX);
+  writeColumn(c, s, m); writeColumn(a, u, ma); writeColumn(b, v, mb);
+}
+void main() {
+  vec4 previous = pc.g.ST.d[15], hit = pc.g.ST.d[0];
+  if (pc.g.ST.d[2].w != float(STICK)) { pc.g.ST.d[15] = vec4(0); return; }
+  // Do not let the changed ground itself move a stationary aim ray into another cell.
+  if (pc.g.tool.w > 1.5 && pc.g.cam == pc.g.ST.d[16].xyz && pc.g.aim.xyz == pc.g.ST.d[17].xyz) return;
+  pc.g.ST.d[16] = vec4(pc.g.cam, 0); pc.g.ST.d[17] = pc.g.aim;
+  pc.g.ST.d[15] = vec4(0);
+  if (hit.w < 0.5 || pc.g.ST.d[9].w > 0.0 ||
+      distance(pc.g.cam, hit.xyz) > 2.55 || !inWinBy(hit.xz, DX, DX)) return;
+  vec2 now = vec2(hit.x, MAP == 2 ? hit.z : mod(hit.z, LENZ));
+  ivec2 endCell = ivec2(floor(now / DX));
+  if (!traceable(endCell)) return;
+  bool joined = pc.g.tool.w > 1.5 && previous.w > 0.5;
+  vec2 displacement = localDelta(now - previous.xy);
+  joined = joined && length(displacement) < 0.85;  // a rapid turn or teleport lifts the tip instead of cutting a chord
+  if (joined) {
+    ivec2 start = ivec2(floor((now - displacement) / DX));
+    ivec2 d = endCell - start;
+    int n = max(abs(d.x), abs(d.y));
+    ivec2 across = abs(d.x) >= abs(d.y) ? ivec2(0, 1) : ivec2(1, 0);
+    for (int j = 1; j <= n; ++j) {
+      ivec2 c = start + ivec2(round(vec2(d) * (float(j) / float(n))));
+      carve(c, across);
+    }
+  } else {
+    ivec2 across = abs(pc.g.aim.x) >= abs(pc.g.aim.z) ? ivec2(0, 1) : ivec2(1, 0);
+    carve(endCell, across);
+  }
+  pc.g.ST.d[15] = vec4(now, pc.g.S[pc.s].d[idx(endCell)].x + 0.012, 1.0);
+}

@@ -1,0 +1,62 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Sky: sunlight scattered once by air (Rayleigh) and haze (Mie) along each view ray, with standard Earth constants.
+// k = 2: the sky with its clouds, every frame, for reflections.
+// k = 0: a 256 x 128 table, rebuilt only when the sun moves. k = 1: ambient light and the sun's colour at the ground.
+#include "cloud.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+const float RE = 6360e3, RA = 6420e3, BM = 6e-6; const vec3 BR = vec3(5.8e-6, 13.5e-6, 33.1e-6);
+float exitDist(vec3 o, vec3 d) { float b = dot(o, d); return -b + sqrt(max(0.0, b * b - dot(o, o) + RA * RA)); }
+vec2 airTo(vec3 p, vec3 d) {
+  float L = exitDist(p, d) / 8.0; vec2 s = vec2(0.0);
+  for (int i = 0; i < 8; i++) { float h = max(0.0, length(p + d * (float(i) + 0.5) * L) - RE); s += exp(-h / vec2(8000.0, 1200.0)) * L; }
+  return s;
+}
+vec3 through(vec2 a) { return exp(-BR * a.x - vec3(BM * 1.1 * a.y)); }
+vec3 sky(vec3 d) {
+  vec3 o = vec3(0, RE + 2.0, 0), S = pc.g.sun, r = vec3(0.0), m = vec3(0.0), r2 = vec3(0.0); float L = exitDist(o, d) / 24.0, mu = dot(d, S); vec2 a = vec2(0.0); const float g = 0.76;
+  for (int i = 0; i < 24; i++) {
+    vec3 p = o + d * (float(i) + 0.5) * L; vec2 k = exp(-max(0.0, length(p) - RE) / vec2(8000.0, 1200.0)) * L; a += k;
+    float b = dot(p, S); if (b < 0.0 && dot(p, p) - b * b < RE * RE) continue;   // the earth is in the way
+    vec3 T = through(a + airTo(p, S)); r += T * k.x; m += T * k.y; r2 += pow(T, vec3(0.45)) * k.x;
+  }
+  float pr = 3.0 / (16.0 * PI) * (1.0 + mu * mu), pm = 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + mu * mu) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
+  return 20.0 * (r * BR * pr + m * BM * pm + r2 * BR * 0.035);   // r2: light scattered more than once arrives from all round and is dimmed less
+}
+void cloudsAt(ivec2 c) {
+  int fr = int(pc.g.jit.w), o = (fr * 7) % 16; ivec2 at = c * 4 + ivec2(o % 4, o / 4); if (at.x >= CDW || at.y >= CDH) return; float v = float(at.y) / float(CDH - 1), y = PL.y0 + (1.0 - PL.y0) * v * v, a = (float(at.x) + 0.5) / float(CDW) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y)); vec3 D = vec3(r * cos(a), y, r * sin(a));
+  int slot = CSN * CSN + at.x + CDW * at.y; float edge = smoothstep(0.012, 0.09, D.y); vec4 res = vec4(0.0); if (edge > 0.0 && PL.alt < CLOW - 50.0) {
+    float O = PL.R + PL.alt, b = D.y * O, q = b * b - O * O, t0 = -b + sqrt(q + (PL.R + CLOW) * (PL.R + CLOW)), t1 = -b + sqrt(q + (PL.R + CLOW + CHIGH) * (PL.R + CLOW + CHIGH)); t1 = min(t1, t0 + 5000.0);
+    vec3 S = pc.g.sun, light = pc.g.day.w > 0.0 ? sunlight() : litSun(max(S.y, 0.0) + 0.02), amb = ambient(), sum = vec3(0.0); float m = dot(D, S), ph = 0.65 * hg(m, 0.75) + 0.35 * hg(m, -0.10) + 0.035, T = 1.0, mid = 0.0, w = 0.0; const int N = 24; float dt = (t1 - t0) / float(N), j = hash3(at + fr / 16 * ivec2(37, 113), 5).x;
+    for (int i = 0; i < N && T > 0.02; i++) { float t = t0 + dt * (float(i) + j); vec3 P = vec3(0.0, O, 0.0) + D * t; float d = cloudThick(P, t); if (d <= 0.0) continue;
+      float h = (length(P) - PL.R - CLOW) / CHIGH, ab = exp(-d * CTHICK * dt); vec3 L = cloudGlow(P, d, h, S, light, amb, ph); sum += T * (1.0 - ab) * L; float g = T * (1.0 - ab); mid += g * t; w += g; T *= ab; }
+    if (w > 0.0) { vec3 Ta, air = airAlong(D, mid / w, 4, Ta); res = vec4(sum * Ta + air * (1.0 - T), 1.0 - T) * edge; } }
+  vec4 was = pc.g.CLD.d[slot]; pc.g.CLD.d[slot] = mix(was, res, was.a == 0.0 && was.r == 0.0 || pc.g.opt[9].w > 0.5 ? 1.0 : 0.30);
+}
+void main() {
+  ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+  if (MAP == 2 && pc.k == 3u) {        // once: the light on level ground for 32 heights of the sun
+    if (c.y > 0 || c.x > 31) return; float mu = -0.3 + 1.3 * float(c.x) / 31.0; vec3 S = vec3(sqrt(max(0.0, 1.0 - mu * mu)), mu, 0.0), s = vec3(0.0); float n = 0.0;
+    for (int j = 0; j < 12; j++) for (int i = 0; i < 16; i++) { float y = (float(j) + 0.5) / 12.0, a = (float(i) + 0.5) / 16.0 * 2.0 * PI, r = sqrt(1.0 - y * y); vec3 T; s += airAlongFrom(2.0, S, vec3(r * cos(a), y, r * sin(a)), 1e7, 20, T) * y; n += 1.0; }
+    vec3 amb = s / n * 2.0 * PI, sun = 20.0 * sunThrough(0.0, mu); amb += (amb + sun * max(mu, 0.0)) * vec3(0.30, 0.31, 0.27) * 0.24; pc.g.SKY.d[SKW * SKH + 2 + c.x] = vec4(amb + vec3(0.045, 0.062, 0.098), 1); pc.g.SKY.d[SKW * SKH + 34 + c.x] = vec4(sun, 1); return;
+  }
+  if (MAP == 2 && pc.k == 1u) {
+    if (c != ivec2(0)) return; vec3 amb = litAmb(pc.g.day.y), sun = litSun(pc.g.day.y); if (pc.g.day.w > 0.0) sun = vec3(0.24, 0.30, 0.42) * pc.g.day.w; vec3 ground = mix(amb + sun * max(pc.g.sun.y, 0.0), litAmb(0.7) + 0.7 * litSun(0.7), PL.dark);
+    pc.g.SKY.d[SKW * SKH] = vec4(amb, 1.02 / pow(max(dot(ground, vec3(0.25, 0.6, 0.15)), 0.02), 0.52)); pc.g.SKY.d[SKW * SKH + 1] = vec4(sun, 1); return;
+  }
+  if (MAP == 2 && pc.k == 4u) { if (c.x >= CSN || c.y >= CSN) return; pc.g.CLD.d[c.x + CSN * c.y] = vec4(cloudThrough(stepAt(cloudMid() + (vec2(c) + 0.5) * CSM)), 0.0, 0.0, 0.0); return; }
+  if (MAP == 2 && pc.k == 5u) { cloudsAt(c); return; }
+  if (MAP == 2 && pc.k == 0u) { float v = float(c.y) / float(SKH - 1), y = PL.y0 + (1.0 - PL.y0) * v * v, a = (float(c.x) + 0.5) / float(SKW) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y)); vec3 T; pc.g.SKY.d[c.x + SKW * c.y] = vec4(airAlong(normalize(vec3(r * cos(a), y + 1e-4, r * sin(a))), 1e7, 24, T), 1); return; }
+  if (pc.k == 0u) {
+    float v = float(c.y) / float(SKH - 1), y = v * v, a = (float(c.x) + 0.5) / float(SKW) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y));
+    pc.g.SKY.d[c.x + SKW * c.y] = vec4(sky(normalize(vec3(r * cos(a), y + 1e-3, r * sin(a)))), 1); return;
+  }
+  if (pc.k == 2u) { float v = float(c.y) / float(SCH - 1), y = MAP == 2 ? PL.y0 + (1.0 - PL.y0) * v * v : v * v, a = (float(c.x) + 0.5) / float(SCW) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y)); pc.g.SKC.d[c.x + SCW * c.y] = vec4(skyFull(normalize(vec3(r * cos(a), y + 1e-3, r * sin(a)))), 1); return; }
+  if (c != ivec2(0)) return;
+  vec3 s = vec3(0.0); float n = 0.0;   // light on level ground: sky radiance weighted by its height, over the dome
+  for (int j = 2; j < SKH; j += 4) { float v = float(j) / float(SKH - 1), solid = 2.0 * v; for (int i = 0; i < SKW; i += 8) { s += pc.g.SKY.d[i + SKW * j].rgb * v * v * solid; n += solid; } }
+  vec3 amb = s / n * 2.0 * PI, sun = 20.0 * through(airTo(vec3(0, RE + 2.0, 0), pc.g.sun)) * smoothstep(-0.02, 0.03, pc.g.sun.y), ground = amb + sun * max(pc.g.sun.y, 0.0);
+  amb += ground * vec3(0.40, 0.34, 0.26) * 0.28;   // light that bounces up off the beach
+  pc.g.SKY.d[SKW * SKH] = vec4(amb, 0.93 / pow(max(dot(ground, vec3(0.25, 0.6, 0.15)), 0.02), 0.45));   // w: exposure, like an eye that adapts about half way
+  pc.g.SKY.d[SKW * SKH + 1] = vec4(sun, 1);
+}
