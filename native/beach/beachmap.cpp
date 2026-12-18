@@ -661,7 +661,7 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::strin
   if (map < 0 || map > 2) { err = "There is no such map"; return false; }
   if (!startContext(engineWindow, docsDir, test, err)) return false;
   if (!maps[map]) {
-    try { Game* g = new Game; g->map = map; if (map == 1) { g->eye = { 33.0f, 3.2f, 22.0f }; g->yaw = 1.2f; g->pitch = -0.08f; } if (map == 2) { g->startPlanet(); g->beach.world = &g->W; const std::wstring saves = docs + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); if (!test) g->W.load(saves + L"\\planet_3_5f3759df.bin"); } g->beach.init(ctx, map); HDC dc = GetDC(hwnd); g->beach.assets(docs + L"\\..\\assets\\beach\\", ui.raster(dc)); ReleaseDC(hwnd, dc); g->beach.loadTrees(docs + L"\\..\\assets\\beach\\trees.bin"); maps[map] = g; }
+    try { Game* g = new Game; g->map = map; if (map == 1) { g->eye = { 33.0f, 3.2f, 22.0f }; g->yaw = 1.2f; g->pitch = -0.08f; } if (map == 2) { g->startPlanet(); g->beach.world = &g->W; const std::wstring saves = docs + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); if (!test) g->W.load(saves + L"\\planet_4_5f3759df.bin"); } g->beach.init(ctx, map); HDC dc = GetDC(hwnd); g->beach.assets(docs + L"\\..\\assets\\beach\\", ui.raster(dc)); ReleaseDC(hwnd, dc); g->beach.loadTrees(docs + L"\\..\\assets\\beach\\trees.bin"); maps[map] = g; }
     catch (const std::exception& e) { err = std::string(map == 2 ? "The planet" : map == 1 ? "Mossbrook" : "Day at the Beach") + " could not start: " + e.what(); return false; }
   }
   showGame(maps[map]); return true;
@@ -955,5 +955,6 @@ std::string testGround(void (*pump)()) {
 #include "weather_test.inc"
 #include "powers_test.inc"
 #include "speed_test.inc"
+#include "terrain_test.inc"
 
 }  // namespace beachmap

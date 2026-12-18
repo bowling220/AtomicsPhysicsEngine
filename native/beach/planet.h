@@ -12,7 +12,10 @@ inline double step(double a, double b, double x) { double t = std::clamp((x - a)
 
 // Two bodies share these formulas: the planet (body 0) and its moon (body 1). R and FREQ belong to the one you are at; toBody() changes it
 constexpr double RPLANET = 120000, RMOON = 31700, MOONUP = 2200, MOONWAY = RMOON / 0.015, MOONG = 1.62 / 9.81;   // MOONUP: moonAt in planetground.glsl. MOONWAY: metres between the two middles. MOONG: pull of the moon against the planet's
-inline double R = RPLANET; inline int body = 0; constexpr int OCT = 24, CELLS = 768; constexpr double DX = 0.05, PI = 3.14159265358979323846;
+inline double R = RPLANET; inline int body = 0;
+// worn: the land worn by water and weather, with rock formations (2026-12-18). Off only to compare with the land before it (Beach::old bit 64)
+inline bool worn = true;
+ constexpr int OCT = 24, CELLS = 768; constexpr double DX = 0.05, PI = 3.14159265358979323846;
 // how often each octave of noise repeats in one radius. 0-6 hills, 7-10 bumps of 40 to 1.2 m, 11-14 materials, 15-20 clouds, 21 rivers, 22 coves, 23 mountain ridges
 constexpr double FPLANET[OCT] = { 3, 6, 12, 24, 118, 257, 598, 3000, 10000, 25000, 100000, 720, 144, 42857, 16667, 14, 80, 161, 327, 660, 1330, 150, 330, 52 };
 // the same for the moon (MF in planetground.glsl): 0-3 hills, 4-6 and 15-22 craters, 7-14 as many metres apart as on the planet

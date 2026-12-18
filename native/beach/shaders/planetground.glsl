@@ -1,5 +1,6 @@
 // What the planet is made of and how its sea moves. Included by common.glsl.
 #define PL pc.g.PLN
+#define WORN ((int(pc.g.res2.z) & 64) == 0)   // the worn land and the formations; planet::worn on the processor
 const int O_HILL = 4, O_FINE = 7, O_BROAD = 11, O_DRAIN = 12, O_TUFT = 13, O_PEBBLE = 14, O_CLOUD = 15, O_RIVER = 21, O_COVE = 22, O_RIDGE = 23;
 const uint OSEED[24] = uint[](0x5f3759dfu, 0xfd6ed398u, 0x9ba64d51u, 0x39ddc70au, 0xff049b4eu, 0x27c57884u, 0x417d0da2u, 0x5f3759d1u, 0x5f3759d2u, 0x5f3759d3u, 0x5f3759d4u,
   0x5f3759e4u, 0x5f3671f4u, 0x318de8c0u, 0x741c15a2u, 0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x2f1b3c77u, 0x66d1a9e3u, 0x39c5e1b7u);
