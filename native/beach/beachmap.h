@@ -16,9 +16,11 @@ std::string testFalls(void (*pump)());     // waterfalls: where the nearest are,
 std::string testLook(void (*pump)());      // props close up, clouds, mist, moon, mirrors
 std::string testPeaks(void (*pump)());     // the mountains: seen from the beach, from their slopes and tops, and dug into
 std::string testForce(void (*pump)());     // blasts, towers, rain, the giant wave, pulling the ground, drawing out a ball of water
+std::string testSpeed(void (*pump)());     // frame rate with real frame times, and what each pass costs
 std::string testMenu(void (*pump)());      // every page of the Esc menu, every quality level with its frame rate, clouds from inside and above
 std::string testScenery(void (*pump)());   // palms, dunes, fields, woods and coves, seen from the ground
 std::string testWeather(void (*pump)(), const wchar_t* only);   // wind, rain, storm, the way to the moon, its ground and its gravity
+std::string testPowers(void (*pump)(), const wchar_t* only);    // every power, the water brush, breaking and cutting rock, the sandbox in space, blowing up the moon
 std::string testRocks(void (*pump)());     // boulders, and sand dropped on them
 std::string testPicture(void (*pump)());   // each way of making the picture, its frame rate and how close it comes to full size
 std::string testLand(void (*pump)());

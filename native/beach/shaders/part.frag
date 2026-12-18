@@ -17,5 +17,6 @@ void main() {
   if (water) { col = vec3(0.85) / PI * (sun * (0.35 + 0.3 * max(S.y, 0.0)) + amb); col += sun * 0.5 * smoothstep(0.35, 0.0, length(d - vec2(0.3, -0.3) * r) / r) * drop; a = max(drop * 0.7, exp(-3.0 * q) * 0.13 * step(q, 1.0)); }
   else col = (vKind < 2.5 ? (MAP == 2 ? mix(vec3(0.60, 0.47, 0.31), SNOWC, snowHere(vP.y - PL.sea)) : vec3(0.60, 0.47, 0.31)) : vKind < 3.5 ? DIRT : vKind < 4.5 ? mix(vec3(0.24, 0.23, 0.22), vec3(0.42, 0.38, 0.33), h.x) : mix(DIRT, MOSS, step(0.45, h.x))) * (0.7 + 0.6 * h.y) / PI * (sun * 0.7 * sunVisible(vP.xz, vP.y, -1) + amb);
   if (LUNA && !water) col = vec3(dot(col, vec3(0.3, 0.6, 0.1))) * 0.55;
+  if (!water && fract(vKind) > 0.3 && fract(vKind) < 0.45) { col += vec3(9.0, 2.4, 0.35) * (0.5 + 0.8 * h.y); }   // red hot
   if (a < 0.01) discard; o = vec4(finish(col, vP), a);
 }

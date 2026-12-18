@@ -12,18 +12,18 @@ struct Settings {
     VOLUME, MOUSE, INVERT, SHAKE, SHOWFPS,
     WEATHER, WIND, RAINQ, FLASHES, COUNT
   };
-  enum Page { PICTURE, DETAIL, DISTANCE, PHYSICS, LOOK, WEATHERPAGE, CONTROLS, SHOWCASE, PAGES };
+  enum Page { PICTURE, DETAIL, DISTANCE, PHYSICS, LOOK, WEATHERPAGE, CONTROLS, SHOWCASE, POWERPAGE, PAGES };
   enum Kind { SLIDER, WHOLE, CHECK, PERCENT, CHOICE };
   static constexpr int LEVELS = 6; static constexpr const char* LEVEL[LEVELS] = { "Potato", "Low", "Medium", "High", "Ultra", "Max" };
-  static constexpr const char* PAGE[PAGES] = { "Picture", "Detail", "Distance", "Physics", "Look", "Weather", "Sound & mouse", "Showcase" };
+  static constexpr const char* PAGE[PAGES] = { "Picture", "Detail", "Distance", "Physics", "Look", "Weather", "Sound & mouse", "Showcase", "Powers" };
   struct Def { const char *key, *name; Page page; Kind kind; float lo, hi, normal; bool graded; float level[LEVELS]; };
   static constexpr Def D[COUNT] = {
     { "scale", "3D render scale", PICTURE, PERCENT, 0.25f, 2, 0.77f, true, { 0.40f, 0.50f, 0.67f, 0.77f, 1, 1.5f } },
     { "upscaler", "Upscaler", PICTURE, CHOICE, 0, 3, 0, true, { 0, 0, 0, 0, 0, 0 } },
     { "sharpness", "Sharpness", PICTURE, SLIDER, 0, 2, 1, false, {} },
     { "auto_scale", "Change the scale by itself to hold the target", PICTURE, CHECK, 0, 1, 0, true, { 0, 0, 0, 0, 0, 0 } },
-    { "target", "Target (fps)", PICTURE, WHOLE, 30, 240, 100, false, {} },
-    { "cap", "Frame cap (0 = off)", PICTURE, WHOLE, 0, 240, 0, false, {} },
+    { "target", "Target (fps)", PICTURE, WHOLE, 30, 500, 100, false, {} },
+    { "cap", "Frame cap (0 = off)", PICTURE, WHOLE, 0, 500, 0, false, {} },
     { "vsync", "Vertical sync", PICTURE, CHECK, 0, 1, 0, false, {} },
     { "fov", "Field of view", PICTURE, WHOLE, 40, 110, 60, false, {} },
 

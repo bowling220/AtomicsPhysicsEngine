@@ -144,7 +144,7 @@ void main() {
     vec3 lo = min(min(n, s), min(w, r)), hi = max(max(n, s), max(w, r)), room = min(min(lo, c), 1.0 - max(hi, c)) / max(max(hi, c), 1e-3);   // little where it would clip to black or white
     float k = sqrt(clamp(min(room.r, min(room.g, room.b)), 0.0, 1.0)) * pc.g.res2.x; vec3 q = (c - k * (n + s + w + r)) / (1.0 - 4.0 * k);
     q = clamp(q, min(lo, c) * 0.92, min(max(hi, c) * 1.08, 1.0)); { float had = unpacked(imageLoad(after, o).a).x; if (pc.g.res2.y > 0.5 && had < 5.0) q = alongEdge(o, q, smoothstep(5.0, 3.2, had), e); }
-    vec2 y = (vec2(o) + 0.5) / full; if (MAP == 2 && pc.g.opt[9].x > 0.0) { vec4 c = cloudFront(y, pc.g.res2.y > 0.5 && pc.g.opt[3].w < 0.5 ? unpacked(imageLoad(after, o).a).y : -1.0); q = q * (1.0 - c.a) + c.rgb; } float ray = 0.0; for (int k = 0; k < 4; k++) ray += 0.25 * fxAt(y + (vec2(k & 1, k >> 1) - 0.5) * 5.0 / pc.g.res.xy).rays; if (ray > 0.001) { vec3 tint = sunlightOf(); q += (1.0 - q) * tint * min(ray * 0.55, 0.6); }
+    vec2 y = (vec2(o) + 0.5) / full; if (MAP == 2 && pc.g.opt[9].x > 0.0) { vec4 c = cloudFront(y, pc.g.res2.y > 0.5 && pc.g.opt[3].w < 0.5 ? unpacked(imageLoad(after, o).a).y : -1.0); q = q * (1.0 - c.a) + c.rgb; } float ray = 0.0; if ((int(pc.g.res2.z) & 16) != 0 || MAP == 2 && pc.g.opt[2].z > 0.0 && dot(pc.g.sun, pc.g.fwd) > 0.05 && PL.alt < 1500.0 && !LUNA) for (int k = 0; k < 4; k++) ray += 0.25 * fxAt(y + (vec2(k & 1, k >> 1) - 0.5) * 5.0 / pc.g.res.xy).rays; if (ray > 0.001) { vec3 tint = sunlightOf(); q += (1.0 - q) * tint * min(ray * 0.55, 0.6); }
     imageStore(shown, o, vec4(q, 1.0)); return;
   }
   vec2 x = (vec2(o) + 0.5) / full, at = x * low + pc.g.jit.xy, toFull = full / low; ivec2 mid = ivec2(floor(at)), last = ivec2(low) - 1;

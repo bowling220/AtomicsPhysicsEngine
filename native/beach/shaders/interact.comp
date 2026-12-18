@@ -4,6 +4,7 @@
 // k = 4: a blast. k = 1: dig, pile, pull or press a footprint. k = 3: take a bite out of the ground or the water, for a clump. k = 2: sand slides off the shovel, as flying grains that land with the same amount.
 #include "common.glsl"
 #include "bodies.glsl"
+#include "powers.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 vec2 at(vec2 p) {                      // sand height, water depth
   if (!inWin(p)) { float b = sand0(p); return vec2(b, max(0.0, SEA() - b)); }
@@ -18,12 +19,15 @@ void blastCell(ivec2 c) {
   vec4 s = pc.g.S[pc.s].d[i], m = pc.g.M[pc.s].d[i], u = pc.g.U[pc.u].d[i]; vec2 o = d / max(l, 0.02); int t = int(pc.g.time * 120.0); float V = sqrt(9.81 * R) * 1.35, many = 30000.0 / (PI * R * R / (DX * DX)), deep = u.x;
   if (u.x > 0.015) {
     u.yz += u.x * o * min(4.5, 1.2 * V) * max(0.0, 1.0 - r / 2.6); float up = (1.0 - r * r) * min(0.55 * u.x, 0.35 * R); int n = int(clamp(many, 1.0, 5.0));
-    if (up > 0.0) for (int k = 0; k < n; k++) { vec3 h = hash3(ivec2(i, t + k), 411), q = hash3(ivec2(i, t + k), 412); float a = whole(up / float(n)); if (fly(vec3(p.x + (h.x - 0.5) * DX, s.x + s.z + deep + 0.03 + 0.1 * h.z, p.y + (h.y - 0.5) * DX), vec3(o.x, 0, o.y) * V * (0.25 + 0.9 * r) * (0.6 + 0.8 * q.x) + vec3(0, V * (3.1 - 2.2 * r) * (0.25 + 0.95 * q.y), 0), a, 1.0)) { u.yz *= (u.x - a) / u.x; u.x -= a; } if (h.y < 0.10) mist(vec3(p.x, s.x + s.z + deep + 0.1, p.y), vec3(o.x, 1.6, o.y) * V * 0.35 * (0.5 + q.z)); }
+    if (up > 0.0) for (int k = 0; k < n; k++) { vec3 h = hash3(ivec2(i, t + k), 411), q = hash3(ivec2(i, t + k), 412); float a = whole(min(up / float(n), 0.04)); if (many < 1.0 && q.z > many * 2.0) break; if (fly(vec3(p.x + (h.x - 0.5) * DX, s.x + s.z + deep + 0.03 + 0.1 * h.z, p.y + (h.y - 0.5) * DX), vec3(o.x, 0, o.y) * V * (0.25 + 0.9 * r) * (0.6 + 0.8 * q.x) + vec3(0, V * (3.1 - 2.2 * r) * (0.25 + 0.95 * q.y), 0), a, 1.0)) { u.yz *= (u.x - a) / u.x; u.x -= a; } if (h.y < 0.10) mist(vec3(p.x, s.x + s.z + deep + 0.1, p.y), vec3(o.x, 1.6, o.y) * V * 0.35 * (0.5 + q.z)); }
     pc.g.U[pc.u].d[i] = u;
   }
-  float hold = exp(-deep / (0.45 * R)); if (MAP == 2 && PL.falls.z == 1) hold *= 1.0 - cragCell(c, s.x - m.w); if (MAP == 2 && PL.falls.y == 1) { vec3 dl = chartStep(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) hold *= 1.0 - fallRock(uv, dl); }
+  float hold = exp(-deep / (0.45 * R)); if (MAP == 2 && PL.falls.z == 1) hold *= 1.0 - cragCell(c, s.x - m.w) * mix(0.88, 0.25, smoothstep(0.5, 4.0, x.w)); if (MAP == 2 && PL.falls.y == 1) { vec3 dl = chartStep(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) hold *= 1.0 - fallRock(uv, dl); }
   float edge = r * (0.86 + 0.28 * vnoise(p * 5.0 + pc.g.time)), dig = 0.42 * R * (1.0 - edge * edge) * hold; int n = int(clamp(many, 1.0, 12.0));
-  if (edge < 1.0 && dig > 0.002) for (int k = 0; k < n; k++) { vec3 h = hash3(ivec2(i, t + k), 421), q = hash3(ivec2(i, t + k), 422); float a = whole(dig / float(n) * (0.8 + 0.4 * h.z)); if (s.x - a < SEA() - (MAP == 2 ? 9.0 : 3.0)) break;
+  if (MAP == 2 && edge < 1.0 && dig > 0.004) unmark(c);
+  if (dig > 0.06 * float(n)) { float gone = whole(min(dig - 0.06 * float(n), max(0.0, s.x - SEA() + 8.0))); s.x = whole(s.x - gone); lost(m, s.x, gone, p); dig = 0.06 * float(n); }   // a great blast: most of it is vapour and the finest dust
+  if (R > 2.5 && edge >= 1.0 && edge < 1.5 && hold > 0.3) { float a = whole(0.09 * R * (1.5 - edge) * (1.5 - edge) * 4.0 * (0.7 + 0.6 * vnoise(p * 2.3))); s.x += a; gained(m, ground0(p, 0.5), a); unmark(c); }   // and the rim it pushes up
+  if (edge < 1.0 && dig > 0.002) for (int k = 0; k < n; k++) { vec3 h = hash3(ivec2(i, t + k), 421), q = hash3(ivec2(i, t + k), 422); float a = whole(dig / float(n) * (0.8 + 0.4 * h.z)); if (s.x - a < SEA() - (MAP == 2 ? 9.0 : 3.0) || many < 1.0 && fract(h.x * 17.0) > many) break;
     if (fly(vec3(p.x + (h.x - 0.5) * DX, s.x + s.z + deep + 0.03 + 0.25 * R * h.z, p.y + (h.y - 0.5) * DX), vec3(o.x, 0, o.y) * V * (0.20 + 0.85 * r) * (0.5 + q.x) + vec3(q.z - 0.5, 0.0, h.x - 0.5) * 0.25 * V + vec3(0, V * (1.75 - 1.0 * r) * (0.30 + 0.95 * q.y * q.y), 0), a, kindOf(m.xyz, q.z))) { s.x = whole(s.x - a); lost(m, s.x, a, p); } }
   vec3 h = hash3(ivec2(i, t), 431); if (r < 1.7 && deep < 0.02 && s.y < 0.6 && h.x < min(0.60, 0.05 * many) * (1.0 - r / 1.7)) dust(vec3(p.x, s.x + 0.1 + 0.5 * R * h.y, p.y), vec3(o.x, 0, o.y) * V * (0.3 + 1.3 * h.z) * (0.5 + r) + vec3(0, V * (0.2 + 2.6 * h.y * h.y * (1.3 - 0.7 * r)), 0), m.xyz);
   pc.g.S[pc.s].d[i] = s; pc.g.M[pc.s].d[i] = m;
@@ -59,10 +63,14 @@ void main() {
     else { float q = whole(deep); s.x -= q; n = uint(q * 1048576.0); for (int k = 0; k < 3; k++) atomicAdd(pc.g.CNT.d[17 + k], uint(m[k] * float(n >> 8))); atomicAdd(pc.g.CNT.d[20], uint(clamp(s.y, 0.0, 1.0) * float(n >> 8))); s.y = max(s.y, 0.12); lost(m, s.x, q, p); pc.g.S[pc.s].d[i] = s; pc.g.M[pc.s].d[i] = m; }
     atomicAdd(pc.g.CNT.d[16], n); return;
   }
+  if (br.x > 1.5 && br.x < 2.5 && pc.g.paint.w > 0.5) {   // pouring water
+    vec2 d = localDelta(p - hit.xz); float k = exp(-2.0 * dot(d, d) / (br.y * br.y)), a = whole(0.45 * br.z * br.w * k); if (hit.w < 0.5 || k < 0.02 || !inWinBy(p, 0.4, 0.4) || a <= 0.0) return; vec4 u = pc.g.U[pc.u].d[i]; u.yz *= u.x / (u.x + a); u.x += a; pc.g.U[pc.u].d[i] = u; pc.g.TILE.d[tileHere(gl_WorkGroupID.xy)] = stepNow() + 12u; return;
+  }
   if (br.x > 0.5 && hit.w > 0.5 && (MAP != 2 || insidePatch(p,0.10))) {
     vec2 d = localDelta(p - hit.xz); float k = exp(-2.0 * dot(d, d) / (br.y * br.y));
     if (MAP == 2 && PL.falls.y == 1 && br.x < 1.5) { vec3 dl = chartStep(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) k *= 1.0 - fallRock(uv, dl) * smoothstep(0.04, 0.0, s.x - m.w); }
     if (MAP == 2 && PL.falls.z == 1 && br.x < 1.5) k *= 1.0 - cragCell(c, s.x - m.w);
+    if (MAP == 2 && k > 0.1) unmark(c);
     if (br.x < 1.5) s.x = max(s.x - br.z * br.w * k, SEA() - (MAP == 2 ? 9.0 : 3.0));
     else if (br.x > 2.5) {             // pulled up, or pushed in, towards the height of the mouse. It is the sand of the place itself, damp enough to stand
       float go = clamp(pc.g.opt[6].y - hit.y, -5.0 * br.w, 5.0 * br.w) * k; if (go < 0.0) { if (MAP == 2 && PL.falls.z == 1) go *= 1.0 - cragCell(c, s.x - m.w); go = max(s.x + go, SEA() - (MAP == 2 ? 9.0 : 3.0)) - s.x; } else s.y = mix(s.y, 0.5, min(1.0, k * 0.3)); s.x += go; if (go < 0.0) lost(m, s.x, -go, p); }

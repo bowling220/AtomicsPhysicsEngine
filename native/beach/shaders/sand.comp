@@ -8,6 +8,7 @@
 // Where a body is pressed into the sand, the sand is squeezed out sideways: dents, and rims round them.
 #include "common.glsl"
 #include "bodies.glsl"
+#include "powers.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 
 struct Sd { float y, press, wet, stand, stir; vec2 q; vec4 m; };   // q: sand carried along by the water (m^2/s)
@@ -49,5 +50,6 @@ void main() {
   if (bodyAt(i, top, bottom) >= 0 && bottom < level + 0.02) want = max(0.0, min(top, level + (bottom < o.y + 0.05 ? 0.06 : 0.0)) - max(bottom, o.y));
   float solid = whole(old + clamp(want - old, -4.0 * pc.dt, 4.0 * pc.dt));
   vec4 m = o.m; if (got > 0.0) gained(m, what / got, got); lost(m, o.y + dy, -dy, (vec2(c) + 0.5) * DX); pc.g.M[1u - pc.s].d[i] = m;
+  if (MAP == 2 && pc.g.powN.w > 0.5 && (abs(dy) > 5e-4 || o.stir > 0.6)) unmark(c);
   pc.g.S[1u - pc.s].d[i] = vec4(o.y + dy, w, solid, (solid - old) / pc.dt);
 }

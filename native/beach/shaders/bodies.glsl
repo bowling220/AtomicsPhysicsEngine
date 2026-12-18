@@ -84,7 +84,7 @@ float binDrawn(int type, float y) { return type == BUCKET ? mix(0.605, 0.925, y)
 float binKg(int type) { return type == BUCKET ? 0.9 : 0.16; }
 void binEmpty(int id) { for (int k = 0; k < 8; k++) pc.g.BIN.d[8 * id + k] = 0u; pc.g.RK.d[id * 12] = pc.g.RK.d[id * 12 + 1] = vec4(0.0); }
 Body makeBody(int id, int type, vec3 p, vec3 v, float size, float seed) {
-  vec3 h = hash3(ivec2(int(seed), type), 77); Body b; b.id = id; b.type = type; if (type == ROCK) cutRock(id, seed); b.p = p; b.v = v; b.seed = seed; b.wet = 0.0; b.q = normalize(vec4(h - 0.5, 0.4)); b.w = (h.yzx - 0.5) * 3.0;
+  vec3 h = hash3(ivec2(int(seed), type), 77); Body b; b.id = id; b.type = type; if (type == ROCK) cutRock(id, seed); else for (int k = 5; k < 8; k++) pc.g.RK.d[id * 12 + k].w = 0.0; b.p = p; b.v = v; b.seed = seed; b.wet = 0.0; b.q = normalize(vec4(h - 0.5, 0.4)); b.w = (h.yzx - 0.5) * 3.0;
   b.r = type == ROCK ? size * vec3(0.85 + 0.35 * h.x, 0.6 + 0.3 * h.y, 0.8 + 0.4 * h.z) : type == CRATE ? size * vec3(1.0, 0.8, 1.2) : type == CAN ? size * vec3(0.4196, 1.0, 0.4294) : type == SHOVEL ? size * vec3(1.0, 0.1014, 0.3297) : type == STICK ? size * vec3(1.0, 0.075, 0.075) : vec3(size);
   if (isBin(type)) { binEmpty(id); b.r = type == BUCKET ? size * vec3(1.0, 0.93, 1.0) : size * vec3(1.0, 1.25, 1.0); b.m = binKg(type); b.q = vec4(0, 0, 0, 1); b.w = vec3(0); return b; }
   if (type == DISC) { b.r = size * vec3(1.0, 0.0874, 1.0); b.m = 0.175; b.q = vec4(0, 0, 0, 1); b.w = vec3(0); return b; }

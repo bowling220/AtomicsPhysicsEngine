@@ -43,12 +43,12 @@ namespace beachgame {
 #include "settings.h"
 
 static double now() { using C = std::chrono::steady_clock; static const auto t0 = C::now(); return std::chrono::duration<double>(C::now() - t0).count(); }
-struct Input { bool key[256] = {}, hit[256] = {}, left = false, right = false, look = false, turn = false, loose = false; float dx = 0, dy = 0, wheel = 0; } in;
+struct Input { bool key[256] = {}, hit[256] = {}, left = false, right = false, look = false, turn = false, loose = false, use = false; float dx = 0, dy = 0, wheel = 0; } in;
 static bool testing = false, wantMenu = false, ready = false; static vk::Context ctx; static HWND hwnd, parent; static std::wstring docs; static UI ui; static bool editing = false, menuOpen = false; static int menuPage = 0;   // menuOpen: the Esc menu (settings.h). editing: Delete frees the mouse and opens the panels, as in the room
 
 static void capture(bool on) {
   if (in.look == on) return; in.look = on; ShowCursor(!on);
-  if (on) { RECT r; GetClientRect(hwnd, &r); MapWindowPoints(hwnd, nullptr, (POINT*)&r, 2); ClipCursor(&r); } else { ClipCursor(nullptr); in.left = in.right = false; }
+  if (on) { RECT r; GetClientRect(hwnd, &r); MapWindowPoints(hwnd, nullptr, (POINT*)&r, 2); ClipCursor(&r); } else { ClipCursor(nullptr); in.left = in.right = in.use = false; }
 }
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   if (m == WM_SIZE) { ctx.resized = true; return 0; }
@@ -63,6 +63,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   case WM_MOUSEMOVE: ui.mx = GET_X_LPARAM(l); ui.my = GET_Y_LPARAM(l); return 0;
   case WM_LBUTTONDOWN: SetFocus(h); if (editing || menuOpen || in.loose) { ui.mx = GET_X_LPARAM(l); ui.my = GET_Y_LPARAM(l); ui.mDown = ui.mPressed = true; SetCapture(h); return 0; } if (in.look) in.left = true; else capture(true); return 0;
   case WM_RBUTTONDOWN: if (menuOpen) return 0; if (editing) { in.turn = true; SetCapture(h); return 0; } if (in.look) in.right = true; return 0;
+  case WM_MBUTTONDOWN: if (in.look && !editing && !menuOpen) in.use = true; return 0;
+  case WM_MBUTTONUP: in.use = false; return 0;
   case WM_LBUTTONUP: in.left = false; if (ui.mDown) { ui.mDown = false; ui.mReleased = true; if (!in.turn) ReleaseCapture(); } return 0;
   case WM_RBUTTONUP: in.right = false; if (in.turn) { in.turn = false; if (!ui.mDown) ReleaseCapture(); } return 0;
   case WM_MOUSEWHEEL: in.wheel += GET_WHEEL_DELTA_WPARAM(w) / 120.0f; return 0;
@@ -85,13 +87,13 @@ static void writePng(const std::wstring& path, const uint8_t* px, uint32_t w, ui
 // frames (upscale.comp). The simulation runs in its own fixed steps and never sees any of this.
 struct Picture {
   static constexpr int N = 5; static constexpr const char* NAME[N + 1] = { "Auto", "Full", "Quality", "Balanced", "Fast", "Esc menu" }; static constexpr float SIZE[N] = { 0, 1, 0.77f, 0.67f, 0.5f };
-  static constexpr float LEAST = 0.77f;   // Auto goes no lower: below this you begin to see pixels
+  static constexpr float LEAST = 0.77f, LEAST_TEMPORAL = 0.5f;   // Auto goes no lower: below this you begin to see pixels. Frames put together over time (temporal, DLSS) hide them down to half
   int mode = 0; float now = LEAST, sharpen = 1, target = 100; double wait = 0; std::wstring file;
   void load(const std::wstring& f) { file = f; if (FILE* h = _wfopen(f.c_str(), L"r")) { int m = 0; if (fscanf(h, "%d", &m) == 1 && m >= 0 && m < N) mode = m; fclose(h); } }
   void set(int m) { mode = (m + N) % N; if (file.empty()) return; if (FILE* h = _wfopen(file.c_str(), L"w")) { fprintf(h, "%d\n", mode); fclose(h); } }
   // Auto: as many pixels as fit into the time of a frame
   float size(double dt, double gpuMs) {
-    if (mode == N) return set_[Settings::SCALE]; if (mode) return SIZE[mode]; wait += dt; if (wait > 0.4 && gpuMs > 0.5) { wait = 0; const float left = float(1000 / target / gpuMs); if (left < 0.97f || left > 1.12f) now = std::clamp(now * std::clamp(std::sqrt(left), 0.90f, 1.05f), LEAST, 1.0f); } return now;
+    if (mode == N) return set_[Settings::SCALE]; if (mode) return SIZE[mode]; wait += dt; if (wait > 0.4 && gpuMs > 0.5) { wait = 0; const float left = float(1000 / target / gpuMs); if (left < 0.97f || left > 1.12f) { const float u = set_[Settings::UPSCALER], least = u < 0.5f || u > 2.5f ? LEAST_TEMPORAL : LEAST; now = std::clamp(now * std::clamp(std::sqrt(left), 0.90f, 1.05f), least, 1.0f); } } return now;
   }
 };
 static Picture picture;
@@ -112,7 +114,7 @@ struct Game {
   bool onPlanet() const { return map == Beach::PLANET; }
   const char* label() const { return onPlanet() ? "The Planet" : map == 1 ? "Mossbrook" : "Day at the Beach"; }
   bool hasStick() const { return beach.stateAt(2)[3] == STICK; }
-  static constexpr const char* STUFF[4] = { "Sand", "Dirt", "Gravel", "Moss" };   // what the brush piles up (keys 1 to 4)
+  static constexpr const char* STUFF[5] = { "Sand", "Dirt", "Gravel", "Moss", "Water" };   // what the brush piles up (keys 1 to 5, also on the number pad; water only on the planet)
   void setEdit(bool on) {
     if (on == editing) return;
     const bool haveBlob = beach.stateAt(2)[3] == 7.f;
@@ -148,7 +150,7 @@ struct Game {
     beach.SEG = (int)s[S::MESH]; beach.maxSteps = (int)s[S::STEPS]; beach.treesTo = s[S::TREES]; beach.grassGroups = (int)std::ceil(reach / (onPlanet() ? 0.28f : 0.4f) / 4); beach.bushGroups = (int)std::ceil(s[S::BUSHES] / 0.8f / 4);
   }
   // what pulls at you: the number from the menu, less on the moon
-  float grav() const { return set_[Settings::GRAVITY] * (onPlanet() && planet::body ? (float)planet::MOONG : 1.f); }
+  float grav() const { return bubble ? 0.f : set_[Settings::GRAVITY] * (onPlanet() && planet::body ? (float)planet::MOONG : 1.f); }
   // ---- weather. Each kind is a handful of numbers; what is now runs slowly after them. By itself it goes from one to the next after a minute or more
   struct Sky { float cover, gloom, rain, wind; }; static constexpr Sky SKIES[5] = { { 0, 0, 0, 5 }, { 0, 0, 0, 5 }, { 0.80f, 0.20f, 0, 7 }, { 1.70f, 0.70f, 0.55f, 10 }, { 2.10f, 1, 1, 18 } };
   Sky sky = SKIES[1]; float damp = 0, blown = 0, flash = 0, flashT = 9, strikeIn = 5, bolt[4] = {}, saidSky = 0; int kind = 1; double skyFor = 100; struct Clap { double at; float power; }; std::vector<Clap> claps;
@@ -164,7 +166,7 @@ struct Game {
     flashT += dt; flash = flashT < 0.75f ? std::exp(-flashT * 9) + 0.8f * std::exp(-std::fabs(flashT - 0.16f) * 30) + 0.5f * std::exp(-std::fabs(flashT - 0.34f) * 24) : 0; if (flashT >= 0.75f) bolt[3] = 0;
     for (size_t i = 0; i < claps.size();) if (claps[i].at <= beach.simTime) { if (!mute) sound.thunder = set_[Settings::VOLUME] * claps[i].power * high(1500, 6000); claps.erase(claps.begin() + i); } else i++;
   }
-  float windy() const { return !onPlanet() ? 5.f : planet::body ? 0.f : sky.wind * set_[Settings::WIND]; }   // metres per second
+  float windy() const { return !onPlanet() ? 5.f : planet::body || bubble ? 0.f : sky.wind * set_[Settings::WIND]; }   // metres per second
   void skyNumbers(Globals& g) {
     g.wind[0] = 0.8f; g.wind[1] = 0.6f; if (onPlanet()) { const planet::D3 d{ -0.6, -0.35, -0.7 }; const float x = (float)planet::dot(d, W.chart.X), z = (float)planet::dot(d, W.chart.Z), l = std::max(1e-4f, std::hypot(x, z)); g.wind[0] = x / l; g.wind[1] = z / l; }   // the way the clouds go, level with the ground
     g.wind[2] = windy(); g.wind[3] = blown; const float low = high(1200, 1700); g.weather[0] = sky.rain * low; g.weather[1] = sky.gloom * high(1500, 3500); g.weather[2] = onPlanet() && !planet::body ? damp : 0; g.weather[3] = set_.on(Settings::FLASHES) ? flash * high(1500, 4000) : 0;
@@ -174,21 +176,22 @@ struct Game {
   Vec3 blastAt; float blast = 0, jolt = 0, waveHigh = 1;
   // ---- blasts, and things that come one after another: towers are built and rocks fall one a frame
   struct Job { double at; int type; float size; Vec3 p, v; bool upright; }; std::deque<Job> jobs;   // type 0: a blast of strength size
-  void boom(Vec3 p, float power) { blastAt = p; blast = power; const float d = std::hypot(p.x - eye.x, std::hypot(p.y - eye.y, p.z - eye.z)); jolt = std::min(1.5f, jolt + set_[Settings::SHAKE] * power * 2.2f / (1 + 0.5f * d)); if (!mute) sound.boom = std::min(1.f, set_[Settings::VOLUME] * power * 2.f / (1 + 0.25f * d)); }
+  void boom(Vec3 p, float power) { blastAt = p; blast = power; if (onPlanet()) blastSeen(p, power); const float d = std::hypot(p.x - eye.x, std::hypot(p.y - eye.y, p.z - eye.z)); jolt = std::min(1.5f, jolt + set_[Settings::SHAKE] * power * 2.2f / (1 + 0.5f * d)); if (!mute) sound.boom = std::min(1.f, set_[Settings::VOLUME] * power * 2.f / (1 + 0.25f * d)); }
   void play() {
-    if (!beach.live()) { jobs.clear(); return; } if (jobs.empty() || jobs.front().at > beach.simTime) return; const Job j = jobs.front(); if (j.type == 0) { if (blast == 0) { jobs.pop_front(); boom(j.p, j.size); } return; }
+    if (!playable()) { jobs.clear(); return; } if (jobs.empty() || jobs.front().at > beach.simTime) return; const Job j = jobs.front(); if (j.type == 0) { if (blast == 0) { jobs.pop_front(); boom(j.p, j.size); } return; }
     if (spawn[3] != 0 || grab != 0) return; jobs.pop_front(); nextSlot(); spawn[0] = j.p.x; spawn[1] = j.p.y; spawn[2] = j.p.z; spawn[3] = j.type + (j.upright ? 0.25f : 0.f); spawnV[0] = j.v.x; spawnV[1] = j.v.y; spawnV[2] = j.v.z; spawnV[3] = j.size;
   }
+#include "powers.inc"
   // the spot you look at: water or ground, no further than 25 m
   bool looksAt(Vec3& p) const { const float *w = beach.stateAt(9), *s = beach.stateAt(0); const float* q = w[3] > 0 ? w : s; if (q[3] <= 0) return false; p = { q[0], q[1], q[2] }; return std::hypot(p.x - eye.x, p.z - eye.z) < 25; }
   static float any(float a, float b) { return a + (b - a) * (rand() % 10000) / 10000.f; }
   enum Show { BLASTS, TOWER, WALL, ROCKRAIN, BALLRAIN, TIDE, CLEARALL };
   void show(int what) {
     Vec3 p; const Vec3 f{ std::sin(yaw), 0, std::cos(yaw) }, r{ -f.z, 0, f.x }; if (!looksAt(p)) p = { eye.x + f.x * 6, beach.stateAt(1)[3], eye.z + f.z * 6 }; double t = beach.simTime; const float S = 0.24f, X = 0.8f * S;   // half the height of a crate
-    if (what == BLASTS) for (int i = 0; i < 7; i++) jobs.push_back({ t + 0.22 * i, 0, set_[Settings::BLAST], { p.x + f.x * 2.2f * i, p.y, p.z + f.z * 2.2f * i }, {}, false });
+    if (what == BLASTS) for (int i = 0; i < 7; i++) later({ t + 0.22 * i, 0, set_[Settings::BLAST], { p.x + f.x * 2.2f * i, p.y, p.z + f.z * 2.2f * i }, {}, false });
     if (what == TOWER) for (int y = 0; y < 10; y++) for (int k = 0; k < 4; k++) jobs.push_back({ t, 3, S, { p.x + (k & 1 ? 0.265f : -0.265f), p.y + X * 1.01f + y * 2.01f * X, p.z + (k & 2 ? 0.31f : -0.31f) }, {}, true });
     if (what == WALL) for (int y = 0; y < 7; y++) for (int k = 0; k < 8 - (y & 1); k++) jobs.push_back({ t, 3, S, { p.x, p.y + X * 1.01f + y * 2.01f * X, p.z + (k - 3.5f + 0.5f * (y & 1)) * 0.60f }, {}, true });
-    if (what == ROCKRAIN || what == BALLRAIN) for (int i = 0; i < 90; i++) { const float a = any(0, 6.283f), d = 5 * std::sqrt(any(0, 1)); jobs.push_back({ t + 0.05 * i, what == ROCKRAIN ? 1 : 2, what == ROCKRAIN ? 0.08f + 0.26f * std::pow(any(0, 1), 2.f) : any(0.10f, 0.28f), { p.x + d * std::cos(a), p.y + 14, p.z + d * std::sin(a) }, { any(-1, 1), -6, any(-1, 1) }, false }); }
+    if (what == ROCKRAIN || what == BALLRAIN) for (int i = 0; i < 90; i++) { const float a = any(0, 6.283f), d = 5 * std::sqrt(any(0, 1)); later({ t + 0.05 * i, what == ROCKRAIN ? 1 : 2, what == ROCKRAIN ? 0.08f + 0.26f * std::pow(any(0, 1), 2.f) : any(0.10f, 0.28f), { p.x + d * std::cos(a), p.y + 14, p.z + d * std::sin(a) }, { any(-1, 1), -6, any(-1, 1) }, false }); }
     if (what == TIDE) { bigWave = (float)beach.simTime; waveHigh = 2.6f; }
     if (what == CLEARALL) { jobs.clear(); order(6); }
   }
@@ -251,7 +254,7 @@ struct Game {
     if (menuPage == S::LOOK) changed |= ui.sliderF("Time of day", sunAngle, onPlanet() ? 0.f : -0.05f, onPlanet() ? 6.28f : 3.19f);
     if (menuPage == S::PHYSICS) { const struct { const char* n; float g; } P[] = { { "Earth", 9.81f }, { "Moon", 1.62f }, { "Mars", 3.71f }, { "Jupiter", 24.8f }, { "None", 0 } }; for (auto& p : P) if (ui.button(p.n, std::fabs(s[S::GRAVITY] - p.g) < 0.02f, 76)) { s.v[S::GRAVITY] = p.g; changed = true; } ui.newline(); }
     if (menuPage == S::WEATHERPAGE) { ui.labelf("Now: %s, wind %.0f m/s", S::SKIES[kind], windy()); ui.label("K goes to the next kind of weather while you play."); }
-    if (menuPage == S::SHOWCASE) showcase(); else if (menuPage != S::DISTANCE) { ui.cy += 4; if (ui.button("Put this page back to normal", false)) { s.normal((S::Page)menuPage); changed = true; } }
+    if (menuPage == S::SHOWCASE) showcase(); else if (menuPage == S::POWERPAGE) powerPage(); else if (menuPage != S::DISTANCE) { ui.cy += 4; if (ui.button("Put this page back to normal", false)) { s.normal((S::Page)menuPage); changed = true; } }
     ui.labelW = 130; if (changed) { s.dirty = true; give(); }
   }
   void showcase() {
@@ -283,11 +286,11 @@ struct Game {
     if (onPlanet() && !editing) {
       char t[240]; const double alt = eye.y + this->W.datum - (planet::body ? std::max(0.0, planet::height(under(), true)) : 0), v = std::sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z);
 const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) snprintf(how, sizeof how, "%.1f km up", alt / 1000); else snprintf(how, sizeof how, "%.0f m up", alt); char go[32]; if (v > 2000) snprintf(go, sizeof go, "%.1f km/s", v / 1000); else snprintf(go, sizeof go, "%.0f m/s", v);
-      if (!fly) snprintf(t, sizeof t, "%sGravity %.2f m/s2   Space: jump   Space again in the air: fly", at, grav()); else if (inSpace) snprintf(t, sizeof t, "%s%s   %s   speed x%.1f (wheel)   WASD fly   Space / Ctrl up, down   Q / E roll   Shift faster", at, how, go, pace); else snprintf(t, sizeof t, "%s%s   %s   speed x%.1f (wheel)   WASD fly   Space / Ctrl up, down   Shift faster   F land", at, how, go, pace);
+      if (bubble) snprintf(t, sizeof t, "%s%s   no gravity   WASD, Space, Ctrl: float   Shift faster   F: fly on", at, how); else if (!fly) snprintf(t, sizeof t, "%sGravity %.2f m/s2   Space: jump   Space again in the air: fly", at, grav()); else if (inSpace) snprintf(t, sizeof t, "%s%s   %s   speed x%.1f (wheel)   WASD fly   Space / Ctrl up, down   Q / E roll   Shift faster", at, how, go, pace); else snprintf(t, sizeof t, "%s%s   %s   speed x%.1f (wheel)   WASD fly   Space / Ctrl up, down   Shift faster   F land", at, how, go, pace);
       if (fly || hint > 0 || planet::body) { ui.chip(6, 8, ui.textW(t) + 14.f, ui.lineH + 8.f, 0.6f); ui.text(13, 12, t, 0.9f, 0.96f, 1.0f); }
     }
     if (onPlanet() && !editing && saidSky > 0) { char t[120]; snprintf(t, sizeof t, "Weather: %s   wind %.0f m/s   K = next", Settings::SKIES[(int)set_[Settings::WEATHER]], windy()); ui.chip(6, 14.f + ui.lineH + 8, ui.textW(t) + 14.f, ui.lineH + 8.f, 0.6f); ui.text(13, 18.f + ui.lineH + 8, t, 0.9f, 0.96f, 1.0f); }
-    if (onPlanet() && !editing && inSpace) marker(W, H);
+    if (onPlanet() && !editing && inSpace) marker(W, H); if (!editing) powerPanels(W, H);
     if (!editing) {
       if (crouching()) { ui.chip(6,H-2.0f*ui.lineH-24,72,ui.lineH+6,0.77f); ui.text(13,H-2.0f*ui.lineH-21,"CROUCH",0.77f,0.94f,0.86f); }
       const float* disc = beach.stateAt(8); const int result = (int)disc[0];
@@ -327,7 +330,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
       if (ui.button("Pile",place==2)) place=2;
       if (ui.button("Pull",place==PULL)) place=PULL;
       if (ui.button("Select",place==0)) place=0;
-      ui.newline(); ui.label("Pile up:"); for (int k = 0; k < 4; k++) if (ui.button(STUFF[k], stuff == k)) { stuff = k; place = 2; } ui.newline();
+      ui.newline(); ui.label("Pile up:"); for (int k = 0; k < (onPlanet() ? 5 : 4); k++) if (ui.button(STUFF[k], stuff == k)) { stuff = k; place = 2; } ui.newline();
       ui.sliderF("Brush (m)",brush,0.1f,2.5f);
       ui.label(place==PULL ? "Take the ground with LMB and drag it." : "Hold LMB to shape the ground.");
     }
@@ -357,7 +360,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
   void marker(int w, int h) {
     const double far_ = std::sqrt(planet::dot(other(), other())) - (planet::body ? planet::RPLANET : planet::RMOON); const planet::D3 o = planet::unit(other()), n = under(); planet::D3 cx, cz; W.chart.axes(n, cx, cz); const Vec3 d{ (float)planet::dot(o, cx), (float)planet::dot(o, n), (float)planet::dot(o, cz) }, F = fwd(), R = right(), U = cross(R, F);
     auto on = [&](Vec3 a) { return a.x * d.x + a.y * d.y + a.z * d.z; }; const float T = tan_(), z = on(F); float x = on(R) / T * h / w, y = on(U) / T; const bool seen_ = z > 0.01f && std::fabs(x / z) < 0.96f && std::fabs(y / z) < 0.92f; if (seen_) { x /= z; y /= z; } else { const float m = std::max(std::fabs(x) / 0.92f, std::fabs(y) / 0.86f) + 1e-6f; x /= m; y /= m; }
-    char t[64]; snprintf(t, sizeof t, "%s  %.0f km", planet::body ? "Planet" : "Moon", far_ / 1000); const float r = std::asin(std::min(1.0, (planet::body ? planet::RPLANET : planet::RMOON) / (far_ + 1))) / T * h * 0.5f, px = (x + 1) * 0.5f * w, py = (1 - y) * 0.5f * h, tw = (float)ui.textW(t); if (seen_ && r > h * 0.3f) return; const float tx = std::clamp(px - tw / 2, 8.f, w - tw - 8), ty = std::clamp(py + (seen_ ? r + 8 : 0), 40.f, (float)h - ui.lineH - 8); ui.chip(tx - 6, ty - 3, tw + 12, ui.lineH + 6.f, 0.55f); ui.text(tx, ty, t, 0.9f, 0.96f, 1.0f);
+    char t[64]; snprintf(t, sizeof t, "%s%s  %.0f km", planet::body ? "Planet" : "Moon", gone() ? " (in pieces)" : "", far_ / 1000); const float r = std::asin(std::min(1.0, (planet::body ? planet::RPLANET : planet::RMOON) / (far_ + 1))) / T * h * 0.5f, px = (x + 1) * 0.5f * w, py = (1 - y) * 0.5f * h, tw = (float)ui.textW(t); if (seen_ && r > h * 0.3f) return; const float tx = std::clamp(px - tw / 2, 8.f, w - tw - 8), ty = std::clamp(py + (seen_ ? r + 8 : 0), 40.f, (float)h - ui.lineH - 8); ui.chip(tx - 6, ty - 3, tw + 12, ui.lineH + 6.f, 0.55f); ui.text(tx, ty, t, 0.9f, 0.96f, 1.0f);
   }
   // ---- the Pull tool: the ground you took hold of follows the mouse, in the upright plane that faces you
   static constexpr int PULL = 20; bool pulling = false; Vec3 pullAt;
@@ -451,16 +454,17 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
 
   bool crouching() const { return !fly && !editing && in.key[VK_CONTROL]; }
   void control(float dt) {
-    if (in.hit[VK_ESCAPE]) { in.hit[VK_ESCAPE] = false; setMenu(!menuOpen); }
+    if (in.hit[VK_ESCAPE]) { in.hit[VK_ESCAPE] = false; setMenu(!menuOpen); } if (in.hit[VK_TAB] && onPlanet() && !editing) { in.hit[VK_TAB] = false; const bool on = !menuOpen; menuPage = Settings::POWERPAGE; setMenu(on); }
     stretchOrb(dt); jolt *= std::exp(-4.5f * dt); play();
     if (menuOpen) { ui.wheel += (int)std::lround(in.wheel); in.wheel = in.dx = in.dy = 0; in.left = in.right = false; memset(in.key, 0, sizeof in.key); memset(in.hit, 0, sizeof in.hit); }
     { const float d = set_[Settings::DAYSPEED]; if (d > 0) sunAngle += d * 0.021f * dt; }
-    hint -= dt; note -= dt; if (in.hit[VK_DELETE] && (beach.live() || editing)) setEdit(!editing); if (editing) { ui.wheel += (int)std::lround(in.wheel); in.wheel = 0; }
-    weather(dt); if (in.hit['F'] && !editing) { fly = !fly; airborne = false; } if (onPlanet() && in.hit['K'] && !editing) { set_.v[Settings::WEATHER] = float(((int)set_[Settings::WEATHER] + 1) % 5); set_.dirty = true; saidSky = 4; if (set_[Settings::WEATHER] < 0.5f) skyFor = 60; }
+    hint -= dt; note -= dt; if (in.hit[VK_DELETE] && bubble) tell("The editor needs ground. The keys work here."); else if (in.hit[VK_DELETE] && (beach.live() || editing)) setEdit(!editing); if (editing) { ui.wheel += (int)std::lround(in.wheel); in.wheel = 0; }
+    weather(dt); powers(dt); if (in.hit['F'] && !editing) { if (bubble) { bubble = false; tell("You fly on", 2); } else { fly = !fly; airborne = false; } }
+    if (inSpace && !bubble && !editing) { bool want = in.right; for (char k : { 'R', 'B', 'C', 'V', 'X', 'Z' }) want = want || in.hit[k]; if (want) openBubble(); } if (onPlanet() && in.hit['K'] && !editing) { set_.v[Settings::WEATHER] = float(((int)set_[Settings::WEATHER] + 1) % 5); set_.dirty = true; saidSky = 4; if (set_[Settings::WEATHER] < 0.5f) skyFor = 60; }
     if (in.hit[VK_SPACE] && !fly && !editing) { if (!airborne) { airborne = true; jump = 3; } else if (onPlanet()) { fly = true; airborne = false; vel.y = std::max(vel.y, jump); hint = 0; } } if (beach.live() && in.hit['G']) { bigWave = (float)beach.simTime; waveHigh = 1; } if (in.hit['P']) shot = docs + (onPlanet() ? L"\\planet_screenshot.png" : L"\\beach_screenshot.png"); if (in.hit['M']) { capture(false); wantMenu = true; } if (in.hit['N']) mute = !mute; if (in.hit['U']) { picture.set(picture.mode + 1); take(); set_.dirty = true; note = 4; }
-    held = beach.stateAt(2)[0] > 0.5f; if (in.hit['E'] && !editing && !inSpace) grab = 1; if (beach.live() && in.hit['H']) { Vec3 p; if (looksAt(p)) boom(p, set_[Settings::BLAST]); } if (beach.live() && in.hit['V'] && has(4)) toss(4, sizes[4], 7); if (beach.live() && in.hit['R']) toss(1, 0.08f + 0.16f * (float)(rand() % 100) / 100, 7); if (beach.live() && in.hit['B']) toss(2, 0.19f, 7); if (beach.live() && in.hit['C']) toss(3, 0.24f, 5); if (beach.live() && in.hit['X']) toss(8, sizes[8], 1.5f); if (beach.live() && in.hit['Z']) toss(9, sizes[9], 1.0f);
+    held = beach.stateAt(2)[0] > 0.5f; if (in.hit['E'] && !editing && (!inSpace || bubble)) grab = 1; if (beach.live() && in.hit['H']) { Vec3 p; if (looksAt(p)) boom(p, set_[Settings::BLAST]); } if (beach.live() && in.hit['V'] && has(4)) toss(4, sizes[4], 7); if (beach.live() && in.hit['R']) toss(1, 0.08f + 0.16f * (float)(rand() % 100) / 100, 7); if (beach.live() && in.hit['B']) toss(2, 0.19f, 7); if (beach.live() && in.hit['C']) toss(3, 0.24f, 5); if (beach.live() && in.hit['X']) toss(8, sizes[8], 1.5f); if (beach.live() && in.hit['Z']) toss(9, sizes[9], 1.0f);
     if (beach.live() && in.hit['T'] && !editing && (!held || beach.stateAt(2)[3] == 6)) toss(6, 0.135f, 13.0f);
-    for (int k = 0; k < 4; k++) if (in.hit['1' + k] && !editing) { stuff = k; hint = std::max(hint, 4.f); }
+    for (int k = 0; k < (onPlanet() ? 5 : 4); k++) if ((in.hit['1' + k] || in.hit[VK_NUMPAD1 + k]) && !editing) { stuff = k; char t[80]; snprintf(t, sizeof t, "%s. RMB pours it, the wheel sets how much.", STUFF[k]); tell(t, 2.5f); }
     // LMB: take hold of what you point at, for as long as you press: a loose thing, or a clump of the ground or the water. RMB throws it
     const bool press = in.left && !prevL, pressR = in.right && !prevR; prevL = in.left; prevR = in.right;
     const bool bin = held && (beach.stateAt(2)[3] == 8 || beach.stateAt(2)[3] == 9); tip += (bin && in.right && !editing ? 1.f : -2.f) * dt * 1.1f; tip = std::clamp(tip, 0.f, 1.f);   // a bucket or cup in your hands: RMB tips it
@@ -492,13 +496,13 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
     else if (onPlanet() && !(beach.live() && beach.liveFrames > 4)) { planetGround(dt, low); } else { float target = fly ? gr[0]+0.15f : low ? gr[0]+0.60f : std::max(gr[0]+1.60f,gr[1]+0.12f);
     if (fly) eye.y = std::max(eye.y,target); else eye.y += (target-eye.y)*(1.0f-std::exp(-dt*(low?12.0f:9.0f))); }
     stride += fly || airborne ? 0 : std::min(n,1.0f)*sp*dt; stamp = false; if (stride > (low?0.47f:0.72f)) { stride = 0; sound.stepWet = gr[2] > 0.75f; sound.step = low?0.24f:0.5f; leftFoot = !leftFoot; stamp = true; }
-    tool[0] = beach.live() && in.right && !clickHold && !held ? 2.f : 0.f; { Vec3 q = fwd(); aim[0] = q.x; aim[1] = q.y; aim[2] = q.z; } panels(); if (editing && !menuOpen) editWorld(); ui.end(); useShovel(dt); in.dx = in.dy = in.wheel = 0; memset(in.hit, 0, sizeof in.hit);
+    tool[0] = beach.live() && in.right && !clickHold && !held ? 2.f : 0.f; floatIn -= dt; if (tool[0] > 0 && bubble) { tool[0] = 0; if (floatIn <= 0) { floatIn = 0.35f; clump = (clump + 1) % 8; deed[0] = 5; deed[1] = std::clamp(0.18f * brush / 0.35f, 0.075f, 0.34f); deed[2] = 120.f + clump; deed[3] = (float)stuff; } } if (tool[0] > 0 && stuff == 4) poured_(); { Vec3 q = fwd(); aim[0] = q.x; aim[1] = q.y; aim[2] = q.z; } panels(); if (editing && !menuOpen) editWorld(); ui.end(); useShovel(dt); in.dx = in.dy = in.wheel = 0; memset(in.hit, 0, sizeof in.hit);
   }
 
   // ---- jumping, and flying far out, where there is no up: the mouse turns you about your own axes, Q and E roll, and you go where you look
   bool airborne = false, inSpace = false; float jump = 0, roll = 0, pace = 1, turnX = 0, turnY = 0;
   Vec3 right() const { const Vec3 a{ -std::cos(yaw), 0, std::sin(yaw) }; if (roll == 0) return a; const Vec3 u = cross(a, fwd()); const float c = std::cos(roll), s = std::sin(roll); return { a.x * c + u.x * s, a.y * c + u.y * s, a.z * c + u.z * s }; }
-  bool deep() const { if (!onPlanet() || !fly || editing || beach.live()) return false; return eye.y + W.datum > (planet::body ? 7000 : 20000); }
+  bool deep() const { if (!onPlanet() || !fly || editing) return false; if (bubble) return true; if (beach.live()) return false; return eye.y + W.datum > (planet::body ? 7000 : 20000); }
   // the moon keeps about 105 degrees from the sun: up at night, more than half of it lit, and seen from there the planet is a wide crescent
   planet::D3 moonWay() const { const double t = 0.45, a = sunAngle; const planet::D3 s{ -std::cos(a) * std::cos(t), std::sin(a), std::cos(a) * std::sin(t) }, side = planet::unit({ std::sin(t) + 0.2, 0.12, std::cos(t) }), m = planet::unit(s * -0.26 + side * 0.94 + planet::D3{ 0, 0.25, 0 }); return planet::unit(home[0] * m.x + home[1] * m.y + home[2] * m.z); }
   planet::D3 standAt() const { return under() * (planet::R + eye.y + W.datum); }   // from the middle of the body you are at
@@ -510,16 +514,19 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
     auto in_ = [&](planet::D3 a) { return Vec3{ (float)planet::dot(a, cx), (float)planet::dot(a, m), (float)planet::dot(a, cz) }; }; const Vec3 f = in_(q.F), u = in_(q.U); vel = in_(q.V); pitch = std::asin(std::clamp(f.y, -1.f, 1.f)); yaw = std::atan2(f.x, f.z); const Vec3 r0{ -std::cos(yaw), 0, std::sin(yaw) }, u0 = cross(r0, fwd()); roll = std::atan2(-(u.x * r0.x + u.y * r0.y + u.z * r0.z), u.x * u0.x + u.y * u0.y + u.z * u0.z);
   }
   void spaceMove(float dt, float f, float r) {
-    using planet::D3; Frame3 q = frame3(); auto turn = [](D3& a, D3& b, double t) { const double c = std::cos(t), s = std::sin(t); const D3 x = a * c + b * s; b = b * c - a * s; a = x; }; turn(q.F, q.R, turnX); turn(q.F, q.U, turnY); turn(q.U, q.R, (float(in.key['E']) - float(in.key['Q'])) * 1.1 * dt); q.F = planet::unit(q.F); q.R = planet::unit(q.R - q.F * planet::dot(q.R, q.F)); q.U = planet::cross(q.R, q.F);
+    using planet::D3; Frame3 q = frame3(); auto turn = [](D3& a, D3& b, double t) { const double c = std::cos(t), s = std::sin(t); const D3 x = a * c + b * s; b = b * c - a * s; a = x; }; turn(q.F, q.R, turnX); turn(q.F, q.U, turnY); turn(q.U, q.R, ((bubble ? 0.f : float(in.key['E'])) - float(in.key['Q'])) * 1.1 * dt); q.F = planet::unit(q.F); q.R = planet::unit(q.R - q.F * planet::dot(q.R, q.F)); q.U = planet::cross(q.R, q.F);
+    if (bubble) {                      // slowly, in metres of the small piece of world that is open here
+      settle(standAt(), q); const Vec3 F = fwd(), R = right(), U = cross(R, F); const float sp = in.key[VK_SHIFT] ? 14.f : 4.f, up = float(in.key[VK_SPACE]) - float(in.key[VK_CONTROL]); const Vec3 to{ (F.x * f + R.x * r + U.x * up) * sp, (F.y * f + R.y * r + U.y * up) * sp, (F.z * f + R.z * r + U.z * up) * sp }; vel = mix(vel, to, 1 - std::exp(-dt * 3.5f)); eye = add(eye, vel, dt); return;
+    }
     const D3 p = standAt(), o = other(); const double near_ = std::max(50.0, std::min(std::sqrt(planet::dot(p, p)) - planet::R - (planet::body ? 2500 : 0), std::sqrt(planet::dot(o, o)) - (planet::body ? planet::RPLANET : planet::RMOON + 2500))), most = 0.4 * near_ / std::max(dt, 1e-3f), sp = std::min(std::clamp(0.8 * near_, 100.0, 120000.0) * pace * (in.key[VK_SHIFT] ? 3 : 1), most);
     const D3 want = (q.F * f + q.R * r + q.U * (double(in.key[VK_SPACE]) - double(in.key[VK_CONTROL]))) * sp; q.V = q.V + (want - q.V) * (1 - std::exp(-dt * 3.5)); if (const double v = std::sqrt(planet::dot(q.V, q.V)); v > most) q.V = q.V * (most / v); settle(p + q.V * dt, q);
   }
   // over to the other body when you are near it. Where you look and how fast you go stay the same
   void nextBody() {
-    if (beach.live()) return; const planet::D3 o = other(); if (planet::body ? eye.y + W.datum < 450000 : std::sqrt(planet::dot(o, o)) - planet::RMOON > 400000) return; const Frame3 q = frame3(); goTo(1 - planet::body); settle(o * -1.0, q);
+    if (beach.live() || gone()) return; const planet::D3 o = other(); if (planet::body ? eye.y + W.datum < 450000 : std::sqrt(planet::dot(o, o)) - planet::RMOON > 400000) return; const Frame3 q = frame3(); goTo(1 - planet::body); settle(o * -1.0, q);
   }
   void goTo(int b) {                   // the numbers of that body; the caller says where you stand
-    if (b == planet::body) return; if (beach.world && beach.live()) closeWindow(); planet::toBody(b); W.fallsAt = { 9, 9, 9 }; W.datum = 0; W.chart = planet::Chart::of({ 0, 1, 0 }); tooled = false; hadFrame = hadWorld = false; beach.sunDone = { 9, 9, 9 }; beach.altDone = -1e7f; beach.turned = true; moonTurn = true; jobs.clear();
+    if (b == planet::body) return; if (beach.world && beach.live()) closeWindow(); planet::toBody(b); W.fallsAt = { 9, 9, 9 }; W.datum = 0; W.chart = planet::Chart::of({ 0, 1, 0 }); tooled = false; hadFrame = hadWorld = false; beach.sunDone = { 9, 9, 9 }; beach.altDone = -1e7f; beach.turned = true; moonTurn = true; jobs.clear(); bubble = false;
   }
   bool moonTurn = false, hadWorld = false; planet::D3 wasAt; Frame3 wasTo;
 
@@ -533,7 +540,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
   void placeOn(planet::D3 n, planet::D3 look, double above) {
     if (beach.world && beach.live()) closeWindow(); W.chart = planet::Chart::of(n); double x, z; W.chart.at(n, x, z); planet::D3 cx, cz; W.chart.axes(n, cx, cz); W.datum = 0; eye = { (float)x, float(std::max(planet::height(n), 0.0) + above), (float)z }; yaw = (float)std::atan2(planet::dot(look, cx), planet::dot(look, cz)); vel = {}; roll = 0; airborne = false; hadWorld = false; fly = above > 3;
   }
-  void closeWindow() { beach.flush(); beach.pg.win[2] = 0; beach.liveFrames = 0; W.save(); }
+  void closeWindow() { beach.wetMoon = false; fx.clear(); fuses.clear(); jobs.clear(); beach.flush(); beach.pg.win[2] = 0; beach.liveFrames = 0; W.save(); }
   void planetMove(float dt, float f, float r, float sp) {
     const Vec3 d = fwd(); const float h = std::hypot(d.x, d.z), cx = std::sin(yaw), cz = std::cos(yaw); Vec3 want{ (cx * f * (fly ? h : 1) - cz * r), 0, (cz * f * (fly ? h : 1) + cx * r) };
     if (fly) { const double alt = eye.y + W.datum, agl = std::max(0.0, alt - std::max(0.0, planet::height(under(), true))); sp = float(std::clamp(3.6 + agl * 0.8, 3.6, 60000.0)) * (in.key[VK_SHIFT] ? 3.f : 1.f) * (beach.live() ? 1.f : pace); if (editing) sp = std::min(sp, 8.f); want.y = d.y * f + float(in.key[VK_SPACE]) - float(in.key[VK_CONTROL]) + (editing ? float(in.key['E']) - float(in.key['Q']) : 0.f); }
@@ -547,19 +554,19 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
   // before every frame: which chart, how high its zero is, and where the window lies
   void planetFrame() {
     planet::Gpu& p = beach.pg; memcpy(p.old, p.win, 16); p.win[3] = 0; p.turn = p.shift = 0; beach.turned = false; nextBody(); if (moonTurn) { moonTurn = false; beach.turned = true; } planet::D3 n = under(); if (eye.y + W.datum < 6000) W.lookForFalls(n); const bool was = beach.live();
-    const double ground = planet::height(n), agl = eye.y + W.datum - std::max(ground, 0.0), v = std::sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z); const bool on = was ? agl < 45 && v < 60 : agl < 32 && v < 45;
+    const double ground = planet::height(n), agl = eye.y + W.datum - std::max(ground, 0.0), v = std::sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z); const bool on = bubble || (was && !bubbled ? agl < 45 && v < 60 : agl < 32 && v < 45); if (bubbled && !bubble) tooled = false;
     const planet::Chart best = planet::Chart::of(n); bool drop = false;
     if (best.id != W.chart.id && (!was || std::hypot(eye.x, eye.z) > 950)) {
       if (was) { closeWindow(); drop = true; } planet::D3 cx, cz, dx, dz; W.chart.axes(n, cx, cz); const planet::D3 ahead = cx * std::sin(yaw) + cz * std::cos(yaw); p.from[0] = eye.x; p.from[1] = eye.z; W.chart = best; best.axes(n, dx, dz); double x, z; best.at(n, x, z); eye.x = (float)x; eye.z = (float)z; p.from[2] = eye.x; p.from[3] = eye.z;
       const float y1 = (float)std::atan2(planet::dot(ahead, dx), planet::dot(ahead, dz)); p.turn = y1 - yaw; yaw = y1; const float c = std::cos(p.turn), s = std::sin(p.turn); vel = { vel.x * c + vel.z * s, vel.y, vel.z * c - vel.x * s }; aim[0] = aim[1] = aim[2] = 0; beach.turned = true; cameraTurned(p.turn, p.from[0], p.from[1]); ((float*)beach.state.map)[15 * 4 + 3] = 0;
     }
     if (was && !on && !drop) { if (held || clickHold) { grab = 4; } closeWindow(); }
-    const bool open = on && (!was || drop); double datum = W.datum; const double local = ground - datum; if (!on) datum = 0; else if (open || local < -7.5 && datum > 0 || local > 8.5) datum = ground < 6 ? 0 : std::floor(ground - 2); if (on && !planet::falls.empty()) { const planet::D3 q = planet::falls[0].n - n; if (std::sqrt(planet::dot(q, q)) * planet::R < 75) datum = 0; }   // a waterfall and its pool in one piece
+    const bool open = on && (!was || drop); double datum = W.datum; const double local = ground - datum; if (!on) datum = 0; else if (open || local < -7.5 && datum > 0 || local > 8.5) datum = ground < 6 ? 0 : std::floor(ground - 2); if (bubble) datum = std::floor(bubbleAt); else if (on && !planet::falls.empty()) { const planet::D3 q = planet::falls[0].n - n; if (std::sqrt(planet::dot(q, q)) * planet::R < 75) datum = 0; }   // a waterfall and its pool in one piece
    
-    if (datum != W.datum) { const float s = float(W.datum - datum); vkDeviceWaitIdle(ctx.dev); float* st = (float*)beach.state.map; for (int i : { 1, 37, 4, 5, 7, 62 }) if (st[i] > -60.f || i != 5) st[i] += s; p.shift = s; eye.y += s; lastCam[3].y += s; holdP[1] += s; if (spawn[3] > 0) spawn[1] += s; pour[1] += s; W.datum = datum; }
-    if (on) {
+    if (datum != W.datum) { const float s = float(W.datum - datum); vkDeviceWaitIdle(ctx.dev); float* st = (float*)beach.state.map; for (int i : { 1, 37, 4, 5, 7, 62 }) if (st[i] > -60.f || i != 5) st[i] += s; p.shift = s; eye.y += s; lastCam[3].y += s; holdP[1] += s; if (spawn[3] > 0) spawn[1] += s; pour[1] += s; W.datum = datum; for (auto& e : fx) { e.p.y += s; if (e.kind == BEAM || e.kind == BOLT) e.c.y += s; } for (auto& j : jobs) j.p.y += s; }
+    bubbled = bubble; if (on) {
       const int c[2] = { (int)std::floor(eye.x / 0.05f), (int)std::floor(eye.z / 0.05f) }; for (int i = 0; i < 2; i++) { if (open) p.win[i] = (int)std::floor((c[i] - 384) / 8.0) * 8; else { const int o = c[i] - p.win[i] - 384; if (std::abs(o) > 72) p.win[i] += o / 64 * 64; } } p.win[2] = 1;
-      if (open) { beach.fresh = true; beach.liveFrames = 0; const planet::D3 q = toolsAt - n; if (!tooled || !drop && std::sqrt(planet::dot(q, q)) * planet::R > 150) { tooled = beach.toolsNew = true; toolsAt = n; held = false; } }
+      if (open) { beach.fresh = true; beach.liveFrames = 0; const planet::D3 q = toolsAt - n; if (!bubble && (!tooled || !drop && std::sqrt(planet::dot(q, q)) * planet::R > 150)) { tooled = beach.toolsNew = true; toolsAt = n; held = false; } }
     }
     if (beach.toolsNew) { p.spot[0] = eye.x; p.spot[1] = eye.z; p.spot[2] = yaw; p.spot[3] = float(++visits * 40); float bestY = -1; for (int k = 0; k < 24; k++) for (int q = 0; q < 2; q++) { const double a = yaw + k * 0.2618, d = q * 4.0, x = eye.x + d * std::sin(a), z = eye.z + d * std::cos(a), y = std::min(2.0, planet::height(W.chart.dir(x + 2 * std::sin(yaw), z + 2 * std::cos(yaw)))); if (y > bestY + 0.4 * (q > 0)) { bestY = (float)y; p.spot[0] = (float)x; p.spot[1] = (float)z; } } }   // on dry ground, if there is some
     W.fill(p, eye.x, eye.z, eye.y + W.datum, 0);
@@ -568,7 +575,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
   Vec3 lastCam[4]; bool hadFrame = false; uint32_t shiftNo = 0; float note = 0;
   void cameraTurned(float turn, float x0, float z0) { const float c = std::cos(turn), s = std::sin(turn); lastCam[3].x -= x0; lastCam[3].z -= z0; for (Vec3& v : lastCam) v = { v.x * c + v.z * s, v.y, v.z * c - v.x * s }; lastCam[3].x += eye.x; lastCam[3].z += eye.z; }
   void picturePart(Globals& g, double dt) {
-    double gpu = 0; for (int i = 0; i < 5; i++) gpu += ctx.ms[i]; const bool nv = set_[Settings::UPSCALER] > 2.5f, had = ctx.useDlss; ctx.choose(cine ? 1.f : picture.size(dt, gpu), nv, picture.mode == 0); if (ctx.useDlss != had) hadFrame = false; ctx.frameMs = float(dt * 1000); const float lw = (float)ctx.low.width, lh = (float)ctx.low.height, W = (float)ctx.size.width, H = (float)ctx.size.height;
+    const double gpu = ctx.gpuMs(); const bool nv = set_[Settings::UPSCALER] > 2.5f, had = ctx.useDlss; ctx.choose(cine ? 1.f : picture.size(dt, gpu), nv, picture.mode == 0); if (ctx.useDlss != had) hadFrame = false; ctx.frameMs = float(dt * 1000); const float lw = (float)ctx.low.width, lh = (float)ctx.low.height, W = (float)ctx.size.width, H = (float)ctx.size.height;
     auto halton = [](int i, int b) { float f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }; shiftNo++; const int n = 1 + shiftNo % (ctx.useDlss && ctx.scale < 0.45f ? 80 : 32);
     g.jit[0] = halton(n, 2) - 0.5f; g.jit[1] = halton(n, 3) - 0.5f; g.jit[2] = 0.8f * lw / W / set_[Settings::GROUND]; g.jit[3] = float(shiftNo % 64); if (set_[Settings::UPSCALER] > 0.5f && !nv) g.jit[0] = g.jit[1] = g.jit[3] = 0; g.res[0] = lw; g.res[1] = lh; g.res[2] = W; g.res[3] = H; g.res2[0] = picture.sharpen * (0.10f + 0.10f * (1 - lw / W)); g.res2[1] = nv && ctx.useDlss ? 0.f : 1.f;
     const Vec3 d{ lastCam[3].x - eye.x, lastCam[3].y - eye.y, lastCam[3].z - eye.z }; const bool same = hadFrame && !ctx.histNew && std::fabs(d.x) + std::fabs(d.y) + std::fabs(d.z) < 3 + 0.3f * float(std::fabs(eye.y)); float* to_[4] = { g.wasR, g.wasU, g.wasF, g.wasP }; const Vec3 v[4] = { lastCam[0], lastCam[1], lastCam[2], d }; bool true_ = false; if (onPlanet()) {   // higher up the flat chart is no good for this: take the last camera from its place in space
@@ -587,7 +594,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
 
   void frame(double dt) {
     { const float want = cine ? 1.f : picture.mode == Picture::N ? std::min(set_[Settings::SCALE], std::min(3830.f / std::max(1u, ctx.size.width), 2170.f / std::max(1u, ctx.size.height))) : 1.f, big = want > 1.001f ? want : 1.f; if (std::fabs(big - ctx.big) > 0.004f && !ui.mDown) { ctx.big = big; ctx.resized = true; } const bool sync = !testing && set_.on(Settings::VSYNC); if (sync != ctx.vsync) { ctx.vsync = sync; ctx.resized = true; } }
-    VkCommandBuffer c = ctx.begin(); if (!c) { Sleep(5); return; }
+    ctx.serial = beach.profile || (beach.old & 32); VkCommandBuffer c = ctx.begin(); if (!c) { Sleep(5); return; }   // serial: one queue, when each pass is timed on its own
     if (reset) { if (onPlanet()) { beach.forget(beach.pg.win, nullptr); beach.toolsNew = true; } reset = false; beach.fresh = true; bigWave = -100; slot = 97; load = 0; clickHold = morphPickup = editorBlob = blobDrag = blobRotate = keepOrb = strand = false; blobShape = 0.f; jobs.clear(); }
     { float* o = (float*)beach.UIV[ctx.frame % vk::Context::FRAMES].map; beach.uiN = (uint32_t)std::min<size_t>(ui.verts.size() / 8, beach.UIMAX); for (uint32_t i = 0; i < beach.uiN; i++) { const float* v = &ui.verts[i * 8]; o[0] = v[0] / ui.screenW * 2 - 1; o[1] = v[1] / ui.screenH * 2 - 1; memcpy(o + 2, v + 2, 24); o += 8; } }
     if (cine) beach.uiN = 0;   // a film without writing on it
@@ -603,7 +610,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
       const planet::D3 o = other(), n = under(), w = planet::unit(o); planet::D3 cx, cz; W.chart.axes(n, cx, cz); const Vec3 m{ (float)planet::dot(w, cx), (float)planet::dot(w, n), (float)planet::dot(w, cz) }; g.moon[0] = m.x; g.moon[1] = m.y; g.moon[2] = m.z; g.moon[3] = float((planet::body ? planet::RPLANET : planet::RMOON) / std::sqrt(planet::dot(o, o)));
       if (g.sun.y < -0.10f && m.y > 0.04f) { g.day[3] = std::clamp((-0.10f - g.sun.y) / 0.10f, 0.f, 1.f) * std::clamp((m.y - 0.04f) / 0.12f, 0.f, 1.f); g.sun = m; } }
     g.brush[0] = tool[0]; g.brush[1] = brush; g.brush[2] = 0.55f; g.brush[3] = (float)std::min(dt, 0.05); if (shovel && tool[0] > 0) { g.brush[1] = BITE; g.brush[2] = DEEP * dig; g.brush[3] = 1; }
-    if (shovel) memcpy(g.paint, loadMat, 12); else if (stuff) g.paint[stuff - 1] = 1; g.grab[0] = 120.f + clump; g.grab[1] = std::clamp(0.18f * brush / 0.35f, 0.075f, 0.34f); g.grab[2] = 0.70f * g.grab[1]; g.grab[3] = tip * tip * (3 - 2 * tip);
+    if (shovel) memcpy(g.paint, loadMat, 12); else if (stuff) g.paint[stuff - 1] = 1; powerNumbers(g, (float)std::min(dt, 0.05) * timeRate()); g.grab[0] = 120.f + clump; g.grab[1] = std::clamp(0.18f * brush / 0.35f, 0.075f, 0.34f); g.grab[2] = 0.70f * g.grab[1]; g.grab[3] = tip * tip * (3 - 2 * tip);
     float side = leftFoot ? 0.11f : -0.11f; g.foot[0] = eye.x - g.right.x * side; g.foot[1] = eye.z - g.right.z * side; g.foot[2] = yaw; g.foot[3] = stamp ? 1.f : 0.f; stamp = false;
     for (int i = 0; i < 4; i++) { g.spawn[i] = spawn[i]; g.spawnV[i] = spawnV[i]; } g.ctl[0] = grab; g.ctl[1] = (float)slot; g.ctl[2] = fly || testing ? 0.f : 1.f; g.ctl[3] = editing ? 1.f : 0.f; if (aim[0] == 0 && aim[1] == 0 && aim[2] == 0) { aim[0] = d.x; aim[1] = d.y; aim[2] = d.z; } for (int i = 0; i < 3; i++) g.aim[i] = aim[i]; g.tool[0] = shovel ? 1.f : 0.f; g.tool[1] = std::max(0.f, load - poured); g.tool[2] = loadWet; for (int i = 0; i < 4; i++) { g.pour[i] = pour[i]; g.pourV[i] = pourV[i]; g.holdP[i] = holdP[i]; g.holdQ[i] = holdQ[i]; } g.aim[3] = (morphPickup || editorBlob) ? 2.f + blobShape : 0.f; g.holdP[3] = editorBlob ? (blobDrag ? 2.f : 1.f) : 0.f;
     if (strand && !editorBlob) { auto world = [&](Vec3 v) { return Vec3{ g.right.x * v.x + g.up.x * v.y + g.fwd.x * v.z, g.right.y * v.x + g.up.y * v.y + g.fwd.y * v.z, g.right.z * v.x + g.up.z * v.y + g.fwd.z * v.z }; }; const Vec3 C = add(eye, world(add(endA, endB)), 0.5f), hf = world(add(endB, endA, -1)); g.aim[3] = 0; g.holdP[0] = C.x; g.holdP[1] = C.y; g.holdP[2] = C.z; g.holdP[3] = 3; g.holdQ[0] = 0.5f * hf.x; g.holdQ[1] = 0.5f * hf.y; g.holdQ[2] = 0.5f * hf.z; g.holdQ[3] = 0; }
@@ -611,7 +618,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
     if (grab==14) { g.holdQ[0]=blobRoll; g.holdQ[1]=blobPitch; }
     pour[3] = 0; spawn[3] = grab = 0; hear();
     g.sea[0] = waves; g.sea[1] = bigWave; g.sea[2] = soak ? 1.f : 0.f; g.sea[3] = walls ? -exposure : exposure;
-    options(g); picturePart(g, dt); yaw = yaw0; pitch = pitch0; beach.record(c, g, dt * speedOfTime); vk::Buffer s; if (!shot.empty()) s = ctx.buffer((VkDeviceSize)ctx.size.width * ctx.size.height * 4, false); auto sz = ctx.size; ctx.end(c, film ? film : shot.empty() ? nullptr : &s);
+    options(g); picturePart(g, dt); yaw = yaw0; pitch = pitch0; beach.record(c, g, dt * timeRate()); vk::Buffer s; if (!shot.empty()) s = ctx.buffer((VkDeviceSize)ctx.size.width * ctx.size.height * 4, false); auto sz = ctx.size; ctx.end(c, film ? film : shot.empty() ? nullptr : &s);
     if (!shot.empty()) { vkDeviceWaitIdle(ctx.dev); writePng(shot, (uint8_t*)s.map, sz.width, sz.height); ctx.destroy(s); shot.clear(); }
   }
 };
@@ -946,5 +953,7 @@ std::string testGround(void (*pump)()) {
 #include "menu_test.inc"
 #include "trailer.inc"
 #include "weather_test.inc"
+#include "powers_test.inc"
+#include "speed_test.inc"
 
 }  // namespace beachmap

@@ -40,14 +40,20 @@ struct Context {
   static constexpr int FRAMES = 2, STAMPS = 64;
   static constexpr VkFormat COLOR = VK_FORMAT_R8G8B8A8_UNORM, DEPTH = VK_FORMAT_D32_SFLOAT;
   VkInstance inst = {}; VkPhysicalDevice gpu = {}; VkDevice dev = {}; VkQueue queue = {}; uint32_t family = 0;
+  // a second queue for the simulation, so that it runs beside the drawing of the frame before: on a family of its own that only computes if the
+  // card has one, else a second queue of the same family. serial: this frame does everything on the one queue, one after another (tests that time each pass)
+  VkQueue simQueue = {}; uint32_t simFamily = 0; bool canAsync = false, serial = false; VkCommandPool simPool = {}; VkSemaphore simLine = {}; uint64_t simValue = 0; bool simStamps = false;
   VkPhysicalDeviceProperties props = {}; VkPhysicalDeviceMemoryProperties memp = {};
   VkSurfaceKHR surf = {}; VkSwapchainKHR swap = {}; std::vector<VkImage> images; std::vector<VkSemaphore> drawn;
   VkExtent2D size = {}, low = {}; float big = 1;   /* the scene can be drawn larger than the window, up to this much */ Image resolved, depthOne, hist[2], out, plain, motion; Dlss dlss; bool useDlss = false, flipJit = false; float frameMs = 16;   // plain, motion: what DLSS reads, the scene with its dim places and mirrors, and how far each point moved
    float scale = 1;   // low: what the scene is drawn at, into resolved and depthOne. upscale.comp builds the window's picture, out, from many frames
   VkDescriptorSetLayout picLayout = {}; VkPipelineLayout layoutPic = {}; VkDescriptorPool picPool = {}; VkDescriptorSet picSet[2] = {}; VkSampler linear = {}; bool histNew = true; uint64_t built = 0; bool vsync = false, resized = false;
   VkPipelineLayout layout = {}; VkCommandPool pool = {};
-  struct Frame { VkCommandBuffer cmd; VkSemaphore acquired; VkFence done; VkQueryPool stamps; int n = 0; } fr[FRAMES]; uint64_t frame = 0; uint32_t image = 0;
-  double ms[STAMPS] = {}; int errors = 0;   // GPU milliseconds between stamps, smoothed; validation messages
+  struct Frame { VkCommandBuffer cmd, sim = {}; VkSemaphore acquired; VkFence done, simDone = {}; VkQueryPool stamps, simStampPool = {}; int n = 0, ns = 0; bool async = false, simBusy = false; } fr[FRAMES]; uint64_t frame = 0; uint32_t image = 0;
+  double ms[STAMPS] = {}, waited = 0, simMs = 0, viewMs = 0; int errors = 0;   // simMs, viewMs: the two queues' milliseconds, smoothed; gpuMs(): how long a frame keeps the card busy
+  double gpuMs() const { return lastAsync ? std::max(simMs, viewMs) : viewMs; }
+  VkCommandBuffer sim() const { const Frame& f = fr[frame % FRAMES]; return f.async ? f.sim : f.cmd; }   // where this frame's simulation is recorded
+  bool async() const { return fr[frame % FRAMES].async; }   // waited: seconds the processor has spent waiting for the card, in begin(), all told   // GPU milliseconds between stamps, smoothed; validation messages
 
   static VKAPI_ATTR VkBool32 VKAPI_CALL onMessage(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT* d, void* u) {
     if (++((Context*)u)->errors <= 20) fprintf(stderr, "validation: %s\n", d->pMessage); return VK_FALSE;
@@ -80,14 +86,19 @@ struct Context {
     }
     if (best < 0) die("No GPU with Vulkan 1.3 found.");
     vkGetPhysicalDeviceMemoryProperties(gpu, &memp);
+    { uint32_t q = 0; vkGetPhysicalDeviceQueueFamilyProperties(gpu, &q, nullptr); std::vector<VkQueueFamilyProperties> f(q); vkGetPhysicalDeviceQueueFamilyProperties(gpu, &q, f.data());
+      for (uint32_t i = 0; i < q && !canAsync; i++) if ((f[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(f[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && f[i].queueCount > 0) { simFamily = i; canAsync = true; }
+      if (!canAsync && f[family].queueCount > 1) { simFamily = family; canAsync = true; } if (canAsync) simStamps = f[simFamily].timestampValidBits > 0; }
     VkPhysicalDeviceVulkan13Features f13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES }; f13.dynamicRendering = f13.synchronization2 = VK_TRUE;
     VkPhysicalDeviceVulkan12Features f12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES }; f12.pNext = &f13; f12.bufferDeviceAddress = f12.scalarBlockLayout = f12.hostQueryReset = VK_TRUE; f13.shaderDemoteToHelperInvocation = VK_TRUE;
-    float pri = 1; VkDeviceQueueCreateInfo qc{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO }; qc.queueFamilyIndex = family; qc.queueCount = 1; qc.pQueuePriorities = &pri;
+    const float pri[2] = { 1, 1 }; VkDeviceQueueCreateInfo qc{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO }; qc.queueFamilyIndex = family; qc.queueCount = canAsync && simFamily == family ? 2 : 1; qc.pQueuePriorities = pri;
+    VkDeviceQueueCreateInfo qs[2] = { qc, qc }; qs[1].queueFamilyIndex = simFamily; qs[1].queueCount = 1; const uint32_t nq = canAsync && simFamily != family ? 2 : 1; f12.timelineSemaphore = VK_TRUE;
     VkPhysicalDeviceFragmentShadingRateFeaturesKHR fsr{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR };
     { uint32_t n = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, nullptr); std::vector<VkExtensionProperties> e(n); vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, e.data()); for (auto& x : e) if (!strcmp(x.extensionName, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME)) { VkPhysicalDeviceFeatures2 q{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 }; q.pNext = &fsr; vkGetPhysicalDeviceFeatures2(gpu, &q); coarse = fsr.primitiveFragmentShadingRate && fsr.pipelineFragmentShadingRate; } }
     fsr.attachmentFragmentShadingRate = VK_FALSE; fsr.pNext = nullptr; if (coarse) f13.pNext = &fsr;   // two pixels shaded at once, where the card can
-    std::vector<const char*> de = { VK_KHR_SWAPCHAIN_EXTENSION_NAME }; if (coarse) de.push_back(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME); { uint32_t n = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, nullptr); std::vector<VkExtensionProperties> e(n); vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, e.data()); add(de, dlssDev, e); } VkDeviceCreateInfo dc{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO }; dc.pNext = &f12; dc.queueCreateInfoCount = 1; dc.pQueueCreateInfos = &qc; VkPhysicalDeviceFeatures f10{}; f10.shaderStorageImageExtendedFormats = f10.multiDrawIndirect = f10.drawIndirectFirstInstance = VK_TRUE; dc.pEnabledFeatures = &f10; dc.enabledExtensionCount = (uint32_t)de.size(); dc.ppEnabledExtensionNames = de.data();
-    ok(vkCreateDevice(gpu, &dc, nullptr, &dev), "vkCreateDevice"); vkGetDeviceQueue(dev, family, 0, &queue);
+    std::vector<const char*> de = { VK_KHR_SWAPCHAIN_EXTENSION_NAME }; if (coarse) de.push_back(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME); { uint32_t n = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, nullptr); std::vector<VkExtensionProperties> e(n); vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, e.data()); add(de, dlssDev, e); } VkDeviceCreateInfo dc{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO }; dc.pNext = &f12; dc.queueCreateInfoCount = nq; dc.pQueueCreateInfos = qs; VkPhysicalDeviceFeatures f10{}; f10.shaderStorageImageExtendedFormats = f10.multiDrawIndirect = f10.drawIndirectFirstInstance = VK_TRUE; dc.pEnabledFeatures = &f10; dc.enabledExtensionCount = (uint32_t)de.size(); dc.ppEnabledExtensionNames = de.data();
+    ok(vkCreateDevice(gpu, &dc, nullptr, &dev), "vkCreateDevice"); vkGetDeviceQueue(dev, family, 0, &queue); if (canAsync) vkGetDeviceQueue(dev, simFamily, simFamily == family ? 1 : 0, &simQueue);
+    if (const char* e = getenv("ATOMICS_SERIAL"); e && *e == '1') canAsync = false;   // to rule the second queue out
     { wchar_t t[MAX_PATH] = {}; GetTempPathW(MAX_PATH - 16, t); wcscat(t, L"AtomicsDLSS"); CreateDirectoryW(t, nullptr); dlss.start(inst, gpu, dev, t); }
 
     VkPushConstantRange pr{ VK_SHADER_STAGE_ALL, 0, sizeof(Push) }; VkPipelineLayoutCreateInfo lc{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; lc.pushConstantRangeCount = 1; lc.pPushConstantRanges = &pr; ok(vkCreatePipelineLayout(dev, &lc, nullptr, &layout), "layout");
@@ -97,11 +108,13 @@ struct Context {
       VkDescriptorSetLayout two[2] = { picLayout, picLayout }; VkDescriptorSetAllocateInfo a{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO }; a.descriptorPool = picPool; a.descriptorSetCount = 2; a.pSetLayouts = two; ok(vkAllocateDescriptorSets(dev, &a, picSet), "picture sets");
       VkSamplerCreateInfo q{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO }; q.magFilter = q.minFilter = VK_FILTER_LINEAR; q.addressModeU = q.addressModeV = q.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; ok(vkCreateSampler(dev, &q, nullptr, &linear), "sampler"); }
     VkCommandPoolCreateInfo pc{ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO }; pc.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; pc.queueFamilyIndex = family; vkCreateCommandPool(dev, &pc, nullptr, &pool);
+    if (canAsync) { pc.queueFamilyIndex = simFamily; vkCreateCommandPool(dev, &pc, nullptr, &simPool); VkSemaphoreTypeCreateInfo t{ VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO }; t.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE; VkSemaphoreCreateInfo s{ VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO }; s.pNext = &t; ok(vkCreateSemaphore(dev, &s, nullptr, &simLine), "timeline"); }
     for (auto& f : fr) {
       VkCommandBufferAllocateInfo a{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO }; a.commandPool = pool; a.commandBufferCount = 1; vkAllocateCommandBuffers(dev, &a, &f.cmd);
       VkSemaphoreCreateInfo s{ VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO }; vkCreateSemaphore(dev, &s, nullptr, &f.acquired);
       VkFenceCreateInfo fc{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO }; fc.flags = VK_FENCE_CREATE_SIGNALED_BIT; vkCreateFence(dev, &fc, nullptr, &f.done);
       VkQueryPoolCreateInfo q{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO }; q.queryType = VK_QUERY_TYPE_TIMESTAMP; q.queryCount = STAMPS; vkCreateQueryPool(dev, &q, nullptr, &f.stamps); vkResetQueryPool(dev, f.stamps, 0, STAMPS);
+      if (canAsync) { a.commandPool = simPool; vkAllocateCommandBuffers(dev, &a, &f.sim); { VkFenceCreateInfo u{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO }; vkCreateFence(dev, &u, nullptr, &f.simDone); } vkCreateQueryPool(dev, &q, nullptr, &f.simStampPool); vkResetQueryPool(dev, f.simStampPool, 0, STAMPS); }
     }
     makeSwapchain();
   }
@@ -116,6 +129,7 @@ struct Context {
   // onGpu: fast, not readable by the CPU. Otherwise mapped for good, for globals and read-back.
   Buffer buffer(VkDeviceSize bytes, bool onGpu) {
     Buffer b; b.size = bytes; VkBufferCreateInfo c{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO }; c.size = bytes; c.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    const uint32_t fam[2] = { family, simFamily }; if (canAsync && simFamily != family) { c.sharingMode = VK_SHARING_MODE_CONCURRENT; c.queueFamilyIndexCount = 2; c.pQueueFamilyIndices = fam; }   // both queues use every buffer
     ok(vkCreateBuffer(dev, &c, nullptr, &b.b), "vkCreateBuffer"); VkMemoryRequirements r; vkGetBufferMemoryRequirements(dev, b.b, &r);
     b.m = allocate(r, onGpu ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT : VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true); vkBindBufferMemory(dev, b.b, b.m, 0);
     VkBufferDeviceAddressInfo ai{ VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO }; ai.buffer = b.b; b.at = vkGetBufferDeviceAddress(dev, &ai);
@@ -184,16 +198,20 @@ struct Context {
     VkImageMemoryBarrier2 m{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 }; m.srcStageMask = s1; m.srcAccessMask = a1; m.dstStageMask = s2; m.dstAccessMask = a2; m.oldLayout = a; m.newLayout = b; m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; m.image = i; m.subresourceRange = { as, 0, 1, 0, 1 };
     VkDependencyInfo d{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO }; d.imageMemoryBarrierCount = 1; d.pImageMemoryBarriers = &m; vkCmdPipelineBarrier2(c, &d);
   }
-  void stamp(VkCommandBuffer c) { Frame& f = fr[frame % FRAMES]; if (f.n < STAMPS) vkCmdWriteTimestamp2(c, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, f.stamps, f.n++); }
+  void stamp(VkCommandBuffer c) { Frame& f = fr[frame % FRAMES]; if (f.async && c == f.sim) { if (simStamps && f.ns < STAMPS) vkCmdWriteTimestamp2(c, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, f.simStampPool, f.ns++); } else if (f.n < STAMPS) vkCmdWriteTimestamp2(c, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, f.stamps, f.n++); }
 
-  // start a frame: wait for the one before last, read its timings, get a swapchain image. Null while minimised.
+  // start a frame: wait for the one before last on both queues, read its timings, get a swapchain image. Null while minimised.
+  // The simulation's stamps come first in ms, then the drawing's, as if they had run one after the other
+  bool lastAsync = false;
   VkCommandBuffer begin() {
     if (resized || !swap) makeSwapchain(); if (!size.width || !size.height) return nullptr;
-    Frame& f = fr[frame % FRAMES]; vkWaitForFences(dev, 1, &f.done, VK_TRUE, UINT64_MAX);
-    if (f.n > 1) { uint64_t t[STAMPS]; if (vkGetQueryPoolResults(dev, f.stamps, 0, f.n, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) for (int i = 0; i + 1 < f.n; i++) ms[i] += ((t[i + 1] - t[i]) * props.limits.timestampPeriod * 1e-6 - ms[i]) * 0.05; }
-    vkResetQueryPool(dev, f.stamps, 0, STAMPS); f.n = 0;
-    VkResult r = vkAcquireNextImageKHR(dev, swap, UINT64_MAX, f.acquired, nullptr, &image); if (r == VK_ERROR_OUT_OF_DATE_KHR) { resized = true; return nullptr; } ok(r, "acquire");
-    vkResetFences(dev, 1, &f.done); VkCommandBufferBeginInfo b{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }; b.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT; vkBeginCommandBuffer(f.cmd, &b); return f.cmd;
+    Frame& f = fr[frame % FRAMES]; LARGE_INTEGER t0, t1, hz; QueryPerformanceCounter(&t0); vkWaitForFences(dev, 1, &f.done, VK_TRUE, UINT64_MAX); if (f.simBusy) { vkWaitForFences(dev, 1, &f.simDone, VK_TRUE, UINT64_MAX); vkResetFences(dev, 1, &f.simDone); f.simBusy = false; }
+    auto read = [&](VkQueryPool p, int n, int at, double& total) { uint64_t t[STAMPS]; total = 0; if (n > 1 && vkGetQueryPoolResults(dev, p, 0, n, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) for (int i = 0; i + 1 < n && at + i < STAMPS; i++) { const double d = (t[i + 1] - t[i]) * props.limits.timestampPeriod * 1e-6; ms[at + i] += (d - ms[at + i]) * 0.05; total += d; } };
+    double a = 0, b2 = 0; const int simN = f.async ? f.ns : 0; if (simN > 1) read(f.simStampPool, simN, 0, a); read(f.stamps, f.n, simN > 1 ? simN - 1 : 0, b2); if (f.n > 1 || simN > 1) { simMs += (a - simMs) * 0.05; viewMs += (b2 - viewMs) * 0.05; lastAsync = f.async; }
+    vkResetQueryPool(dev, f.stamps, 0, STAMPS); f.n = 0; if (f.simStampPool) vkResetQueryPool(dev, f.simStampPool, 0, STAMPS); f.ns = 0;
+    VkResult r = vkAcquireNextImageKHR(dev, swap, UINT64_MAX, f.acquired, nullptr, &image); QueryPerformanceCounter(&t1); QueryPerformanceFrequency(&hz); waited += double(t1.QuadPart - t0.QuadPart) / hz.QuadPart; if (r == VK_ERROR_OUT_OF_DATE_KHR) { resized = true; return nullptr; } ok(r, "acquire");
+    vkResetFences(dev, 1, &f.done); VkCommandBufferBeginInfo b{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }; b.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT; vkBeginCommandBuffer(f.cmd, &b);
+    f.async = canAsync && !serial; if (f.async) vkBeginCommandBuffer(f.sim, &b); return f.cmd;
   }
   void beginDraw(VkCommandBuffer c) {
     const auto CO = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT; const auto CW = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT; const auto DS = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT; const auto DA = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -235,8 +253,11 @@ struct Context {
     VkImageBlit b{}; b.srcSubresource = b.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; b.srcOffsets[1] = b.dstOffsets[1] = { (int)size.width, (int)size.height, 1 }; vkCmdBlitImage(c, out.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, images[image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_NEAREST);
     if (shot) { VkBufferImageCopy k{}; k.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; k.imageExtent = { size.width, size.height, 1 }; vkCmdCopyImageToBuffer(c, out.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shot->b, 1, &k); }
     image_(c, images[image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, TR, VK_ACCESS_2_TRANSFER_WRITE_BIT, TR, 0); vkEndCommandBuffer(c);
-    Frame& f = fr[frame % FRAMES]; VkSemaphoreSubmitInfo w{ VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO }, s = w; w.semaphore = f.acquired; w.stageMask = TR; s.semaphore = drawn[image]; s.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; VkCommandBufferSubmitInfo ci{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO }; ci.commandBuffer = c;
-    VkSubmitInfo2 q{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 }; q.waitSemaphoreInfoCount = q.signalSemaphoreInfoCount = q.commandBufferInfoCount = 1; q.pWaitSemaphoreInfos = &w; q.pSignalSemaphoreInfos = &s; q.pCommandBufferInfos = &ci; ok(vkQueueSubmit2(queue, 1, &q, f.done), "submit");
+    Frame& f = fr[frame % FRAMES]; VkSemaphoreSubmitInfo w[2] = { { VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO }, { VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO } }, s = w[0]; w[0].semaphore = f.acquired; w[0].stageMask = TR; s.semaphore = drawn[image]; s.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; VkCommandBufferSubmitInfo ci{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO }; ci.commandBuffer = c;
+    if (f.async) {   // the simulation goes first, on its own queue; the drawing waits for it there, not here
+      vkEndCommandBuffer(f.sim); VkSemaphoreSubmitInfo done{ VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO }; done.semaphore = simLine; done.value = ++simValue; done.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; VkCommandBufferSubmitInfo sc{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO }; sc.commandBuffer = f.sim;
+      VkSubmitInfo2 qs{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 }; qs.commandBufferInfoCount = qs.signalSemaphoreInfoCount = 1; qs.pCommandBufferInfos = &sc; qs.pSignalSemaphoreInfos = &done; ok(vkQueueSubmit2(simQueue, 1, &qs, f.simDone), "submit simulation"); f.simBusy = true; w[1] = done; }
+    VkSubmitInfo2 q{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 }; q.waitSemaphoreInfoCount = f.async ? 2 : 1; q.signalSemaphoreInfoCount = q.commandBufferInfoCount = 1; q.pWaitSemaphoreInfos = w; q.pSignalSemaphoreInfos = &s; q.pCommandBufferInfos = &ci; ok(vkQueueSubmit2(queue, 1, &q, f.done), "submit");
     VkPresentInfoKHR p{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR }; p.waitSemaphoreCount = 1; p.pWaitSemaphores = &drawn[image]; p.swapchainCount = 1; p.pSwapchains = &swap; p.pImageIndices = &image; VkResult r = vkQueuePresentKHR(queue, &p); if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) resized = true; else ok(r, "present");
     frame++;
   }

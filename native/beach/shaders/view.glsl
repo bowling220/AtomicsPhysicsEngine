@@ -39,7 +39,7 @@ vec3 dome(V4 T, int W, int H, vec3 d) {     // a table over the sky: direction r
 vec3 skyAt(vec3 d) { return dome(pc.g.SKY, SKW, SKH, d); }
 vec3 skyR(vec3 d) { return dome(pc.g.SKC, SCW, SCH, d); }   // with clouds, from a table made once a frame: for reflections
 vec3 ambient0() { return pc.g.SKY.d[SKW * SKH].rgb; }   // without lightning, for what is kept over several frames
-vec3 ambient() { return ambient0() + vec3(0.80, 0.95, 1.30) * 0.8 * pc.g.weather.w; }
+vec3 ambient() { return ambient0() + vec3(0.80, 0.95, 1.30) * 0.8 * pc.g.weather.w + vec3(1.0, 0.82, 0.62) * pc.g.gone.z; }
 float cloudy = 1.0;                    // what the clouds let through of it at the place being drawn
 vec3 sunlight() { return pc.g.SKY.d[SKW * SKH + 1].rgb * cloudy; }
 

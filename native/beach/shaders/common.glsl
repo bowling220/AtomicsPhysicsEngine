@@ -67,6 +67,13 @@ layout(buffer_reference, scalar) buffer Globals {
   vec4 weather;                // rain, how dark the clouds are, how wet the ground has got, light of a lightning flash
   vec4 drift;                  // how far the clouds have drifted over the planet; w: how many raindrops are drawn
   vec4 bolt;                   // a lightning stroke: which way (x, z), its number, how far away (0: none)
+  U1 ETCH, RMAP;               // marks cut into the ground and into rocks (powers.glsl)
+  vec4 powA[24], powB[24], powC[24];   // powers at work and what is seen of them (powers.glsl)
+  vec4 powN;                   // how many of them act, how many there are, seconds in this frame, 1 = something has been cut somewhere
+  vec4 etch;                   // cutting: 1 chisel, 2 laser; how wide and how deep (m); 1 = goes on from the last frame
+  vec4 act;                    // on what you point at: 1 hammer, 2 grow, 3 shrink, 5 a floating ball; its strength or size, its place in the body list, what the ball is made of
+  U1 SHD;                      // the ground's own shadow, one number per cell, sun visible 0..1 (shadow.comp)
+  vec4 gone;                   // the other body in the sky has been blown up: seconds since then (0: it is whole), a random number, light of the flash
 };
 layout(push_constant, scalar) uniform PC { Globals g; uint u, s, f, k, b; float t, dt; } pc;
 

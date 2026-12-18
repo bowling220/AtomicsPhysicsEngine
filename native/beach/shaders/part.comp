@@ -3,13 +3,14 @@
 // Flying water and sand: thrown by splash.comp, landing back in the grids with the same amount.
 #include "common.glsl"
 #include "bodies.glsl"
+#include "powers.glsl"
 layout(local_size_x = 64) in;
 void main() {
-  uint n = gl_GlobalInvocationID.x * 2u; vec4 p = pc.g.PT.d[n], v = pc.g.PT.d[n + 1u]; if (p.w < 0.5) return;
+  uint n = gl_GlobalInvocationID.x * 2u; vec4 p = pc.g.PT.d[n], v = pc.g.PT.d[n + 1u]; if (p.w < 0.5) return; float fall = 1.0; if (anyPower()) { v.xyz += powers(p.xyz, v.xyz, 1.0, fall) * pc.dt; if (swallowed(p.xyz)) { pc.g.PT.d[n] = vec4(0.0); return; } }
   if (p.w > 5.9) {                     // dust: slows down at once, then drifts with the wind and fades
     v.w -= pc.dt; if (v.w <= 0.0) p.w = 0.0; if (LUNA) v.y -= GRAV * pc.dt; else { vec2 w = windAt(p.xz) * (p.w > 6.92 ? 0.16 : 0.11); v.xyz = mix(vec3(w.x, p.w > 6.92 ? -0.30 : 0.05, w.y), v.xyz, exp(-2.6 * pc.dt)); } p.xyz += v.xyz * pc.dt; if (MAP == 2 && !insidePatch(p.xz, 0.1)) { pc.g.PT.d[n] = vec4(0.0); return; } int i = idx(ivec2(floor(p.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; p.y = max(p.y, s.x + s.z + pc.g.U[pc.u].d[i].x + 0.03); pc.g.PT.d[n] = p; pc.g.PT.d[n + 1u] = v; return;
   }
-  v.y -= GRAV * pc.dt; if (!LUNA) { v.xyz *= exp(-pc.dt * (p.w < 1.5 ? 0.5 : 0.25)); v.xz += windAt(p.xz) * pc.dt * (p.w < 1.5 ? 0.20 : 0.08); } p.xyz += v.xyz * pc.dt; if (MAP == 2 && !insidePatch(p.xz, 0.1)) { pc.g.PT.d[n] = vec4(0.0); return; } int i = idx(ivec2(floor(p.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; float h = pc.g.U[pc.u].d[i].x;
+  v.y -= GRAV * fall * pc.dt; if (!LUNA) { v.xyz *= exp(-pc.dt * (p.w < 1.5 ? 0.5 : 0.25)); v.xz += windAt(p.xz) * pc.dt * (p.w < 1.5 ? 0.20 : 0.08); } p.xyz += v.xyz * pc.dt; if (MAP == 2 && !insidePatch(p.xz, 0.1)) { pc.g.PT.d[n] = vec4(0.0); return; } int i = idx(ivec2(floor(p.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; float h = pc.g.U[pc.u].d[i].x;
   float top, bottom; int id = bodyAt(i, top, bottom);
   if (id >= 0 && p.y < top + 0.1 && isBin(int(pc.g.B[pc.b].d[id * BV].w))) {   // into a bucket or a cup
     Body b = getBody(pc.g.B[pc.b], id); vec3 x = ((p.xyz - near(b.p, p.xyz)) * rot(b.q)) / b.r; float y = 0.5 * x.y + 0.5, level = 0.05 + 0.95 * pc.g.RK.d[id * 12 + 1].x;
@@ -24,7 +25,7 @@ void main() {
       if (top > s.x + 0.015) { wake(p.xz); atomicAdd(pc.g.TDEP.d[4 * i + int(p.w) - 2], uint(v.w * 1048576.0 + 0.5)); pc.g.PT.d[n] = vec4(0.0); return; }
     }
   }
-  if (p.y < s.x + (h > 0.003 ? s.z + h : 0.0) || p.y < SEA() - 12.0) { wake(p.xz); uint n_ = uint(v.w * 1048576.0 + 0.5); ivec2 c = ivec2(floor(p.xz / DX));
+  if (p.y < s.x + (h > 0.003 ? s.z + h : 0.0) || p.y < SEA() - 12.0) { wake(p.xz); uint n_ = uint(v.w * 1048576.0 + 0.5); ivec2 c = ivec2(floor(p.xz / DX)); if (MAP == 2 && fract(p.w) > 0.3 && n_ > 1000u && h < 0.01) { int e = fineAt(ivec2(floor(p.xz / FINE))); for (int k = 0; k < 9; k++) { e = fineAt(ivec2(floor(p.xz / FINE)) + ivec2(k % 3, k / 3) - 1); pc.g.ETCH.d[e] = mark(pc.g.ETCH.d[e], 0.002, true); } }
     if (p.w > 1.5 && n_ > 3000u && (MAP == 2 ? insidePatch(p.xz, 0.2) : p.x > 0.2 && p.x < LEN - 0.2)) { uint q = n_ / 6u; n_ -= 4u * q; for (int k = 0; k < 4; k++) atomicAdd(pc.g.DEP.d[5 * idx(c + ivec2(k < 2 ? 2 * k - 1 : 0, k < 2 ? 0 : 2 * k - 5)) + int(p.w) - 1], q); }
     atomicAdd(pc.g.DEP.d[5 * i + int(p.w) - 1], n_); if (p.w < 1.5) atomicAdd(pc.g.CNT.d[10], 1u); p.w = 0.0; }
   pc.g.PT.d[n] = p; pc.g.PT.d[n + 1u] = v;

@@ -12,9 +12,9 @@ struct Globals {
   Vec3 cam; float time; Vec3 right; float fx; Vec3 up; float fy; Vec3 fwd; float azHalf; Vec3 sun; float azMid;
   float brush[4], foot[4], sea[4], spawn[4], spawnV[4], ctl[4], aim[4], tool[4], pour[4], pourV[4], holdP[4], holdQ[4], paint[4], grab[4];
   float jit[4], res[4], res2[4], wasR[4], wasU[4], wasF[4], wasP[4];
-  VkDeviceAddress U[2], S[2], F[2], DS, DW, SKY, ST, B[2], MT, MB, PT, DEP, CNT, SKC, RK, DRW, PROP[6], PIX[6], UIV, FONT, M[2], BSH, TILE, BIN, TREE, TPX, TSH, INST, TDR, PLN, WOOD, OUTP, INP, CLD, FX; float day[4], moon[4]; VkDeviceAddress TP[2], TDEP; float opt[10][4], cloudA[8][4], cloudB[8][4], wind[4], weather[4], drift[4], bolt[4];
+  VkDeviceAddress U[2], S[2], F[2], DS, DW, SKY, ST, B[2], MT, MB, PT, DEP, CNT, SKC, RK, DRW, PROP[6], PIX[6], UIV, FONT, M[2], BSH, TILE, BIN, TREE, TPX, TSH, INST, TDR, PLN, WOOD, OUTP, INP, CLD, FX; float day[4], moon[4]; VkDeviceAddress TP[2], TDEP; float opt[10][4], cloudA[8][4], cloudB[8][4], wind[4], weather[4], drift[4], bolt[4]; VkDeviceAddress ETCH, RMAP; float powA[24][4], powB[24][4], powC[24][4], powN[4], etch[4], act[4]; VkDeviceAddress SHD; float gone[4];
 };
-static_assert(sizeof(Globals) == 1352);
+static_assert(sizeof(Globals) == 2592);
 
 struct Beach {
   static constexpr int PLANET = 2;
@@ -22,9 +22,12 @@ struct Beach {
   static constexpr int SKY = 256 * 128, RINGS = 448, BODIES = 224, ROCKS = 608, PARTICLES = 65536;   // as in the shaders
   static constexpr float STEP = 1.0f / 120; int SEG = 240, maxSteps = 4, grassGroups = 17, bushGroups = 15; float treesTo = 550;   // the last five from the Esc menu
   vk::Context* vk = nullptr; vk::Buffer U[2], S[2], F[2], DS, DW, sky, state, B[2], MT, MB, PT, DEP, M[2], BSH, BIN, CNT, SKC, RK, DRW, PROP[6], FONT, stage[7], UIV[vk::Context::FRAMES], globals[vk::Context::FRAMES], TP[2], TDEP; VkPipeline cover = nullptr;   // ROCKS: bodies, then the rocks of the planet that stand outside the window
+  // what the drawing reads of the simulation while the next frame's simulation runs beside it: the bodies and the map of them, which a step
+  // clears and builds again, copied at the end of each frame's simulation; and the table of trees. Everything else it reads always holds whole values
+  vk::Buffer Bv[vk::Context::FRAMES], MTv[vk::Context::FRAMES], MBv[vk::Context::FRAMES], BSHv[vk::Context::FRAMES], globalsV[vk::Context::FRAMES], WOODv; bool viewing = false;
   vk::Buffer CLD, FX, TREE, TSH, INST, TDR, treeStage; bool trees = false; uint64_t treeFrame = 0; // only Mossbrook uses the plant atlas, for low grass
-  bool odd = false; vk::Buffer TILE; VkPipeline tiles = nullptr, treeC = nullptr, treeDraw = nullptr, init_, water, sand, foam, derive, interact, trace, sky_, body, splat, splash, part, sound, surface[2], skyDraw[2], bodyDraw[2], partDraw[2], uiDraw, upscale, rainDraw[2];   // drawing: [1] is for an eye under water
-  uint32_t u = 0, s = 0, f = 0, b = 0; double acc = 0, simTime = 0; bool fresh = true; Vec3 sunDone{ 9, 9, 9 }; int stepsLast = 0; bool profile = false; std::vector<VkPipeline> names;   // profile: time every pass on its own
+  bool odd = false; vk::Buffer TILE, SHD; VkPipeline shadow = nullptr, tiles = nullptr, treeC = nullptr, treeDraw = nullptr, init_, water, sand, foam, derive, interact, trace, sky_, body, splat, splash, part, sound, surface[2], skyDraw[2], bodyDraw[2], partDraw[2], uiDraw, upscale, rainDraw[2], power = nullptr, fxDraw[2] = {}; vk::Buffer ETCH, RMAP; bool wetMoon = false;   // ETCH, RMAP: marks cut into the ground and into rocks. wetMoon: somebody has poured water on the moon. drawing: [1] is for an eye under water
+  uint32_t u = 0, s = 0, f = 0, b = 0; double acc = 0, simTime = 0; bool fresh = true; Vec3 sunDone{ 9, 9, 9 }; int stepsLast = 0, skyAll = 4, shadeAll = 1, old = 0; bool profile = false; std::vector<VkPipeline> names;   // profile: time every pass on its own. old: the ways frames were made before, to measure against (bits: 1 sky, 2 passes, 4 mesh, 8 shadow, 16 rays, 32 one queue)
 
   static constexpr uint32_t UIMAX = 40000; uint32_t uiN = 0, propVerts[6] = {}; bool hasProp[6] = {}, loaded = false;
   // dir: where the files of tools/bake_prop.py are; font: 512 x 128 grey levels
@@ -40,7 +43,7 @@ struct Beach {
 
   // plants of Mossbrook (tools/bake_trees.py). Without the file the map is simply bare.
   void loadTrees(const std::wstring& file) {
-    if (map != 1 && map != PLANET) return; TSH = vk->buffer(map == PLANET ? 10ull << 20 : (VkDeviceSize)2048 * W * 4, true); if (map == PLANET) { WOOD = vk->buffer(8 << 20, true); for (auto& w : woodStage) w = vk->buffer(8 << 20, false); } INST = vk->buffer(78ull * 16384 * 32, true); TDR = vk->buffer(78 * 16, true); FILE* f = _wfopen(file.c_str(), L"rb"); if (!f) return; _fseeki64(f, 0, SEEK_END); const long long n = _ftelli64(f); _fseeki64(f, 0, SEEK_SET); float h[4] = {};
+    if (map != 1 && map != PLANET) return; TSH = vk->buffer(map == PLANET ? 10ull << 20 : (VkDeviceSize)2048 * W * 4, true); if (map == PLANET) { WOOD = vk->buffer(8 << 20, true); WOODv = vk->buffer(8 << 20, true); for (auto& w : woodStage) w = vk->buffer(8 << 20, false); } INST = vk->buffer(78ull * 16384 * 32, true); TDR = vk->buffer(78 * 16, true); FILE* f = _wfopen(file.c_str(), L"rb"); if (!f) return; _fseeki64(f, 0, SEEK_END); const long long n = _ftelli64(f); _fseeki64(f, 0, SEEK_SET); float h[4] = {};
     if (n > 4096 && fread(h, 1, 16, f) == 16 && h[0] == 1349 && (h[1] == 72 || h[1] == 78)) { fseek(f, 0, SEEK_SET); treeStage = vk->buffer(n, false); trees = fread(treeStage.map, 1, (size_t)n, f) == (size_t)n; if (trees) { TREE = vk->buffer(n, true); treeStart = (VkDeviceSize)h[3] * 16; } } fclose(f);
   }
   VkDeviceSize treeStart = 0;
@@ -48,22 +51,22 @@ struct Beach {
     vk = &c; map = map_; N = W = map == 1 ? 1536 : 768; c.width = W; c.map = map; const VkDeviceSize cells = (VkDeviceSize)N * W * 16;
     if (map == PLANET) for (int i = 0; i <= vk::Context::FRAMES; i++) { PLN[i] = c.buffer(sizeof(planet::Gpu), false); OUTP[i] = c.buffer(16 + 96 * 96 * 520, false); if (i < vk::Context::FRAMES) INP[i] = c.buffer(16 + 96 * 96 * 520, false); }
     for (int i = 0; i < 2; i++) { U[i] = c.buffer(cells, true); S[i] = c.buffer(cells, true); M[i] = c.buffer(cells, true); F[i] = c.buffer(cells * 2, true); }
-    DS = c.buffer(cells, true); DW = c.buffer(cells, true); sky = c.buffer((SKY + 66) * 16, true); state = c.buffer(512, false); BSH = c.buffer(cells / 128, true);
+    DS = c.buffer(cells, true); DW = c.buffer(cells, true); sky = c.buffer((SKY + 66) * 16, true); state = c.buffer(4096, false); if (map == PLANET) { ETCH = c.buffer(3840 * 3840 * 4, true); RMAP = c.buffer(24 * (512 * 512 + 4) * 4, true); } BSH = c.buffer(cells / 128, true); SHD = c.buffer(cells / 4, true);
     for (auto& x : B) x = c.buffer(ROCKS * 80, true); for (auto& x : TP) x = c.buffer(cells, true); TDEP = c.buffer(cells, true); MT = c.buffer(cells / 4, true); MB = c.buffer(cells / 4, true); DEP = c.buffer(cells / 4 * 5, true); PT = c.buffer(PARTICLES * 32, true); CNT = c.buffer(256, true); BIN = c.buffer(BODIES * 32, true); TILE = c.buffer((VkDeviceSize)N * W / 64 * 8, true); SKC = c.buffer(1024 * 256 * 16, true); CLD = c.buffer(map == PLANET ? (256 * 256 + 1536 * 384) * 16 : 256, true); FX = c.buffer((1920 * 1088 + 4 * 522240) * 16, true); RK = c.buffer(ROCKS * 12 * 16, true); DRW = c.buffer(ROCKS * 16, true);
-    for (auto& g : globals) g = c.buffer(sizeof(Globals), false); if (map == PLANET) globalsFlush = c.buffer(sizeof(Globals), false); for (auto& x : UIV) x = c.buffer(UIMAX * 32, false);
+    for (auto& g : globals) g = c.buffer(sizeof(Globals), false); for (int i = 0; i < vk::Context::FRAMES; i++) { globalsV[i] = c.buffer(sizeof(Globals), false); Bv[i] = c.buffer(ROCKS * 80, true); MTv[i] = c.buffer(cells / 4, true); MBv[i] = c.buffer(cells / 4, true); BSHv[i] = c.buffer(cells / 128, true); } if (map == PLANET) globalsFlush = c.buffer(sizeof(Globals), false); for (auto& x : UIV) x = c.buffer(UIMAX * 32, false);
     // the driver turns each shader into GPU code here, the slowest part of a first start: all of them at once, one thread each
     std::vector<std::thread> t; auto comp = [&](VkPipeline& p, std::span<const uint32_t> code) { t.emplace_back([&c, &p, code] { p = c.compute(code); }); };
     auto draw = [&](VkPipeline* p, std::span<const uint32_t> vs, std::span<const uint32_t> fs, VkPrimitiveTopology topo, bool depth, bool blend) { for (int k = 0; k < 2; k++) t.emplace_back([=, &c] { p[k] = c.graphics(vs, fs, topo, depth, blend, k == 1); }); };
     const auto LIST = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; for (int k = 0; k < 2; k++) t.emplace_back([=, this, &c] { const bool two = c.coarse && k == 0; surface[k] = c.graphics(two ? std::span<const uint32_t>(spv::surfcoarse_vert) : std::span<const uint32_t>(spv::surface_vert), spv::surface_frag, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, true, false, k == 1, two); }); draw(bodyDraw, spv::body_vert, spv::body_frag, LIST, true, false); draw(skyDraw, spv::sky_vert, spv::sky_frag, LIST, false, false); draw(partDraw, spv::part_vert, spv::part_frag, LIST, false, true); if (map == PLANET) draw(rainDraw, spv::rain_vert, spv::rain_frag, LIST, false, true); t.emplace_back([&c, this] { uiDraw = c.graphics(spv::ui_vert, spv::ui_frag, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, false, true, false, false, true); }); t.emplace_back([&c, this] { upscale = c.compute(spv::upscale_comp, true); });
-    comp(body, spv::body_comp); comp(splat, spv::splat_comp); comp(init_, spv::init_comp); comp(water, spv::water_comp); comp(sand, spv::sand_comp); comp(foam, spv::foam_comp); comp(derive, spv::derive_comp); comp(interact, spv::interact_comp); comp(trace, spv::trace_comp); comp(sky_, spv::sky_comp); comp(splash, spv::splash_comp); comp(part, spv::part_comp); comp(sound, spv::sound_comp); comp(tiles, spv::tiles_comp); comp(cover, spv::cover_comp);
-    if (map == PLANET) { comp(page, spv::page_comp); comp(rings, spv::rings_comp); }
+    comp(body, spv::body_comp); comp(splat, spv::splat_comp); comp(init_, spv::init_comp); comp(water, spv::water_comp); comp(sand, spv::sand_comp); comp(foam, spv::foam_comp); comp(derive, spv::derive_comp); comp(interact, spv::interact_comp); comp(trace, spv::trace_comp); comp(sky_, spv::sky_comp); comp(splash, spv::splash_comp); comp(part, spv::part_comp); comp(sound, spv::sound_comp); comp(tiles, spv::tiles_comp); comp(cover, spv::cover_comp); comp(shadow, spv::shadow_comp);
+    if (map == PLANET) { comp(power, spv::power_comp); draw(fxDraw, spv::fx_vert, spv::fx_frag, LIST, false, true); comp(page, spv::page_comp); comp(rings, spv::rings_comp); }
     if (map == 1 || map == PLANET) { comp(treeC, spv::tree_comp); t.emplace_back([&c, this] { treeDraw = c.graphics(spv::tree_vert, spv::tree_frag, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, true); }); }
     for (auto& x : t) x.join();
   }
   const float* stateAt(int i) const { return (const float*)state.map + i * 4; }   // written by the GPU one or two frames ago
 
   void pass(VkCommandBuffer c, VkPipeline p, uint32_t k, int gx, int gy, int gz = 1, float dt = STEP, bool alone = true) {   // alone = false: the next pass may run beside it, they do not touch the same things
-    vk::Push pc{ globals[vk->frame % vk::Context::FRAMES].at, u, s, f, k, b, (float)simTime, dt };
+    vk::Push pc{ (viewing ? globalsV : globals)[vk->frame % vk::Context::FRAMES].at, u, s, f, k, b, (float)simTime, dt };
     vkCmdPushConstants(c, vk->layout, VK_SHADER_STAGE_ALL, 0, sizeof pc, &pc); vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, p); vkCmdDispatch(c, gx, gy, gz); if (alone || profile) vk::Context::barrier(c); if (profile) { vk->stamp(c); names.push_back(p); }
   }
   void grid(VkCommandBuffer c, VkPipeline p, uint32_t k, float dt = STEP) { pass(c, p, k, N / 8, W / 8, 1, dt); }
@@ -92,9 +95,11 @@ struct Beach {
   }
 
   // one frame: fill in g's camera, sun and tools first; dt: seconds since the last frame
-  void record(VkCommandBuffer c, Globals g, double dt) {
+  // v: the drawing's commands. The simulation goes into vk->sim(): on a queue of its own it runs beside the drawing of the frame before
+  void record(VkCommandBuffer v, Globals g, double dt) {
+    VkCommandBuffer c = vk->sim(); viewing = false; const int FR = vk->frame % vk::Context::FRAMES;
     g.U[0] = U[0].at; g.U[1] = U[1].at; g.S[0] = S[0].at; g.S[1] = S[1].at; g.F[0] = F[0].at; g.F[1] = F[1].at; g.DS = DS.at; g.DW = DW.at; g.SKY = sky.at; g.ST = state.at;
-    g.B[0] = B[0].at; g.B[1] = B[1].at; g.MT = MT.at; g.MB = MB.at; g.PT = PT.at; g.DEP = DEP.at; g.CNT = CNT.at; names.clear(); g.SKC = SKC.at; g.CLD = CLD.at; g.FX = FX.at; g.RK = RK.at; g.DRW = DRW.at; for (int i = 0; i < 6; i++) { g.PROP[i] = PROP[i].at; g.PIX[i] = PROP[i].at + 32 + propVerts[i] * 32ull; } g.UIV = UIV[vk->frame % vk::Context::FRAMES].at; g.FONT = FONT.at; g.M[0] = M[0].at; g.M[1] = M[1].at; g.BSH = BSH.at; g.BIN = BIN.at; g.TILE = TILE.at; g.TP[0] = TP[0].at; g.TP[1] = TP[1].at; g.TDEP = TDEP.at; if (map == 1 || map == PLANET) { g.TREE = TREE.at; g.TPX = TREE.at + treeStart; g.TSH = TSH.at; g.INST = INST.at; g.TDR = TDR.at; }
+    g.B[0] = B[0].at; g.B[1] = B[1].at; g.MT = MT.at; g.MB = MB.at; g.PT = PT.at; g.DEP = DEP.at; g.CNT = CNT.at; names.clear(); g.SKC = SKC.at; g.CLD = CLD.at; g.FX = FX.at; g.RK = RK.at; g.DRW = DRW.at; g.ETCH = ETCH.at; g.RMAP = RMAP.at; for (int i = 0; i < 6; i++) { g.PROP[i] = PROP[i].at; g.PIX[i] = PROP[i].at + 32 + propVerts[i] * 32ull; } g.UIV = UIV[vk->frame % vk::Context::FRAMES].at; g.FONT = FONT.at; g.M[0] = M[0].at; g.M[1] = M[1].at; g.BSH = BSH.at; g.BIN = BIN.at; g.TILE = TILE.at; g.TP[0] = TP[0].at; g.TP[1] = TP[1].at; g.TDEP = TDEP.at; g.SHD = SHD.at; if (map == 1 || map == PLANET) { g.TREE = TREE.at; g.TPX = TREE.at + treeStart; g.TSH = TSH.at; g.INST = INST.at; g.TDR = TDR.at; }
     uint32_t back = 0; bool moved = false; if (map == PLANET) {
       const int F = vk->frame % vk::Context::FRAMES; collect(F); if (live() && fresh) pg.win[3] = turned ? 2 : 1; moved = live() && pg.old[2] == 1 && (pg.old[0] != pg.win[0] || pg.old[1] != pg.win[1]) && !pg.win[3]; if (moved) forget(pg.old, pg.win); uint32_t* o = (uint32_t*)INP[F].map;
       if (moved || live() && pg.win[3]) for (int z = 0; z < W / 8; z++) for (int x = 0; x < N / 8; x++) { const int tx = pg.win[0] / 8 + x, tz = pg.win[1] / 8 + z; if (moved && inWindow(pg.old, tx, tz)) continue; auto it = world->kept.find({ world->chart.id, tx, tz }); if (it == world->kept.end()) continue; uint32_t* r = o + 4 + back++ * 130; r[0] = (uint32_t)tx; r[1] = (uint32_t)tz; memcpy(r + 2, it->second.data(), 512); }
@@ -107,25 +112,26 @@ struct Beach {
       }
       o[0] = back; restored += back; g.WOOD = WOOD.at; g.PLN = PLN[F].at; g.OUTP = OUTP[F].at; g.INP = INP[F].at; memcpy(PLN[F].map, &pg, sizeof pg); last = g;
     }
-    memcpy(globals[vk->frame % vk::Context::FRAMES].map, &g, sizeof g);
+    g.res2[2] = (float)old; memcpy(globals[FR].map, &g, sizeof g);
+    { Globals gv = g; gv.B[0] = gv.B[1] = Bv[FR].at; gv.MT = MTv[FR].at; gv.MB = MBv[FR].at; gv.BSH = BSHv[FR].at; if (map == PLANET) gv.WOOD = WOODv.at; memcpy(globalsV[FR].map, &gv, sizeof gv); }
     vk->stamp(c); vk::Context::barrier(c);
-    if (!loaded) { loaded = true; vkCmdFillBuffer(c, CLD.b, 0, VK_WHOLE_SIZE, 0); vkCmdFillBuffer(c, FX.b, 0, VK_WHOLE_SIZE, 0); vk::Buffer* to[7] = { &PROP[0], &PROP[1], &PROP[2], &PROP[3], &PROP[4], &PROP[5], &FONT }; for (int i = 0; i < 7; i++) { VkBufferCopy k{ 0, 0, stage[i].size }; vkCmdCopyBuffer(c, stage[i].b, to[i]->b, 1, &k); } if (trees) { VkBufferCopy k{ 0, 0, treeStage.size }; vkCmdCopyBuffer(c, treeStage.b, TREE.b, 1, &k); treeFrame = vk->frame; } if (map == 1 || map == PLANET) vkCmdFillBuffer(c, TSH.b, 0, VK_WHOLE_SIZE, 0);
+    if (!loaded) { loaded = true; vkCmdFillBuffer(c, CLD.b, 0, VK_WHOLE_SIZE, 0); vkCmdFillBuffer(c, FX.b, 0, VK_WHOLE_SIZE, 0); if (map == PLANET) { vkCmdFillBuffer(c, ETCH.b, 0, VK_WHOLE_SIZE, 0); vkCmdFillBuffer(c, RMAP.b, 0, VK_WHOLE_SIZE, 0); } vk::Buffer* to[7] = { &PROP[0], &PROP[1], &PROP[2], &PROP[3], &PROP[4], &PROP[5], &FONT }; for (int i = 0; i < 7; i++) { VkBufferCopy k{ 0, 0, stage[i].size }; vkCmdCopyBuffer(c, stage[i].b, to[i]->b, 1, &k); } if (trees) { VkBufferCopy k{ 0, 0, treeStage.size }; vkCmdCopyBuffer(c, treeStage.b, TREE.b, 1, &k); treeFrame = vk->frame; } if (map == 1 || map == PLANET) vkCmdFillBuffer(c, TSH.b, 0, VK_WHOLE_SIZE, 0);
       VkMemoryBarrier2 m{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 }; m.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT; m.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; m.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT; VkDependencyInfo q{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO }; q.memoryBarrierCount = 1; q.pMemoryBarriers = &m; vkCmdPipelineBarrier2(c, &q); }
     if (woodCopy) { VkBufferCopy k{ 0, 0, (VkDeviceSize)world->wood.SIDE * world->wood.SIDE * 32 }; vkCmdCopyBuffer(c, woodStage[vk->frame % vk::Context::FRAMES].b, WOOD.b, 1, &k); VkMemoryBarrier2 m{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 }; m.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT; m.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; m.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT; VkDependencyInfo q{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO }; q.memoryBarrierCount = 1; q.pMemoryBarriers = &m; vkCmdPipelineBarrier2(c, &q); }
-    if (treesNear()) { if (pg.shNext[3]) pass(c, treeC, 6, 16, pg.shNext[3]); pass(c, treeC, 2, 2, 1); pass(c, treeC, 3, 64, world->wood.SIDE / 256 * world->wood.SIDE / 256 * 32); }
     if (map == PLANET) {
       if (pg.shift != 0 && !fresh) grid(c, page, 2); if (turned || pg.shift != 0) pass(c, page, turned ? 3 : 5, PARTICLES / 64, 1);
       if (moved) { grid(c, page, 0); grid(c, init_, 0); if (back) pass(c, page, 1, back, 1); if (!fresh) { placeRocks(c); mapBodies(c); } }
       if (altDone < -1e8f) pass(c, sky_, 3, 4, 1); if (std::fabs(pg.alt - altDone) > 0.004f * (std::fabs(altDone) + 100)) { altDone = pg.alt; sunDone = { 9, 9, 9 }; } if (std::fabs(g.weather[1] - gloomDone) > 0.01f) { gloomDone = g.weather[1]; sunDone = { 9, 9, 9 }; }
     }
-    if (live() && fresh) { pass(c, tiles, 2, (N + 63) / 64, W / 64); grid(c, init_, 0); if (back) pass(c, page, 1, back, 1); if (map != PLANET || toolsNew) pass(c, body, 2, BODIES / 32, 1); if (map == PLANET) placeRocks(c); mapBodies(c); grid(c, derive, 0); fresh = toolsNew = false; }
-    if (std::fabs(g.sun.x - sunDone.x) + std::fabs(g.sun.y - sunDone.y) + std::fabs(g.sun.z - sunDone.z) > (map == PLANET ? 2e-4f : 0.f)) { pass(c, sky_, 0, 256 / 8, 128 / 8); pass(c, sky_, 1, 1, 1); sunDone = g.sun; }
+    if (live() && fresh) { pass(c, tiles, 2, (N + 63) / 64, W / 64); grid(c, init_, 0); if (back) pass(c, page, 1, back, 1); if (map != PLANET || toolsNew) pass(c, body, 2, BODIES / 32, 1); if (map == PLANET) placeRocks(c); mapBodies(c); grid(c, derive, 0); fresh = toolsNew = false; shadeAll = 1; }
+    if (std::fabs(g.sun.x - sunDone.x) + std::fabs(g.sun.y - sunDone.y) + std::fabs(g.sun.z - sunDone.z) > (map == PLANET ? 2e-4f : 0.f)) { if (sunDone.x > 8) skyAll = 4; pass(c, sky_, 0, 256 / 8, 128 / 8); pass(c, sky_, 1, 1, 1); sunDone = g.sun; }
     if (trees && treeStage.b && vk->frame > treeFrame + 8) vk->destroy(treeStage);
     if (map == PLANET) { pass(c, sky_, 4, 256 / 8, 256 / 8, 1, STEP, false); if (pg.alt < 1300) pass(c, sky_, 5, 1536 / 32, 384 / 32); }
-    pass(c, sky_, 2, 1024 / 8, 256 / 8); if (!live()) { simTime += std::min(dt, 0.05); for (int i = 0; i < 3 && !profile; i++) vk->stamp(c); } else { liveFrames++;
+    if (turned || (old & 1)) skyAll = 4; if (skyAll > 0) { pass(c, sky_, 2, 1024 / 8, 256 / 8); skyAll--; } else pass(c, sky_, 6 + uint32_t(vk->frame & 3), 1024 / 8, 256 / 8 / 4); if (!live()) { simTime += std::min(dt, 0.05); for (int i = 0; i < 3 && !profile; i++) vk->stamp(c); } else { liveFrames++;
     pass(c, interact, 0, 1, 1); if (g.spawn[3] > 0.5f || g.ctl[0] > 0.5f) pass(c, body, 1, 1, 1);
     if (g.ctl[0] == 10) { grid(c, interact, 3); pass(c, body, 4, 1, 1); }   // a clump: bite, then make a body of what came out
     if (g.opt[6][3] > 0) { grid(c, interact, 4); pass(c, body, 8, BODIES / 32, 1); }
+    if (map == PLANET) { pass(c, power, 0, 1, 1); if (g.etch[0] > 0.5f) { pass(c, power, 1, 64, 64); pass(c, power, 2, 32, 32); } if (g.powN[0] > 0.5f) { grid(c, power, 5); pass(c, power, 6, 4, 1); } pass(c, power, 3, 1, 1); }
     if (g.brush[0] > 0.5f || g.foot[3] > 0.5f) grid(c, interact, 1);
     if (g.tool[3] > 0.5f) pass(c, trace, 0, 1, 1);
     if (g.pour[3] > 0.5f) pass(c, interact, 2, 1, 1);
@@ -134,19 +140,33 @@ struct Beach {
     acc = std::min(acc + dt, maxSteps * (double)STEP); stepsLast = 0;
     while (acc >= STEP) {
       simTime += STEP;
-      const bool dry = map == PLANET && planet::body;   // no water on the moon, so nothing to work out for it
+      const bool dry = map == PLANET && planet::body && !wetMoon;   // no water on the moon, so nothing to work out for it until somebody brings some
       if (!dry) for (uint32_t k : { 0, 3, 1, 2 }) { grid(c, water, k, STEP / 2); u ^= 1; }   // two half steps, the second with the directions swapped, so neither is favoured
       pass(c, body, 0, BODIES / 32, 1, 1, STEP, false); if (odd && !dry) pass(c, foam, 0, N / 8, W / 8, 1, 2 * STEP, false); grid(c, sand, 0); b ^= 1; s ^= 1; if (odd && !dry) f ^= 1;   // these three side by side
       pass(c, part, 0, PARTICLES / 64, 1); if (odd && !dry) { grid(c, cover, 0, 2 * STEP); grid(c, cover, 1); grid(c, splash, 0); } odd = !odd; acc -= STEP; stepsLast++;   // foam and splashes every second step: nobody sees the difference
     }
-    if (!profile) vk->stamp(c); mapBodies(c); grid(c, derive, 0); pass(c, sound, 0, N / 16, W / 16); pass(c, sound, 1, 1, 1); pass(c, body, 3, (map == PLANET ? ROCKS : BODIES) / 32, 1, 1, STEP, !trees); if (trees) { if (map == 1) pass(c, treeC, 2, 2, 1); if (map == 1 || treesNear()) pass(c, treeC, 5, grassGroups, grassGroups); if (map == PLANET && treesNear()) pass(c, treeC, 4, bushGroups, bushGroups); } }
+    // the ground and the bodies change only in a step or by a hand: above 120 fps most frames have neither, and draw what the last one left
+    const bool touched = g.spawn[3] > 0.5f || g.ctl[0] > 0.5f || g.opt[6][3] > 0 || g.etch[0] > 0.5f || g.powN[0] > 0.5f || g.brush[0] > 0.5f || g.foot[3] > 0.5f || g.tool[3] > 0.5f || g.pour[3] > 0.5f;
+    if (!profile) vk->stamp(c); if ((old & 2) || stepsLast > 0 || touched || moved || turned || pg.shift != 0 || liveFrames < 4) { mapBodies(c); if (map == PLANET) pass(c, power, 4, 4, 1); grid(c, derive, 0); pass(c, sound, 0, N / 16, W / 16); pass(c, sound, 1, 1, 1); }
+    if (g.opt[1][0] > 0 && !(old & 8)) { if (shadeAll > 0 || moved || turned || pg.shift != 0 || liveFrames < 4) { grid(c, shadow, 4); shadeAll = 0; } else pass(c, shadow, uint32_t(vk->frame & 3), N / 8, W / 32); } else shadeAll = 1;   // the ground's shadow, a quarter of it a frame
+    }
+    { // the end of the simulation: what the drawing reads of the bodies, copied for it
+      VkMemoryBarrier2 m{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 }; m.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT; m.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT; m.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT; m.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT; VkDependencyInfo q{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO }; q.memoryBarrierCount = 1; q.pMemoryBarriers = &m; vkCmdPipelineBarrier2(c, &q);
+      const VkBufferCopy kb{ 0, 0, B[b].size }, km{ 0, 0, MT.size }, ks{ 0, 0, BSH.size }; vkCmdCopyBuffer(c, B[b].b, Bv[FR].b, 1, &kb); vkCmdCopyBuffer(c, MT.b, MTv[FR].b, 1, &km); vkCmdCopyBuffer(c, MB.b, MBv[FR].b, 1, &km); vkCmdCopyBuffer(c, BSH.b, BSHv[FR].b, 1, &ks);
+      if (vk->async() && !profile) vk->stamp(c); }
+    // ---- the drawing: on the graphics queue, after this frame's simulation and beside the next one's. Its own globals point at the copies
+    viewing = true; c = v;
+    { VkMemoryBarrier2 m{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 }; m.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT; m.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; m.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT; VkDependencyInfo q{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO }; q.memoryBarrierCount = 1; q.pMemoryBarriers = &m; vkCmdPipelineBarrier2(c, &q); }
+    if (woodCopy) { VkBufferCopy k{ 0, 0, (VkDeviceSize)world->wood.SIDE * world->wood.SIDE * 32 }; vkCmdCopyBuffer(c, woodStage[FR].b, WOODv.b, 1, &k); VkMemoryBarrier2 m{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 }; m.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT; m.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; m.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT; VkDependencyInfo q{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO }; q.memoryBarrierCount = 1; q.pMemoryBarriers = &m; vkCmdPipelineBarrier2(c, &q); }
+    if (treesNear()) { if (pg.shNext[3]) pass(c, treeC, 6, 16, pg.shNext[3]); pass(c, treeC, 2, 2, 1); pass(c, treeC, 3, 64, world->wood.SIDE / 256 * world->wood.SIDE / 256 * 32); }
+    if (live()) { pass(c, body, 3, (map == PLANET ? ROCKS : BODIES) / 32, 1, 1, STEP, !trees); if (trees) { if (map == 1) pass(c, treeC, 2, 2, 1); if (map == 1 || treesNear()) pass(c, treeC, 5, grassGroups, grassGroups); if (map == PLANET && treesNear()) pass(c, treeC, 4, bushGroups, bushGroups); } }
     if (map == PLANET) pass(c, rings, 0, (SEG + 1 + 63) / 64, ringCount() + 1);
     vk::Context::barrier(c, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT); if (!profile) vk->stamp(c);
     // bodies first, then the surface, then the sky behind them, then spray over everything
-    vk->beginDraw(c); vk::Push pc{ globals[vk->frame % vk::Context::FRAMES].at, u, s, f, 0, b, (float)simTime, STEP }; auto k = [&](uint32_t v) { pc.k = v; vkCmdPushConstants(c, vk->layout, VK_SHADER_STAGE_ALL, 0, sizeof pc, &pc); };
+    vk->beginDraw(c); vk::Push pc{ globalsV[FR].at, u, s, f, 0, b, (float)simTime, STEP }; auto k = [&](uint32_t v) { pc.k = v; vkCmdPushConstants(c, vk->layout, VK_SHADER_STAGE_ALL, 0, sizeof pc, &pc); };
     const int w = live() && (map != PLANET || liveFrames > 4) && g.cam.y < stateAt(1)[1] ? 1 : 0; auto use = [&](VkPipeline* p) { vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p[w]); };   // w: is the eye under water
     k(0); if (live()) { use(bodyDraw); vkCmdDrawIndirect(c, DRW.b, 0, map == PLANET ? ROCKS : BODIES, 16); } if (profile) vk->stamp(c); if (trees && (map == 1 || treesNear()) && !w) { vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, treeDraw); vkCmdDrawIndirect(c, TDR.b, 0, 78, 16); } if (profile) vk->stamp(c); use(surface); vkCmdDraw(c, 2 * (SEG + 1), ringCount(), 0, 0); if (w) { k(1); vkCmdDraw(c, 2 * (SEG + 1), ringCount(), 0, 0); k(0); } if (profile) vk->stamp(c);
-    use(skyDraw); vkCmdDraw(c, 3, 1, 0, 0); if (profile) vk->stamp(c); if (live()) { use(partDraw); vkCmdDraw(c, 6, PARTICLES, 0, 0); } if (!w && g.weather[0] > 0.01f && g.drift[3] >= 1) { use(rainDraw); vkCmdDraw(c, 6, (uint32_t)g.drift[3], 0, 0); } vkCmdEndRendering(c); vk->stamp(c);
+    use(skyDraw); vkCmdDraw(c, 3, 1, 0, 0); if (profile) vk->stamp(c); if (live()) { use(partDraw); vkCmdDraw(c, 6, PARTICLES, 0, 0); } if (!w && g.weather[0] > 0.01f && g.drift[3] >= 1) { use(rainDraw); vkCmdDraw(c, 6, (uint32_t)g.drift[3], 0, 0); } if (map == PLANET && g.powN[1] > 0.5f) { use(fxDraw); vkCmdDraw(c, 6, (uint32_t)g.powN[1], 0, 0); } vkCmdEndRendering(c); vk->stamp(c);
     vk->finishScene(c, upscale, pc, map == PLANET && g.opt[9][0] > 0 ? (uint32_t)g.opt[8][0] : 0, (uint32_t)g.opt[8][1], g.jit, g.wasP[3] < 0.5f); if (uiN) { vk->beginPanels(c); vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, uiDraw); k(0); vkCmdDraw(c, uiN, 1, 0, 0); vkCmdEndRendering(c); } vk->stamp(c);
   }
 };
