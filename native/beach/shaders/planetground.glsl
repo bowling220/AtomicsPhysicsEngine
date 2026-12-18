@@ -18,6 +18,18 @@ vec4 latNoise(ivec3 I, vec3 q, float f, uint s) {   // I: whole cells, q: the re
   return vec4(mix(r.x, r.y, w.y), f * vec3(mix(rx.x, rx.y, w.y), (r.y - r.x) * dw.y, mix(rz.x, rz.y, w.y)));
 }
 vec4 planetNoise(int k, vec3 dl) { return latNoise(PL.I[k], PL.F[k] + PL.f[k] * dl, PL.f[k], OSEED[k]); }
+// gullies: stripes that run down the slope, on the lattice of octave k with a point jittered in each cell. across: unit, along the
+// contour. .x -1..1, .yzw its slope per radius (the weights' own slope left out, in planet.h too). planet.h gully() is the same
+vec4 gully(int k, vec3 dl, vec3 across) {
+  float f = PL.f[k]; vec3 q = PL.F[k] + f * dl, b = floor(q), u = q - b; ivec3 i = PL.I[k] + ivec3(b); vec3 w = u * u * u * (u * (6.0 * u - 15.0) + 10.0); uint s = OSEED[k] ^ 0x6a09e667u;
+  float v = 0.0; vec3 dv = vec3(0.0);
+  for (int c = 0; c < 8; c++) {
+    ivec3 o = ivec3(c & 1, (c >> 1) & 1, c >> 2); uint h = phash(s ^ phash(uint(i.x + o.x) + 0x9e3779b9u) ^ phash(uint(i.y + o.y) + 0x85ebca6bu) ^ phash(uint(i.z + o.z) + 0xc2b2ae35u));
+    vec3 d = u - vec3(o) - vec3(float(h & 1023u), float((h >> 10) & 1023u), float((h >> 20) & 1023u)) / 1023.0; float wt = (o.x == 1 ? w.x : 1.0 - w.x) * (o.y == 1 ? w.y : 1.0 - w.y) * (o.z == 1 ? w.z : 1.0 - w.z);
+    float ph = 6.2831853 * dot(d, across); v += wt * cos(ph); dv -= wt * sin(ph) * 6.2831853 * f * across;
+  }
+  return vec4(v, dv);
+}
 float seen(int k, float foot) { return clamp(PL.R / (PL.f[k] * 3.0 * foot) - 0.6, 0.0, 1.0); }   // an octave finer than the pixel would only flicker
 
 // the step from where the chart touches to the point p of it
@@ -94,7 +106,7 @@ void riverAt(int k, vec3 dl, float foot, float deep, float dry, float y0, inout 
 vec4 ridge(vec4 n) { float q = sqrt(n.x * n.x + 0.0025), r = 1.0 - q; return vec4(r * r, -2.0 * r * n.x / q * n.yzw); }   // a sharp crest along the zero line of the noise
 Earth earthAt(vec3 dl, float foot) {
   if (LUNA) return moonAt(false, dl, foot);
-  float raw = 0.0, crag = 1.0; vec3 g = vec3(0.0); vec4 on[7]; for (int k = 0; k < 7; k++) on[k] = vec4(0.0);
+  float raw = 0.0, crag = 1.0, mtn = 0.0; vec3 g = vec3(0.0); vec4 on[7]; for (int k = 0; k < 7; k++) on[k] = vec4(0.0);
   for (int k = 0; k < 7; k++) { float s = seen(k, foot); if (s <= 0.0) break; on[k] = planetNoise(k, dl) * s; vec4 n = on[k] * OAMP[k]; raw += n.x; g += n.yzw; }
   for (int k = 0; k < 7; k++) eO[k] = on[k].x; vec4 f0 = vec4(0.0); { float s = seen(O_FINE, foot); if (s > 0.0) f0 = planetNoise(O_FINE, dl); eF[0] = f0.x * s; }
   { float s = seen(O_COVE, foot); if (s > 0.0 && abs(raw) < 50.0) { vec4 n = planetNoise(O_COVE, dl); float q = sqrt(n.x * n.x + 0.01), c = 9.0 * s * (0.33 - q), ex = exp(-raw * raw / 300.0); g = g * (1.0 - c * ex * raw / 150.0) - 9.0 * s * ex * n.x / q * n.yzw; raw += c * ex; } }   // coves: round bays between headlands
@@ -103,7 +115,16 @@ Earth earthAt(vec3 dl, float foot) {
     float t = tanh(o.y / 8.0), up = (raw - 90.0) / 15.0, ex = exp(min(up, 40.0)), k = 1.0 - t * t; o.y = 8.0 * t + 0.06 * raw + 7.5 * log(1.0 + ex) - 0.0185676 * exp(-2.0 * raw); o.g = o.g * k + g * (0.06 + 0.5 * ex / (1.0 + ex) + 0.0371352 * exp(-2.0 * raw));   // the last part: no step where land meets sea
     if (raw > 12.0) { vec4 w = 0.85 * on[3] + 0.35 * on[2]; float d1, d2, k1 = rise(-0.06, 0.50, w.x, d1), k2 = rise(12.0, 48.0, raw, d2), m = k1 * k2; if (m > 0.0) {   // mountains
       vec4 a = ridge(planetNoise(O_RIDGE, dl)), b = ridge(on[4]), c = ridge(on[5]), d = ridge(on[6]); float h = 30.0 + 520.0 * a.x + 290.0 * a.x * b.x + 120.0 * b.x * c.x + 46.0 * c.x * d.x + 14.0 * d.x; vec3 gh = (520.0 + 290.0 * b.x) * a.yzw + (290.0 * a.x + 120.0 * c.x) * b.yzw + (120.0 * b.x + 46.0 * d.x) * c.yzw + (46.0 * c.x + 14.0) * d.yzw;
-      o.y += m * h; o.g += m * gh + h * (d1 * k2 * w.yzw + k1 * d2 * g); crag = 1.0 + 3.5 * m; } }
+      o.y += m * h; o.g += m * gh + h * (d1 * k2 * w.yzw + k1 * d2 * g); crag = 1.0 + 3.5 * m; mtn = m; } }
+    if (WORN && raw > 8.0) {          // hills on the plain, from nothing near the coast: never below it, so no sea inland. planet.h has the same
+      float d, s = rise(8.0, 28.0, raw, d); vec4 a = on[4] + vec4(1, 0, 0, 0), b = on[5] + vec4(1, 0, 0, 0), c = on[6] + vec4(1, 0, 0, 0);
+      float h = 26.0 * a.x * a.x + 10.0 * b.x * b.x + 3.0 * c.x * c.x; o.y += s * h; o.g += s * (52.0 * a.x * a.yzw + 20.0 * b.x * b.yzw + 6.0 * c.x * c.yzw) + h * d * g; }
+    if (WORN) {                        // worn by water: each octave of gullies runs down the land above it, so the finer ones branch off the coarser
+      // rounded crests, so the slope turns smoothly and the finer octaves follow it without steps; full depth only on mountains, and more here than there
+      const int GK[4] = int[](6, 7, 8, 9); const float GA[4] = float[](16.0, 5.0, 1.6, 0.5); vec3 up = normalize(PL.N + dl); float amt = (0.35 + 0.65 * mtn) * (0.35 + 0.65 * smoothstep(-0.4, 0.4, planetNoise(O_BROAD, dl).x));
+      for (int i = 0; i < 4; i++) { float s = seen(GK[i], foot); if (s <= 0.0) break; vec3 gt = o.g - up * dot(o.g, up); float sl = length(gt) / PL.R, st = s * amt * smoothstep(6.0, 20.0, o.y) * smoothstep(0.08, 0.35, sl); if (st <= 0.0) continue;
+        vec4 n = gully(GK[i], dl, normalize(cross(up, gt))); float q = sqrt(n.x * n.x + 0.02); o.y += st * GA[i] * (0.5 - q); o.g -= st * GA[i] * (n.x / q) * n.yzw; }
+    }
     float ry = o.y, y0 = o.y; vec3 rg = o.g, g0 = o.g; float gate = smoothstep(0.27, 0.41, 0.7 * on[2].x + 0.4 * on[3].x); if (gate > 0.0) riverAt(O_RIVER, dl, foot, 1.1, 1.0 - gate, o.y, ry, rg, o); o.y = ry; o.g = rg;
     if (y0 < 7.2 && o.y > 1.2) { float s = seen(O_FINE, foot), da, db, dc, a = rise(1.2, 3.0, o.y, da), b = 1.0 - rise(5.2, 7.2, y0, db); vec4 m = on[3] - 0.6 * on[2]; float c = rise(-0.30, 0.05, m.x, dc), w = a * b * c;
       if (w > 0.0) { vec4 n = f0; float q = sqrt(n.x * n.x + 0.004), r = 1.0 - q, e = s * (3.6 * r * r - 1.1); o.dune = w; o.g += e * (da * b * c * o.g - db * a * c * g0 + dc * a * b * m.yzw) - w * s * 7.2 * r * n.x / q * n.yzw; o.y += w * e; } }   // dunes: ridges with sharp crests, about 40 m apart
@@ -123,7 +144,8 @@ vec2 chartSlope(vec3 g) { return vec2(dot(g, PL.X), dot(g, PL.Z)) / PL.R; }
 // high up: bare rock where it is steep, and snow, which is sand to the physics and white to the eye
 const vec3 SNOWC = vec3(0.66, 0.70, 0.77);
 float snowHere(float y) { return LUNA ? 0.0 : smoothstep(290.0, 330.0, y); }
-float cragOf(float y, float grade) { return LUNA ? 0.0 : smoothstep(0.55, 0.85, grade) * smoothstep(18.0, 40.0, y); }
+// soil does not stay on steep ground: bare rock from a slope of about 0.42 (23 degrees), all of it by 0.68. Before the land was worn, only high up
+float cragOf(float y, float grade) { return LUNA ? 0.0 : WORN ? smoothstep(0.42, 0.68, grade) * smoothstep(8.0, 22.0, y) : smoothstep(0.55, 0.85, grade) * smoothstep(18.0, 40.0, y); }
 // what the ground is made of, as sand, mud, gravel and moss. grade: its slope. top: the surface, deep: from half a metre down
 // call it right after earthAt for the same place
 void strataAt(vec3 dl, float foot, Earth e, float grade, out vec3 top, out vec3 deep) {

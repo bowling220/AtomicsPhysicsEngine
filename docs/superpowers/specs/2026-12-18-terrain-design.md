@@ -9,9 +9,10 @@ The coast already looks close to the reference. Inland and in the mountains it d
 ## Goals
 
 1. **Worn land.** Mountains and hills look shaped by water and weather: branching gullies running downhill, sharp ridges between them, smooth valley floors, rock layers showing as ledges and steps on steep faces, and fans of loose stone (scree) at the foot of steep ground.
-2. **Rock formations.** Outcrops on ridges and hilltops, cliffs with real overhangs, sea stacks off headlands, and natural arches, placed by formula so that no two are the same and the same place always gets the same ones. They are solid: you, the bodies, sand and water meet them.
-3. **Rock that looks like rock.** One rock surface for cliffs, formations and boulders alike: layered bands, cracks, colour that varies with the stone, lichen in sheltered places, darker where wet.
-4. **Small procedural things** where the land calls for them, from formulas only: loose stones in gullies and below cliffs, driftwood on beaches after headlands (sticks, the existing `STICK` body type).
+2. **Hills on the plain.** The land between the coast and the mountains, held at 9 to 15 m today, gets rolling hills, low ridges and shallow valleys of its own, rising from nothing near the coast (owner's call, 2026-12-18). Woods, rivers, waterfalls, dunes and the landing place are checked again after it.
+3. **Rock formations.** Outcrops on ridges and hilltops, cliffs with real overhangs, sea stacks off headlands, and natural arches, placed by formula so that no two are the same and the same place always gets the same ones. They are solid: you, the bodies, sand and water meet them.
+4. **Rock that looks like rock.** One rock surface for cliffs, formations and boulders alike: layered bands, cracks, colour that varies with the stone, lichen in sheltered places, darker where wet.
+5. **Small procedural things** where the land calls for them, from formulas only: loose stones in gullies and below cliffs, driftwood on beaches after headlands (sticks, the existing `STICK` body type).
 
 ## Non-goals
 

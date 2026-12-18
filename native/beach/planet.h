@@ -34,6 +34,18 @@ inline double noise(int k, D3 n, D3* slope = nullptr) {
   if (slope) *slope = D3{ gx, gy, gz } * FREQ[k];
   return r;
 }
+// gullies: stripes that run down the slope, on the lattice of octave k (gully in shaders/planetground.glsl, the same sums)
+inline double gully(int k, D3 n, D3 across, D3* slope) {
+  const D3 v = n * FREQ[k]; const int x = (int)std::floor(v.x), y = (int)std::floor(v.y), z = (int)std::floor(v.z); const double u[3] = { v.x - x, v.y - y, v.z - z }; double w[3];
+  for (int i = 0; i < 3; i++) w[i] = u[i] * u[i] * u[i] * (u[i] * (6 * u[i] - 15) + 10);
+  const uint32_t s = SEED[k] ^ 0x6a09e667u; double r = 0; D3 dv; constexpr double TAU = 6.283185307179586;
+  for (int c = 0; c < 8; c++) {
+    const int a = c & 1, b = c >> 1 & 1, d = c >> 2; const uint32_t h = hash(s ^ hash(uint32_t(x + a) + 0x9e3779b9u) ^ hash(uint32_t(y + b) + 0x85ebca6bu) ^ hash(uint32_t(z + d) + 0xc2b2ae35u));
+    const D3 q{ u[0] - a - (h & 1023) / 1023.0, u[1] - b - (h >> 10 & 1023) / 1023.0, u[2] - d - (h >> 20 & 1023) / 1023.0 }; const double wt = (a ? w[0] : 1 - w[0]) * (b ? w[1] : 1 - w[1]) * (d ? w[2] : 1 - w[2]), ph = TAU * dot(q, across);
+    r += wt * std::cos(ph); dv = dv - across * (wt * std::sin(ph) * TAU * FREQ[k]);
+  }
+  if (slope) *slope = dv; return r;
+}
 // A waterfall: where a stream runs over a bluff into a river. n: the lip, f: the way the water falls, r: to its right, top: height of the
 // bluff, run: metres from the lip to the middle of the river. At most one on each local map, found by findFall(). `falls` are the ones near you
 struct Fall { D3 n, f, r; double top = 0, run = 0; bool is = false; }; inline std::vector<Fall> falls;
@@ -63,13 +75,21 @@ inline double moonHeight(D3 n, bool broad) {
 // height of the untouched ground over the sea (m). broad: without the small bumps. bare: without waterfalls
 inline double height(D3 n, bool broad = false, bool bare = false) {
   if (body) return moonHeight(n, broad);
-  constexpr double A[7] = { 170.667, 85.333, 42.667, 21.333, 28, 10, 3 }; double raw = 0, o[7]; for (int k = 0; k < 7; k++) raw += A[k] * (o[k] = noise(k, n)); double high = 0;
-  { const double c = noise(22, n); raw += 9 * (0.33 - std::sqrt(c * c + 0.01)) * std::exp(-raw * raw / 300); }   // coves
-  double y = raw * (1 + 1.2 * std::exp(-raw * raw / 16));
+  // g: slope of raw, og: of y, per radius, as o.g in earthAt; only the gullies use them
+  constexpr double A[7] = { 170.667, 85.333, 42.667, 21.333, 28, 10, 3 }; double raw = 0, o[7]; D3 go[7], g; for (int k = 0; k < 7; k++) { raw += A[k] * (o[k] = noise(k, n, &go[k])); g = g + go[k] * A[k]; } double high = 0;
+  { D3 gc; const double c = noise(22, n, &gc), q = std::sqrt(c * c + 0.01), cv = 9 * (0.33 - q), ex = std::exp(-raw * raw / 300); g = g * (1 - cv * ex * raw / 150) - gc * (9 * ex * c / q); raw += cv * ex; }   // coves
+  const double v16 = raw * raw / 16, e = 1.2 * std::exp(-v16); double y = raw * (1 + e); D3 og = g * (1 + e * (1 - 2 * v16));
   double y0 = y; if (raw > 0) {
-    y = 8 * std::tanh(y / 8) + 0.06 * raw + 7.5 * std::log(1 + std::exp(std::min((raw - 90) / 15, 40.0))) - 0.0185676 * std::exp(-2 * raw);   // the last part: no step where land meets sea
-    if (raw > 12) { const double m = step(-0.06, 0.50, 0.85 * o[3] + 0.35 * o[2]) * step(12, 48, raw); if (m > 0) {   // mountains
-      auto ridge = [](double v) { const double r = 1 - std::sqrt(v * v + 0.0025); return r * r; }; const double a = ridge(noise(23, n)), b = ridge(o[4]), c = ridge(o[5]), d = ridge(o[6]); y += m * (30 + 520 * a + 290 * a * b + 120 * b * c + 46 * c * d + 14 * d); high = m; } }
+    { const double t = std::tanh(y / 8), ex = std::exp(std::min((raw - 90) / 15, 40.0)), k = 1 - t * t; y = 8 * t + 0.06 * raw + 7.5 * std::log(1 + ex) - 0.0185676 * std::exp(-2 * raw); og = og * k + g * (0.06 + 0.5 * ex / (1 + ex) + 0.0371352 * std::exp(-2 * raw)); }   // the last part: no step where land meets sea
+    auto rise = [](double a, double b, double x, double& d) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); d = 6 * t * (1 - t) / (b - a); return t * t * (3 - 2 * t); };
+    if (raw > 12) { const double w = 0.85 * o[3] + 0.35 * o[2]; const D3 wg = go[3] * 0.85 + go[2] * 0.35; double d1, d2; const double k1 = rise(-0.06, 0.50, w, d1), k2 = rise(12, 48, raw, d2), m = k1 * k2; if (m > 0) {   // mountains
+      auto ridge = [](double v, D3 gv, D3& gr) { const double q = std::sqrt(v * v + 0.0025), r = 1 - q; gr = gv * (-2 * r * v / q); return r * r; }; D3 g23, ga, gb, gc, gd; const double n23 = noise(23, n, &g23);
+      const double a = ridge(n23, g23, ga), b = ridge(o[4], go[4], gb), c = ridge(o[5], go[5], gc), d = ridge(o[6], go[6], gd), h = 30 + 520 * a + 290 * a * b + 120 * b * c + 46 * c * d + 14 * d;
+      y += m * h; og = og + (ga * (520 + 290 * b) + gb * (290 * a + 120 * c) + gc * (120 * b + 46 * d) + gd * (46 * c + 14)) * m + (wg * (d1 * k2) + g * (k1 * d2)) * h; high = m; } }
+    if (worn && raw > 8) { double ds; const double s = rise(8, 28, raw, ds), a = o[4] + 1, b = o[5] + 1, c = o[6] + 1, h = 26 * a * a + 10 * b * b + 3 * c * c; y += s * h; og = og + (go[4] * (52 * a) + go[5] * (20 * b) + go[6] * (6 * c)) * s + g * (h * ds); }   // hills on the plain (earthAt)
+    if (worn) { constexpr int GK[4] = { 6, 7, 8, 9 }; constexpr double GA[4] = { 16.0, 5.0, 1.6, 0.5 }; const double amt = (0.35 + 0.65 * high) * (0.35 + 0.65 * step(-0.4, 0.4, noise(11, n)));   // gullies (earthAt)
+      for (int i = 0; i < 4; i++) { const D3 gt = og - n * dot(og, n); const double sl = std::sqrt(dot(gt, gt)) / R, st = amt * step(6, 20, y) * step(0.08, 0.35, sl); if (st <= 0) continue;
+        D3 gv; const double v = gully(GK[i], n, unit(cross(n, gt)), &gv), q = std::sqrt(v * v + 0.02); y += st * GA[i] * (0.5 - q); og = og - gv * (st * GA[i] * v / q); } }
     y0 = y;
     for (int i = 0; i < 1; i++) {      // riverAt
       if (y < -1.5 || y > 40) break; D3 g; const double v = noise(21 + i, n, &g), l = std::max(std::sqrt(dot(g, g)), 0.5 * FREQ[21 + i]), d = std::fabs(v) * R / l, over = std::max(0.0, y - 11), bed = -(i ? 0.5 : 1.1) + 0.35 * (std::sqrt(d * d + 9) - 3) + over * 1.1 + 30 * (1 - riverGate(n)), h = std::clamp(0.5 + 0.5 * (bed - y) / 0.8, 0.0, 1.0); y = bed + (y - bed) * h - 0.8 * h * (1 - h);

@@ -5,7 +5,8 @@ std::string testTerrain(void (*pump)()) {
   using S = Settings; using planet::D3; std::string log; char b[400]; Game& G = *game; G.hint = -1; const Settings keep = set_; set_.file.clear(); set_.preset(3); set_.v[S::WEATHER] = 1; G.give();
   auto run = [&](int n) { for (int i = 0; i < n; i++) { pump(); G.control(1 / 60.f); G.frame(1 / 60.0); } };
   auto say = [&](const char* what, bool good) { snprintf(b, sizeof b, "%-60s %s\n", what, good ? "ok" : "FAILED"); log += b; };
-  auto worn = [&](bool on) { planet::worn = on; G.beach.old = on ? (G.beach.old & ~64) : (G.beach.old | 64); };
+  auto worn = [&](bool on) { if (planet::worn != on) { if (G.beach.world && G.beach.live()) G.closeWindow(); G.W.kept.clear(); auto& wd = G.W.wood; wd.t.clear(); wd.order.clear(); wd.at[0] = -1; wd.next = 0; wd.dirty = true; }   // what was worked out with the other land. The window is closed first: closing it keeps its ground, which was the other land
+    planet::worn = on; G.beach.old = on ? (G.beach.old & ~64) : (G.beach.old | 64); };
   const D3 home = G.home[1]; D3 cx, cz; planet::Chart::of(home).axes(home, cx, cz);
   auto at = [&](double x, double z) { return planet::unit(home + cx * (x / planet::R) + cz * (z / planet::R)); };
   auto slope = [&](D3 n) { D3 ax, az; planet::Chart::of(n).axes(n, ax, az); auto h = [&](double dx, double dz) { return planet::height(planet::unit(n + ax * (dx / planet::R) + az * (dz / planet::R))); }; return std::hypot(h(2, 0) - h(-2, 0), h(0, 2) - h(0, -2)) / 4; };
@@ -15,8 +16,11 @@ std::string testTerrain(void (*pump)()) {
   auto downhill = [&](D3 n) { D3 ax, az; planet::Chart::of(n).axes(n, ax, az); auto h = [&](double dx, double dz) { return planet::height(planet::unit(n + ax * (dx / planet::R) + az * (dz / planet::R))); }; const double gx = h(2, 0) - h(-2, 0), gz = h(0, 2) - h(0, -2); return planet::unit(ax * -gx + az * -gz); };
   const D3 peak = find([&](D3 p) { return planet::height(p, true) > 250; }), hill = find([&](D3 p) { const double y = planet::height(p, true); return y > 140 && y < 220; });
   const D3 steep = find([&](D3 p) { const double y = planet::height(p, true); return y > 40 && y < 120 && slope(p) > 0.6; }), inland = find([&](D3 p) { const double y = planet::height(p, true); return y > 20 && y < 60 && slope(p) < 0.15; });
+  // the plain: over 1 km round a place, how much the height spreads, now or with the land as it was
+  auto spread = [&](D3 c, bool now) { planet::worn = now; D3 ax, az; planet::Chart::of(c).axes(c, ax, az); double s1 = 0, s2 = 0; int n = 0; for (int i = -10; i <= 10; i++) for (int j = -10; j <= 10; j++) { const double y = planet::height(planet::unit(c + ax * (i * 50.0 / planet::R) + az * (j * 50.0 / planet::R)), true); s1 += y; s2 += y * y; n++; } planet::worn = true; return std::sqrt(std::max(0.0, s2 / n - s1 * s1 / n / n)); };
+  const D3 plain = find([&](D3 p) { planet::worn = false; const double y = planet::height(p, true); planet::worn = true; return y > 9 && y < 16 && spread(p, false) < 3; });   // flat as the land was
   const D3 ax0 = planet::unit(home - G.home[0]);   // inland from the start
-  const View V[] = { { "mountains_600m", peak, ax0 * -1.0, 1400, 600, false }, { "mountain_120m", hill, downhill(hill), 350, 120, false }, { "steep", steep, downhill(steep), 25, 1.7, true }, { "inland", inland, ax0 * -1.0, 0, 1.7, true }, { "coast", home, ax0, 0, 1.7, true } };
+  const View V[] = { { "mountains_600m", peak, ax0 * -1.0, 1400, 600, false }, { "mountain_120m", hill, downhill(hill), 350, 120, false }, { "steep", steep, downhill(steep), 25, 1.7, true }, { "inland", inland, ax0 * -1.0, 0, 1.7, true }, { "plain", plain, ax0 * -1.0, 0, 1.7, true }, { "plain_80m", plain, ax0, 600, 80, false }, { "coast", home, ax0, 0, 1.7, true } };
   auto take = [&](const View& v, bool now) {
     worn(now); const D3 away = planet::unit(v.away - v.spot * planet::dot(v.away, v.spot)), from = v.off > 0 ? planet::unit(v.spot + away * (v.off / planet::R)) : v.spot; const double hs = std::max(0.0, planet::height(v.spot)), hf = std::max(0.0, planet::height(from));
     G.placeOn(from, away * -1.0, v.ground ? 1.7 : std::max(8.0, hs + v.up - hf)); double x, z; G.W.chart.at(v.spot, x, z);
@@ -27,10 +31,17 @@ std::string testTerrain(void (*pump)()) {
   // the card's ground against the processor's: 1000 cells of a fresh window, where nobody dug and the sand lies still
   auto heightMatch = [&](D3 spot) {
     worn(true); G.placeOn(spot, cx, 1.7); G.fly = false; run(240); const auto Sg = ctx.read(G.beach.S[G.beach.s]); const int* w = G.beach.pg.win; int good = 0, n = 0; double worst = 0; uint32_t h = 12345;
-    for (int i = 0; i < 1000; i++) { h = planet::hash(h + i); const int x = w[0] + 40 + int(h % 688), z = w[1] + 40 + int((h >> 12) % 688); const float gpu = Sg[size_t(((z % 768) + 768) % 768 * 768 + ((x % 768) + 768) % 768) * 4];
-      const double cpu = planet::height(G.W.chart.dir((x + 0.5) * planet::DX, (z + 0.5) * planet::DX)) - G.W.datum; const double d = std::fabs(gpu - cpu); n++; good += d < 0.02; worst = std::max(worst, d); }
-    snprintf(b, sizeof b, "  heights: %d of %d within 2 cm, worst %.3f m\n", good, n, worst); log += b; return good >= n * 98 / 100;   // about 1 % of cells differ on the land before 2026-12-18 too: sand that slid, things lying on it
+    for (int i = 0; i < 1000; i++) { h = planet::hash(h + i); const int x = w[0] + 40 + int(h % 688), z = w[1] + 40 + int((h >> 12) % 688); if (std::hypot((x + 0.5) * planet::DX - G.eye.x, (z + 0.5) * planet::DX - G.eye.z) < 3) { i--; continue; }   /* not under your feet: you push loose ground down a steep slope */ const float gpu = Sg[size_t(((z % 768) + 768) % 768 * 768 + ((x % 768) + 768) % 768) * 4];
+      const double cpu = planet::height(G.W.chart.dir((x + 0.5) * planet::DX, (z + 0.5) * planet::DX)) - G.W.datum; const double d = std::fabs(gpu - cpu); n++; good += d < 0.02; if (d > worst) { const D3 q = G.W.chart.dir((x + 0.5) * planet::DX, (z + 0.5) * planet::DX); snprintf(b, sizeof b, "    worst so far: cell %d %d, card %.2f, processor %.2f, without falls %.2f, falls near %d\n", x - w[0], z - w[1], gpu, cpu, planet::height(q, false, true) - G.W.datum, (int)planet::falls.size()); if (d > 0.05) log += b; } worst = std::max(worst, d); }
+    snprintf(b, sizeof b, "  heights: %d of %d within 2 cm, worst %.3f m\n", good, n, worst); log += b; return good >= n * 995 / 1000;
   };
+  { const double was = spread(plain, false), now = spread(plain, true); snprintf(b, sizeof b, "  the plain over 1 km: heights spread %.1f m, before %.1f m\n", now, was); log += b; say("the plain has hills of its own", now >= 6 && was < 3); }
+  // gullies: across the slope of the mountain view, how sharply the height bends every 5 m, now and with the land as it was
+  auto rough = [&](D3 c, bool now) { planet::worn = now; const D3 dn = downhill(c), along = planet::unit(planet::cross(c, dn)); std::vector<double> h; for (int i = -20; i <= 20; i++) h.push_back(planet::height(planet::unit(c + along * (i * 5.0 / planet::R)), true)); planet::worn = true; double s2 = 0; for (size_t i = 1; i + 1 < h.size(); i++) { const double d = h[i - 1] - 2 * h[i] + h[i + 1]; s2 += d * d; } return std::sqrt(s2 / (h.size() - 2)); };
+  { const double was = rough(hill, false), now = rough(hill, true); snprintf(b, sizeof b, "  across the mountain: bends %.2f m every 5 m, before %.2f m\n", now, was); log += b; say("gullies cut the mountain", now >= 2 * was); }
+  // no walls: down the steep slope and across it, every half metre for 60 m, the ground never climbs more than 1.5 m in a metre. Sharp gully creases once made 2.4 m steps
+  { const D3 dn = downhill(steep), al = planet::unit(planet::cross(steep, dn)); double mx = 0; for (const D3 dir : { dn, al }) { double prev = 0; for (int i = -60; i <= 60; i++) { const double y = planet::height(planet::unit(steep + dir * (i * 0.5 / planet::R))); if (i > -60) mx = std::max(mx, std::fabs(y - prev) / 0.5); prev = y; } }
+    snprintf(b, sizeof b, "  the steep slope at its steepest: %.2f\n", mx); log += b; say("no walls on the steep slope", mx < 1.5); }
   say("the card's ground is the processor's, inland", heightMatch(inland)); say("and on a steep slope", heightMatch(steep));
   worn(true); set_ = keep; G.give(); return log;
 }
