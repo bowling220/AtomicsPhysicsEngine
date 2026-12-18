@@ -41,7 +41,7 @@ void effects(ivec2 o) {
     int N_ = int(pc.g.opt[1].w); for (int k = 0; k < N_; k++) { float a = (float(k) + rnd.x) * 2.39996, s = rp * sqrt((float(k) + rnd.y) / float(N_)) + 1.0; vec3 v = placeOf(at + ivec2(vec2(cos(a), sin(a)) * s)) - P; float q = dot(v, v); sum += max(dot(v, N) - 0.012 * d * 0.15 - 0.01, 0.0) / (sqrt(q) + 1e-4) * clamp(1.0 - q / (R * R * 2.0), 0.0, 1.0); }
     open = mix(clamp(1.0 - 1.9 * pc.g.opt[1].z * sum / float(N_), 0.25 / max(pc.g.opt[1].z, 1.0), 1.0), 1.0, smoothstep(250.0, 400.0, d));
   }
-  if (MAP == 2 && !under && PL.alt < 1500.0 && pc.g.opt[2].z > 0.0) {
+  if (MAP == 2 && !under && PL.alt < 1500.0 && !LUNA && pc.g.opt[2].z > 0.0) {
     float sf = dot(pc.g.sun, pc.g.fwd); if (sf > 0.05) { vec2 su = 0.5 + 0.5 * vec2(dot(pc.g.sun, pc.g.right) * pc.g.fx, -dot(pc.g.sun, pc.g.up) * pc.g.fy) / sf; vec2 off = max(abs(su - 0.5) - 0.5, 0.0); float near = max(dot(normalize(dirOf(uv)), pc.g.sun), 0.0), gone = smoothstep(0.6, 0.1, length(off));
       if (gone > 0.0 && near > 0.5) { float w = 0.0; int N_ = int(pc.g.opt[2].w); for (int k = 0; k < N_; k++) { float f = (float(k) + rnd.z) / float(N_); vec2 q = mix(uv, su, f * 0.92); float e = exp(-1.2 * f); w += e; if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) { rays += e * 0.35; continue; } if (textureLod(smallZ, corner(q), 0.0).x == 0.0) { float b = dot(textureLod(small, corner(q), 0.0).rgb, vec3(0.3, 0.6, 0.1)); rays += e * smoothstep(0.45, 0.95, b); } } rays = rays / w * gone * pc.g.opt[2].z * (0.35 * pow(near, 6.0) + 0.65 * pow(near, 40.0)); } }
   }
@@ -70,7 +70,7 @@ void cloudPass(ivec2 o) {
   if (H < CLOW && D.y < 0.0 && b * b - H * (2.0 * PL.R + H) > 0.0) t1 = 0.0;   // the ground is in the way
   t1 = min(min(t1, dist), t0 + 60000.0); float mid = 0.0;
   if (t1 > t0) {
-    vec3 S = pc.g.sun, light = pc.g.day.w > 0.0 ? sunlight() : litSun(max(S.y, 0.0) + 0.02), amb = ambient(), sum = vec3(0.0), E = vec3(0.0, O, 0.0); float m = dot(D, S), ph = 0.65 * hg(m, 0.75) + 0.35 * hg(m, -0.10) + 0.035, T = 1.0, w = 0.0, q = 56.0 / pc.g.opt[3].z, t = t0 + rnd.z * max(30.0 * q, t0 * 0.02 * q), first = 1e7; bool was = false; int N = int(pc.g.opt[3].z * 1.7);
+    vec3 S = pc.g.sun, light = pc.g.day.w > 0.0 ? sunlight() : litSun(max(S.y, 0.0) + 0.02), amb = ambient0(), sum = vec3(0.0), E = vec3(0.0, O, 0.0); float m = dot(D, S), ph = 0.65 * hg(m, 0.75) + 0.35 * hg(m, -0.10) + 0.035, T = 1.0, w = 0.0, q = 56.0 / pc.g.opt[3].z, t = t0 + rnd.z * max(30.0 * q, t0 * 0.02 * q), first = 1e7; bool was = false; int N = int(pc.g.opt[3].z * 1.7);
     for (int i = 0; i < N && T > 0.015 && t < t1; i++) {
       float s = max(30.0 * q, t * 0.028 * q); vec3 P = E + D * t; float d = cloudThick(P, t); if (d <= 0.0) { was = false; t += s * 1.8; continue; }
       if (!was) { was = true; if (i > 0) { t -= s * 0.8; P = E + D * t; d = cloudThick(P, t); if (d <= 0.0) { t += s * 0.8; P = E + D * t; d = cloudThick(P, t); } } }   // one step back, to find where it begins

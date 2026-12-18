@@ -55,7 +55,7 @@ layout(buffer_reference, scalar) buffer Globals {
   Store OUTP, INP;             // tiles of changed ground on their way to the program and back (page.comp)
   V4 CLD;                      // the planet's clouds: what they let through of the sun, seen from above (CSN x CSN), then the clouds over the sky (CDW x CDH), light and cover
   V4 FX;                       // for every 2 x 2 pixels of the scene: how open the place is, rays of light, what water mirrors (upscale.comp)
-  vec4 day, moon;              // where the sun is; w: 1 = the moon gives the light, and `sun` above is the moon. Where the moon is
+  vec4 day, moon;              // where the sun is; w: 1 = the moon gives the light, and `sun` above is the moon. Where the other body is, the moon or from there the planet; w: sine of half its width in the sky
   V4 TP[2]; U1 TDEP;           // what lies on top of rocks, per cell: thickness, dirt, gravel, moss (cover.comp); what has just landed there: sand, dirt, gravel, moss in steps of 2^-20 m
   // the Esc menu (settings.h). 0: gravity, how steep sand stands, dust, throwing strength. 1: shadow steps, their growth, contact shade, its samples.
   // 2: mirror strength, mirror steps, sun rays, their samples. 3: mist, more clouds, cloud steps, upscaler (0 many frames, 1 one frame, 2 plain).
@@ -63,6 +63,10 @@ layout(buffer_reference, scalar) buffer Globals {
   // 5: grass and plants out to (m), bounce, cheap far water. 6: a blast this frame: where, how strong. 7: contrast, colour, warmth, dark corners
   vec4 opt[10];                // 8: the cloud pass (upscale.comp, k = 3): width, height, spare, clouds have a body. 9: how much of it shows, odd or even frame, clouds moved by hand, one is being moved now
   vec4 cloudA[8], cloudB[8];   // clouds moved by hand: from where (steps of one radius from PL.N), how wide; to where
+  vec4 wind;                   // the one wind of everything that moves in it: its way on the chart (x, z), metres per second, how far it has blown so far
+  vec4 weather;                // rain, how dark the clouds are, how wet the ground has got, light of a lightning flash
+  vec4 drift;                  // how far the clouds have drifted over the planet; w: how many raindrops are drawn
+  vec4 bolt;                   // a lightning stroke: which way (x, z), its number, how far away (0: none)
 };
 layout(push_constant, scalar) uniform PC { Globals g; uint u, s, f, k, b; float t, dt; } pc;
 
@@ -135,6 +139,10 @@ float creekZ(float x) { return 30.0 + 3.2 * sin((x - 52.0) * 0.21) + 1.3 * sin((
 float creekOff(vec2 p) { return p.x > 18.0 && p.x < 54.0 ? abs(alongZ(p.y - creekZ(p.x))) / sqrt(1.0 + 0.5 * pow(0.67 * cos((p.x - 52.0) * 0.21) + 0.61 * cos((p.x - 52.0) * 0.47), 2.0)) : 100.0; }   // metres from the middle of the creek
 float creekBed(float x) { return mix(-0.35, PONDY - 0.11, clamp((x - 20.0) / 31.0, 0.0, 1.0)); }
 float pondOff(vec2 p) { vec2 d = vec2(p.x - POND.x, alongZ(p.y - POND.y)); float a = atan(d.y, d.x); return length(d) / (1.0 + 0.16 * sin(2.0 * a + 0.6) + 0.07 * sin(3.0 * a + 2.0)); }
+
+// gusts: patches of faster and slower air that travel over the land with the wind. About 0.3 to 1.6, 0.9 on average
+float gustAt(vec2 p) { vec2 q = p - pc.g.wind.xy * pc.g.wind.w; return 0.35 + 0.85 * vnoise(q / 23.0 + 40.0) + 0.35 * vnoise(q / 6.5); }
+vec2 windAt(vec2 p) { return pc.g.wind.xy * pc.g.wind.z * gustAt(p); }
 
 #include "planetground.glsl"
 float SEA() { return MAP == 2 ? PL.sea : 0.0; }   // height of the still sea

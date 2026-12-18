@@ -7,15 +7,16 @@ const float OAMP[7] = float[](170.667, 85.333, 42.667, 21.333, 28.0, 10.0, 3.0);
 
 uint phash(uint v) { v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; return v ^ (v >> 16); }
 // value noise on a lattice fixed in the planet: .x value -1..1, .yzw its slope per step of one radius
-vec4 planetNoise(int k, vec3 dl) {
-  float f = PL.f[k]; vec3 q = PL.F[k] + f * dl, b = floor(q), u = q - b; ivec3 i = PL.I[k] + ivec3(b);
+vec4 latNoise(ivec3 I, vec3 q, float f, uint s) {   // I: whole cells, q: the rest, f: cells per radius
+  vec3 b = floor(q), u = q - b; ivec3 i = I + ivec3(b);
   vec3 w = u * u * u * (u * (6.0 * u - 15.0) + 10.0), dw = 30.0 * u * u * (u - 1.0) * (u - 1.0);
-  uint s = OSEED[k], x0 = s ^ phash(uint(i.x) + 0x9e3779b9u), x1 = s ^ phash(uint(i.x + 1) + 0x9e3779b9u), y0 = phash(uint(i.y) + 0x85ebca6bu), y1 = phash(uint(i.y + 1) + 0x85ebca6bu), z0 = phash(uint(i.z) + 0xc2b2ae35u), z1 = phash(uint(i.z + 1) + 0xc2b2ae35u);
+  uint x0 = s ^ phash(uint(i.x) + 0x9e3779b9u), x1 = s ^ phash(uint(i.x + 1) + 0x9e3779b9u), y0 = phash(uint(i.y) + 0x85ebca6bu), y1 = phash(uint(i.y + 1) + 0x85ebca6bu), z0 = phash(uint(i.z) + 0xc2b2ae35u), z1 = phash(uint(i.z + 1) + 0xc2b2ae35u);
   const float S = 2.0 / 4294967295.0;
   vec4 a = vec4(phash(x0 ^ y0 ^ z0), phash(x1 ^ y0 ^ z0), phash(x0 ^ y1 ^ z0), phash(x1 ^ y1 ^ z0)) * S - 1.0, c = vec4(phash(x0 ^ y0 ^ z1), phash(x1 ^ y0 ^ z1), phash(x0 ^ y1 ^ z1), phash(x1 ^ y1 ^ z1)) * S - 1.0;
   vec4 m = mix(a, c, w.z), dz = (c - a) * dw.z; vec2 r = mix(m.xz, m.yw, w.x), rz = mix(dz.xz, dz.yw, w.x), rx = (m.yw - m.xz) * dw.x;
   return vec4(mix(r.x, r.y, w.y), f * vec3(mix(rx.x, rx.y, w.y), (r.y - r.x) * dw.y, mix(rz.x, rz.y, w.y)));
 }
+vec4 planetNoise(int k, vec3 dl) { return latNoise(PL.I[k], PL.F[k] + PL.f[k] * dl, PL.f[k], OSEED[k]); }
 float seen(int k, float foot) { return clamp(PL.R / (PL.f[k] * 3.0 * foot) - 0.6, 0.0, 1.0); }   // an octave finer than the pixel would only flicker
 
 // the step from where the chart touches to the point p of it
@@ -47,8 +48,41 @@ float fallRock(vec2 uv, vec3 dl) { float uu = uv.x - 0.016 * uv.y * uv.y + 1.3 *
 // the water on its way down: how much of it is here. x: from the spring to the foot of the cliff
 float fallWater(vec2 uv) { float w = fallBend(uv.x, uv.y), b = uv.x < 0.0 ? 1.0 : 1.0 + 0.16 * uv.x; return clamp(1.0 - w * w / (1.9 * b * b), 0.0, 1.0) * smoothstep(-16.5, -15.0, uv.x) * smoothstep(4.6, 3.2, uv.x); }
 
-struct Earth { float y; vec3 g; float m; vec3 mg; float near, calm; vec2 flow; float dune; };
+// ---- the moon (planet.h has the same sums). Plains of old lava between highlands, and bowls of every size from 6 km to a hand's breadth.
+// An octave of craters is a lattice of cells: a cell may hold one bowl, its middle, size and age out of the cell's numbers
+#define LUNA (MAP == 2 && PL.falls.w == 1)
+const float RMOON = 31700.0, MOONUP = 2200.0;   // radius, and how far the ground lies above it, so that nothing is ever below the level the sea would have
+const int CRAT[11] = int[](4, 5, 6, 15, 16, 17, 18, 19, 20, 21, 22);
+const float MF[24] = float[](3.52, 9.06, 24.4, 63.4, 1.585, 3.96, 9.9, 792.5, 2641.7, 6604.0, 26417.0, 191.0, 38.0, 11321.0, 4403.0, 24.77, 62.2, 154.6, 386.6, 960.6, 2438.0, 6096.0, 15095.0, 13.8);
+float eMaria = 0.0, eFresh = 0.0, eSeen = 1.0;      // how much lava plain, how much bright young rubble, where moonAt looked last
 float rise(float a, float b, float x, out float d) { float t = clamp((x - a) / (b - a), 0.0, 1.0); d = 6.0 * t * (1.0 - t) / (b - a); return t * t * (3.0 - 2.0 * t); }   // smoothstep and its slope
+vec4 craters(ivec3 I, vec3 q, float f, uint seed) {
+  vec3 b = floor(q - 0.5), u = q - b; ivec3 i = I + ivec3(b); vec4 r = vec4(0.0);
+  uint X[2] = uint[](phash(uint(i.x) + 0x9e3779b9u), phash(uint(i.x + 1) + 0x9e3779b9u)), Y[2] = uint[](phash(uint(i.y) + 0x85ebca6bu), phash(uint(i.y + 1) + 0x85ebca6bu)), Z[2] = uint[](phash(uint(i.z) + 0xc2b2ae35u), phash(uint(i.z + 1) + 0xc2b2ae35u));
+  for (int c = 0; c < 8; c++) {
+    uint h = phash(seed ^ X[c & 1] ^ Y[c >> 1 & 1] ^ Z[c >> 2]), g = phash(h + 0x9e3779b9u); if ((g & 255u) > 150u) continue;
+    vec3 d = u - vec3(c & 1, c >> 1 & 1, c >> 2) - vec3(h & 1023u, h >> 10 & 1023u, h >> 20 & 1023u) / 1023.0; float t = float(g >> 8 & 1023u) / 1023.0, age = 0.25 + 0.75 * float(g >> 18 & 1023u) / 1023.0, rr = 0.09 + 0.22 * t * t, s = dot(d, d) / (rr * rr); if (s >= 2.56) continue;
+    float rad = rr * RMOON / f, big = smoothstep(400.0, 3000.0, rad), D = mix(0.28, 0.13, big), p, e;   // a bowl, a sharp rim, rubble that thins out; in the middle of a large one a peak
+    if (s < 1.0) { float k = 0.07 * big * exp(-28.0 * s); p = (D + 0.06) * s - D + k; e = D + 0.06 - 28.0 * k; } else { float w = (2.56 - s) / 1.56; p = 0.06 * w * w; e = -0.12 * w / 1.56; }
+    r.x += rad * age * p; r.yzw += d * (rad * age * e * 2.0 / (rr * rr) * f); eFresh += eSeen * smoothstep(0.84, 1.0, age) * (1.0 - s / 2.56);
+  }
+  return r;
+}
+struct Earth { float y; vec3 g; float m; vec3 mg; float near, calm; vec2 flow; float dune; };
+float eO[7], eF[4], eBroad, eTuft;     // the noise the last call of earthAt worked out, each already faded by seen(): octaves 0 to 6, then O_FINE to O_FINE + 3. What follows at the same place takes it from here
+vec4 moonNoise(bool ball, int k, vec3 a) { return ball ? latNoise(ivec3(0), a * MF[k], MF[k], OSEED[k]) : planetNoise(k, a); }
+Earth moonAt(bool ball, vec3 a, float foot) {   // ball: a is a direction from the moon's middle, for the moon in the sky. Else a step from where the chart touches
+  Earth o; o.near = o.calm = o.dune = 0.0; o.flow = vec2(0.0); eFresh = 0.0; vec4 n0 = moonNoise(ball, 0, a), n1 = moonNoise(ball, 1, a), n2 = moonNoise(ball, 2, a), n3 = moonNoise(ball, 3, a); for (int k = 0; k < 7; k++) eO[k] = 0.0; eO[0] = n0.x; eO[6] = n3.x; for (int k = 0; k < 4; k++) eF[k] = 0.0;
+  vec4 w = n0 * 0.50 + n1 * 0.50 + n2 * 0.34 + n3 * 0.17; float dm, m = rise(-0.06, 0.34, w.x, dm); eMaria = m; vec4 y = n0 * 260.0 + n1 * 130.0 + (n2 * 55.0 + n3 * 18.0) * (1.0 - 0.7 * m); y -= vec4(260.0 * m, 260.0 * dm * w.yzw); o.m = y.x + MOONUP; o.mg = y.yzw;
+  for (int c = 0; c < 11; c++) {
+    int k = CRAT[c]; float f = ball ? MF[k] : PL.f[k], s = clamp(RMOON / (f * 9.0 * foot) - 0.6, 0.0, 1.0); if (s <= 0.0) break; eSeen = s;
+    vec3 q = a * f; vec3 b = floor(q); y += (ball ? craters(ivec3(b), q - b, f, OSEED[k]) : craters(PL.I[k], PL.F[k] + q, f, OSEED[k])) * s * (c < 3 ? 1.0 - 0.75 * m : c < 5 ? 1.0 - 0.4 * m : 1.0); if (c < 7) { o.m = y.x + MOONUP; o.mg = y.yzw; }
+  }
+  if (!ball) { const float A[4] = float[](0.30, 0.09, 0.045, 0.012); for (int k = 0; k < 4; k++) { float s = seen(O_FINE + k, foot); if (s <= 0.0) break; vec4 n = planetNoise(O_FINE + k, a); eF[k] = n.x * s; y += n * A[k] * s; } }
+  o.y = y.x + MOONUP; o.g = y.yzw; return o;
+}
+vec3 moonColour(float tiny) { return mix(vec3(0.300, 0.290, 0.272), vec3(0.150, 0.150, 0.152), eMaria) * (1.0 + 0.55 * min(eFresh, 1.0)) * (1.0 + 0.20 * tiny); }
+
 // a river or creek along the zero line of an octave of noise. Its valley cuts into land up to about 11 m high; its water is the sea's
 void riverAt(int k, vec3 dl, float foot, float deep, float dry, float y0, inout float y, inout vec3 g, inout Earth o) {   // dry: 1 where it has run out; y0: the land before any river
   float s = seen(k, foot); if (s <= 0.0 || y < -1.5 || y > 40.0) return; vec4 n = planetNoise(k, dl); float f = PL.f[k], l = max(length(n.yzw), 0.5 * f), d = abs(n.x) * PL.R / l, q = sqrt(d * d + 9.0), over = max(0.0, y - 11.0);
@@ -57,9 +91,8 @@ void riverAt(int k, vec3 dl, float foot, float deep, float dry, float y0, inout 
   if (c > o.calm) { o.calm = c; vec2 t = vec2(dot(n.yzw, PL.X), dot(n.yzw, PL.Z)) / l; o.flow = vec2(-t.y, t.x); }
 }
 vec4 ridge(vec4 n) { float q = sqrt(n.x * n.x + 0.0025), r = 1.0 - q; return vec4(r * r, -2.0 * r * n.x / q * n.yzw); }   // a sharp crest along the zero line of the noise
-// the noise the last call of earthAt worked out, each already faded by seen(): octaves 0 to 6, then O_FINE to O_FINE + 3. What follows at the same place takes it from here
-float eO[7], eF[4], eBroad, eTuft;
 Earth earthAt(vec3 dl, float foot) {
+  if (LUNA) return moonAt(false, dl, foot);
   float raw = 0.0, crag = 1.0; vec3 g = vec3(0.0); vec4 on[7]; for (int k = 0; k < 7; k++) on[k] = vec4(0.0);
   for (int k = 0; k < 7; k++) { float s = seen(k, foot); if (s <= 0.0) break; on[k] = planetNoise(k, dl) * s; vec4 n = on[k] * OAMP[k]; raw += n.x; g += n.yzw; }
   for (int k = 0; k < 7; k++) eO[k] = on[k].x; vec4 f0 = vec4(0.0); { float s = seen(O_FINE, foot); if (s > 0.0) f0 = planetNoise(O_FINE, dl); eF[0] = f0.x * s; }
@@ -88,11 +121,12 @@ vec2 chartSlope(vec3 g) { return vec2(dot(g, PL.X), dot(g, PL.Z)) / PL.R; }
 
 // high up: bare rock where it is steep, and snow, which is sand to the physics and white to the eye
 const vec3 SNOWC = vec3(0.66, 0.70, 0.77);
-float snowHere(float y) { return smoothstep(290.0, 330.0, y); }
-float cragOf(float y, float grade) { return smoothstep(0.55, 0.85, grade) * smoothstep(18.0, 40.0, y); }
+float snowHere(float y) { return LUNA ? 0.0 : smoothstep(290.0, 330.0, y); }
+float cragOf(float y, float grade) { return LUNA ? 0.0 : smoothstep(0.55, 0.85, grade) * smoothstep(18.0, 40.0, y); }
 // what the ground is made of, as sand, mud, gravel and moss. grade: its slope. top: the surface, deep: from half a metre down
 // call it right after earthAt for the same place
 void strataAt(vec3 dl, float foot, Earth e, float grade, out vec3 top, out vec3 deep) {
+  if (LUNA) { eBroad = 0.0; eTuft = -9.0; top = vec3(0.0, 0.05 + 0.40 * smoothstep(0.40, 0.75, grade) + 0.35 * smoothstep(0.5, 1.2, eFresh), 0.0); deep = vec3(0.0, 0.35, 0.0); return; }   // dust that lies like dry sand, with stones in it
   float y = e.y, sp = seen(O_PEBBLE, foot), pebble = sp > 0.0 ? planetNoise(O_PEBBLE, dl).x * sp : 0.0, sb = seen(O_BROAD, foot), broad = sb > 0.0 ? planetNoise(O_BROAD, dl).x * sb : 0.0, shingle = smoothstep(0.30, 0.79, pebble + 0.17 * broad);
   eBroad = broad; eTuft = -9.0; if (y < 1.2 && e.near <= 0.0) { top = vec3(0.0, (0.01 + 0.12 * shingle) * smoothstep(-5.0, -0.3, y), 0.0); deep = vec3(0.0, (0.08 + 0.27 * shingle) * smoothstep(-12.0, -1.0, y), 0.0); return; }   // beach and sea floor, without the noise only the land needs
   float sd = seen(O_DRAIN, foot), drain = sd > 0.0 ? planetNoise(O_DRAIN, dl).x * sd : 0.0, st = seen(O_TUFT, foot), tuft = st > 0.0 ? planetNoise(O_TUFT, dl).x * st : 0.0;
@@ -143,6 +177,7 @@ Sea seaAt(vec3 dl, Earth land, float foot) {
     float s = (pc.t - pc.g.sea.y + tau - 13.0) / 0.9, a = 0.6 * max(1.0, pc.g.opt[8].z) * exp(-s * s) * min(1.0, d) * (1.0 - open); if (a > 0.001) { o.e += a; o.v += a * sqrt(G / dd) * up; }   // the big wave (key G)
     float surf = smoothstep(1.7, 0.8, d) * smoothstep(-0.02, 0.10, d); o.foam = surf * smoothstep(0.02, 0.22, big * sets * w) + 0.55 * smoothstep(0.34, 0.08, d) * smoothstep(-0.04, 0.03, d);
   }
+  float blow = smoothstep(8.0, 20.0, pc.g.wind.z); if (blow > 0.0 && open > 0.0) o.foam = max(o.foam, open * blow * smoothstep(0.55, 1.35, o.e / (0.45 * max(w, 0.1)) + 0.75 * blow * planetNoise(O_PEBBLE, dl).x + 0.45 * planetNoise(O_FINE + 2, dl).x) * 0.8);   // white caps
   o.foam *= 1.0 - land.calm; o.v += 0.5 * land.calm * land.flow;   // a river flows
   return o;
 }

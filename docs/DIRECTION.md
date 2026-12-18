@@ -134,7 +134,7 @@ Third card on the menu. A whole globe of 120 km radius on the beach engine: walk
 - Trees stand on a grid fixed to the globe (`planet::Wood`), so they never move. They throw shadows from a map worked out a few rows a frame (`tree.comp`, k = 6). Trunks stop you but not yet rocks and other bodies.
 - The mesh of rings gets its heights from `rings.comp`. Rings thinner than a pixel cost far more than anything else, so their number falls with height.
 
-**Keys**: as on the beach, and Space takes off, F flies or lands, WASD flies where you look, Space and Ctrl go up and down, Shift is three times faster. Speed grows with height.
+**Keys**: as on the beach, and Space jumps and, pressed again in the air, takes off, the wheel sets the flight speed, K goes to the next weather, Q and E roll in space, F flies or lands, WASD flies where you look, Space and Ctrl go up and down, Shift is three times faster. Speed grows with height.
 
 **Test**: `--beach-shot planet` (pictures and tools) or `--beach-shot planet tools`; report in `docs/planet.txt`, pictures `docs/planet_*.png`.
 

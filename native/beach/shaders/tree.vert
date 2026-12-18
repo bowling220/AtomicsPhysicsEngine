@@ -11,8 +11,8 @@ void blade(vec4 t, vec4 e, int kind, int detail) {
   float theta=6.283185*a.x; vec2 heading=vec2(cos(theta),sin(theta)), tangent=vec2(-heading.y,heading.x);
   vec2 root=0.105*t.w*sqrt(a.y)*heading;
   float height=t.w*mix(0.085,0.235,a.z), reach=t.w*mix(0.028,0.145,b.y);
-  float gust=0.65+0.27*sin(1.25*pc.g.time-t.x*0.47+t.z*0.54)+0.15*sin(2.5*pc.g.time+t.x*0.88+b.x*6.28);
-  vec2 wind=vec2(0.76,0.65)*height*0.34*gust;
+  float gust=0.75*gustAt(t.xz)+0.15*sin(0.5*pc.g.wind.w+t.x*0.88+b.x*6.28);   // the wind has blown 5 m in a second of fair weather
+  vec2 wind=pc.g.wind.xy*height*0.34*gust*min(pow(pc.g.wind.z/5.0,1.2),2.8);
   vec2 bend=heading*reach+wind; float width=mix(0.0020,0.0052,b.z)*t.w * max(0.045,pow(1.0-s,0.74));
   vec2 off=root+bend*s*s+tangent*(side*width);
   float nearWalk=(1.0-smoothstep(0.14,0.49,distance(t.xz+root,pc.g.cam.xz)))*step(t.y,pc.g.cam.y);
@@ -29,8 +29,8 @@ void main() {
   float ca = cos(e.x), sa = sin(e.x); if (detail == 2) { vec2 d = normalize(pc.g.cam.xz - t.xz + 1e-4); ca = d.y; sa = -d.x; }   // the flat picture turns towards you
   mat3 R = mat3(vec3(ca, 0, sa), vec3(0, 1, 0), vec3(-sa, 0, ca)); vec3 p = R * a.xyz * t.w, n = detail == 2 ? normalize(R * vec3((a.w - 0.5) * 1.5, 0.35, 0.55)) : R * unocta(b.xy);
   // wind: the whole plant leans with slow gusts that travel over the land, and its outer parts shiver
-  float T = pc.g.time, up = a.y * t.w, gust = 0.55 + 0.45 * sin(0.55 * T - 0.10 * t.x + 0.07 * t.z) + 0.25 * sin(1.3 * T + t.x * 0.31 + t.z * 0.2); bool tree = kind < 8 || palm(kind), stiff = kind == 8 || kind == 9 || kind == 23;
-  if (!stiff) { float bend = tree ? 0.0011 * up * up * min(1.0, 9.0 / max(mesh.z * t.w, 1.0)) : 0.30 * up * up / (0.25 + up); p.xz += vec2(0.8, 0.6) * bend * gust * (1.0 + 0.35 * sin(2.1 * T + e.y * 6.28)); if (detail < 2) { float out_ = tree ? smoothstep(0.1, 1.0, length(a.xz) / mesh.w) * 0.035 : up * 0.05; p += vec3(sin(3.1 * T + p.x * 2.3 + p.y * 1.7), 0.7 * sin(2.7 * T + p.z * 2.9 + p.x), sin(3.7 * T + p.y * 2.1 + p.z * 1.3)) * out_ * gust; } }
+  float up = a.y * t.w, W = pc.g.wind.w * 0.2, gust = (gustAt(t.xz) * 0.85 + 0.15 * sin(1.3 * W + t.x * 0.31 + t.z * 0.2)) * pow(pc.g.wind.z / 5.0, 1.25); bool tree = kind < 8 || palm(kind), stiff = kind == 8 || kind == 9 || kind == 23;
+  if (!stiff) { gust = min(gust, tree ? 6.0 : 3.2); float bend = tree ? 0.0011 * up * up * min(1.0, 9.0 / max(mesh.z * t.w, 1.0)) : 0.30 * up * up / (0.25 + up); p.xz += pc.g.wind.xy * bend * gust * (1.0 + 0.35 * sin(2.1 * W + e.y * 6.28)); gust = min(gust, 3.0); if (detail < 2) { float out_ = tree ? smoothstep(0.1, 1.0, length(a.xz) / mesh.w) * 0.035 : up * 0.05; p += vec3(sin(3.1 * W + p.x * 2.3 + p.y * 1.7), 0.7 * sin(2.7 * W + p.z * 2.9 + p.x), sin(3.7 * W + p.y * 2.1 + p.z * 1.3)) * out_ * gust; } }
   vP = t.xyz + p; if (MAP == 2) { vec2 d = t.xz - pc.g.cam.xz; vP.y -= dot(d, d) / (2.0 * PL.R); } if (!tree && !stiff && kind != 10 && kind != 11) { vec2 d = vP.xz - pc.g.cam.xz; float l = length(d), k = smoothstep(0.75, 0.15, l) * step(t.y, pc.g.cam.y); vP.xz += d / max(l, 0.05) * k * up * 1.1; vP.y -= k * up * 0.45; }   // it gives way where you walk
   vN = n; vT = vec2(a.w, b.z); vL = ivec2(int(floor(b.w)), kind); vO = fract(b.w); vH = vec4(e.yzw, t.y); vec3 v = vP - pc.g.cam; gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
 }

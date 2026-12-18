@@ -10,9 +10,14 @@ inline D3 cross(D3 a, D3 b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * 
 inline D3 unit(D3 a) { return a * (1 / std::sqrt(dot(a, a))); }
 inline double step(double a, double b, double x) { double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3 - 2 * t); }
 
-constexpr double R = 120000; constexpr int OCT = 24, CELLS = 768; constexpr double DX = 0.05, PI = 3.14159265358979323846;
+// Two bodies share these formulas: the planet (body 0) and its moon (body 1). R and FREQ belong to the one you are at; toBody() changes it
+constexpr double RPLANET = 120000, RMOON = 31700, MOONUP = 2200, MOONWAY = RMOON / 0.015, MOONG = 1.62 / 9.81;   // MOONUP: moonAt in planetground.glsl. MOONWAY: metres between the two middles. MOONG: pull of the moon against the planet's
+inline double R = RPLANET; inline int body = 0; constexpr int OCT = 24, CELLS = 768; constexpr double DX = 0.05, PI = 3.14159265358979323846;
 // how often each octave of noise repeats in one radius. 0-6 hills, 7-10 bumps of 40 to 1.2 m, 11-14 materials, 15-20 clouds, 21 rivers, 22 coves, 23 mountain ridges
-constexpr double FREQ[OCT] = { 3, 6, 12, 24, 118, 257, 598, 3000, 10000, 25000, 100000, 720, 144, 42857, 16667, 14, 80, 161, 327, 660, 1330, 150, 330, 52 };
+constexpr double FPLANET[OCT] = { 3, 6, 12, 24, 118, 257, 598, 3000, 10000, 25000, 100000, 720, 144, 42857, 16667, 14, 80, 161, 327, 660, 1330, 150, 330, 52 };
+// the same for the moon (MF in planetground.glsl): 0-3 hills, 4-6 and 15-22 craters, 7-14 as many metres apart as on the planet
+constexpr double FMOON[OCT] = { 3.52, 9.06, 24.4, 63.4, 1.585, 3.96, 9.9, 792.5, 2641.7, 6604, 26417, 191, 38, 11321, 4403, 24.77, 62.2, 154.6, 386.6, 960.6, 2438, 6096, 15095, 13.8 };
+inline const double* FREQ = FPLANET;
 constexpr uint32_t SEED[OCT] = { 0x5f3759dfu, 0xfd6ed398u, 0x9ba64d51u, 0x39ddc70au, 0xff049b4eu, 0x27c57884u, 0x417d0da2u, 0x5f3759d1u, 0x5f3759d2u, 0x5f3759d3u, 0x5f3759d4u, 0x5f3759e4u, 0x5f3671f4u, 0x318de8c0u, 0x741c15a2u, 0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x2f1b3c77u, 0x66d1a9e3u, 0x39c5e1b7u };
 inline uint32_t hash(uint32_t v) { v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; return v ^ (v >> 16); }
 inline double noise(int k, D3 n, D3* slope = nullptr) {
@@ -38,8 +43,23 @@ inline double fallShape(double y, double u, double v, double b1, double b2, doub
 }
 inline bool fallLocal(const Fall& q, D3 n, double& u, double& v) { const D3 d = n - q.n; if (dot(d, d) > (46 / R) * (46 / R)) return false; u = dot(d, q.f) * R; v = dot(d, q.r) * R; return true; }
 inline double riverGate(D3 n) { return step(0.27, 0.41, 0.7 * noise(2, n) + 0.4 * noise(3, n)); }   // rivers run in some regions only
+// the moon's ground (moonAt and craters in planetground.glsl)
+inline double craters(int k, D3 n) {
+  const D3 v = n * FREQ[k]; const double b[3] = { std::floor(v.x - 0.5), std::floor(v.y - 0.5), std::floor(v.z - 0.5) }, u[3] = { v.x - b[0], v.y - b[1], v.z - b[2] }; double r = 0; const int i[3] = { (int)b[0], (int)b[1], (int)b[2] };
+  for (int c = 0; c < 8; c++) {
+    const int o[3] = { c & 1, c >> 1 & 1, c >> 2 }; const uint32_t h = hash(SEED[k] ^ hash(uint32_t(i[0] + o[0]) + 0x9e3779b9u) ^ hash(uint32_t(i[1] + o[1]) + 0x85ebca6bu) ^ hash(uint32_t(i[2] + o[2]) + 0xc2b2ae35u)), g = hash(h + 0x9e3779b9u); if ((g & 255) > 150) continue;
+    const double d[3] = { u[0] - o[0] - (h & 1023) / 1023.0, u[1] - o[1] - (h >> 10 & 1023) / 1023.0, u[2] - o[2] - (h >> 20 & 1023) / 1023.0 }, t = (g >> 8 & 1023) / 1023.0, age = 0.25 + 0.75 * (g >> 18 & 1023) / 1023.0, rr = 0.09 + 0.22 * t * t, s = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (rr * rr); if (s >= 2.56) continue;
+    const double rad = rr * R / FREQ[k], big = step(400, 3000, rad), D = 0.28 + (0.13 - 0.28) * big, w = (2.56 - s) / 1.56; r += rad * age * (s < 1 ? (D + 0.06) * s - D + 0.07 * big * std::exp(-28 * s) : 0.06 * w * w);
+  }
+  return r;
+}
+inline double moonHeight(D3 n, bool broad) {
+  static constexpr int C[11] = { 4, 5, 6, 15, 16, 17, 18, 19, 20, 21, 22 }; const double a = noise(0, n), b = noise(1, n), n2 = noise(2, n), n3 = noise(3, n), m = step(-0.06, 0.34, 0.50 * a + 0.50 * b + 0.34 * n2 + 0.17 * n3); double y = 260 * a + 130 * b + (55 * n2 + 18 * n3) * (1 - 0.7 * m) - 260 * m;
+  for (int c = 0; c < (broad ? 7 : 11); c++) y += craters(C[c], n) * (c < 3 ? 1 - 0.75 * m : c < 5 ? 1 - 0.4 * m : 1); if (!broad) { const double A[4] = { 0.30, 0.09, 0.045, 0.012 }; for (int k = 0; k < 4; k++) y += A[k] * noise(7 + k, n); } return y + MOONUP;
+}
 // height of the untouched ground over the sea (m). broad: without the small bumps. bare: without waterfalls
 inline double height(D3 n, bool broad = false, bool bare = false) {
+  if (body) return moonHeight(n, broad);
   constexpr double A[7] = { 170.667, 85.333, 42.667, 21.333, 28, 10, 3 }; double raw = 0, o[7]; for (int k = 0; k < 7; k++) raw += A[k] * (o[k] = noise(k, n)); double high = 0;
   { const double c = noise(22, n); raw += 9 * (0.33 - std::sqrt(c * c + 0.01)) * std::exp(-raw * raw / 300); }   // coves
   double y = raw * (1 + 1.2 * std::exp(-raw * raw / 16));
@@ -63,10 +83,10 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
 struct Chart {
   D3 X, N, Z; uint64_t id = 0;
   static Chart of(D3 n) {
-    const double a[3] = { std::fabs(n.x), std::fabs(n.y), std::fabs(n.z) }; const int ax = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2; const double v[3] = { n.x, n.y, n.z }, m = a[ax]; const int face = ax * 2 + (v[ax] < 0); constexpr int M = 192;
+    const double a[3] = { std::fabs(n.x), std::fabs(n.y), std::fabs(n.z) }; const int ax = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2; const double v[3] = { n.x, n.y, n.z }, m = a[ax]; const int face = ax * 2 + (v[ax] < 0); const int M = body ? 51 : 192;   // squares of about 980 m on both
     auto bin = [&](double q) { return std::clamp((int)std::floor((std::atan(q) / (PI / 4) * 0.5 + 0.5) * M), 0, M - 1); }; const int i = bin(v[(ax + 1) % 3] / m), j = bin(v[(ax + 2) % 3] / m);
     double c[3]; c[ax] = v[ax] < 0 ? -1 : 1; c[(ax + 1) % 3] = std::tan(((i + 0.5) / M * 2 - 1) * PI / 4); c[(ax + 2) % 3] = std::tan(((j + 0.5) / M * 2 - 1) * PI / 4);
-    Chart k; k.N = unit({ c[0], c[1], c[2] }); const D3 h = std::fabs(k.N.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 }; k.X = unit(h - k.N * dot(h, k.N)); k.Z = cross(k.X, k.N); k.id = uint64_t(face) << 32 | uint64_t(i) << 16 | uint64_t(j) | 1ull << 40; return k;
+    Chart k; k.N = unit({ c[0], c[1], c[2] }); const D3 h = std::fabs(k.N.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 }; k.X = unit(h - k.N * dot(h, k.N)); k.Z = cross(k.X, k.N); k.id = uint64_t(face) << 32 | uint64_t(i) << 16 | uint64_t(j) | 1ull << 40 | uint64_t(body) << 41; return k;
   }
   D3 dir(double x, double z) const { return unit(N + X * (x / R) + Z * (z / R)); }
   void at(D3 n, double& x, double& z) const { const double q = R / dot(n, N); x = dot(n, X) * q; z = dot(n, Z) * q; }
@@ -123,12 +143,14 @@ inline Fall findFall(const Chart& c) {
   }
   return best;
 }
+// go over to the other body's numbers. Where you are has to be worked out anew afterwards
+inline void toBody(int b) { body = b; R = b ? RMOON : RPLANET; FREQ = b ? FMOON : FPLANET; falls.clear(); }
 using Tile = std::array<uint32_t, 128>;   // 8 x 8 cells: height over the sea, materials
 struct Key { uint64_t chart; int32_t x, z; bool operator==(const Key& o) const { return chart == o.chart && x == o.x && z == o.z; } };
 struct KeyHash { size_t operator()(const Key& k) const { uint64_t h = k.chart * 0x9E3779B97F4A7C15ull ^ (uint64_t(uint32_t(k.x)) << 32 | uint32_t(k.z)); h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; return size_t(h ^ h >> 32); } };
 
 struct World {
-  Chart chart; double datum = 0; int win[2] = {}; bool on = false; D3 sun0{ 0, 1, 0 };   // sun0: where the sun stands over the globe
+  Chart chart; double datum = 0; int win[2] = {}; bool on = false; D3 drift; D3 sun0{ 0, 1, 0 };   // sun0: where the sun stands over the globe. drift: how far the wind has carried the clouds, in radii
   std::unordered_map<Key, Tile, KeyHash> kept;   // ground that is not as nature made it. Tiles inside the window have their truth on the GPU
   Wood wood; std::wstring file; bool dirty = false; double wavePhase[6] = {}; D3 waveDir[6];
   World() { const double a[6] = { 0.4, 1.3, 2.5, 3.9, 5.1, 0.9 }, y[6] = { 0.25, -0.5, 0.55, -0.2, 0.7, -0.75 }; for (int i = 0; i < 6; i++) { const double c = std::sqrt(1 - y[i] * y[i]); waveDir[i] = { c * std::cos(a[i]), y[i], c * std::sin(a[i]) }; } }
@@ -136,19 +158,20 @@ struct World {
   // the waterfalls of this local map and the ones beside it, the nearest first
   std::unordered_map<uint64_t, Fall> known; D3 fallsAt{ 9, 9, 9 };
   bool lookForFalls(D3 n) {
+    if (body) return false;
     const D3 m = n - fallsAt; if (dot(m, m) < (60 / R) * (60 / R)) return false; fallsAt = n; const D3 h = std::fabs(n.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 }, x = unit(h - n * dot(h, n)), z = cross(x, n); std::vector<Fall> all; std::vector<uint64_t> ids;
     for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { const Chart c = Chart::of(unit(n + x * (i * 1000 / R) + z * (j * 1000 / R))); if (std::find(ids.begin(), ids.end(), c.id) != ids.end()) continue; ids.push_back(c.id); auto it = known.find(c.id); if (it == known.end()) it = known.emplace(c.id, findFall(c)).first; if (it->second.is) all.push_back(it->second); }
     std::sort(all.begin(), all.end(), [&](const Fall& a, const Fall& b) { const D3 p = a.n - n, q = b.n - n; return dot(p, p) < dot(q, q); }); if (all.size() > 4) all.resize(4); falls = all; return true;
   }
-  void fill(Gpu& g, double x, double z, double alt, double time, double azHalf) const {
+  void fill(Gpu& g, double x, double z, double alt, double azHalf) const {
     auto put = [](float* to, D3 v) { to[0] = (float)v.x; to[1] = (float)v.y; to[2] = (float)v.z; }; const D3 n = chart.dir(x, z); D3 cx, cz; chart.axes(n, cx, cz);
     put(g.X, chart.X); put(g.N, chart.N); put(g.Z, chart.Z); put(g.cx, cx); put(g.cn, n); put(g.cz, cz); put(g.cd, n - chart.N); g.R_ = (float)R; g.sea = (float)-datum; g.alt = (float)alt; g.y0 = -(float)std::sqrt(std::max(0.0, 1 - std::pow(R / (R + std::max(alt, 0.0)), 2))); g.dark = (float)step(2500, 16000, alt);
-    g.falls[0] = alt < 4000 ? (int32_t)falls.size() : 0; g.falls[1] = 0; g.falls[2] = height(n, true) > 18; for (size_t i = 0; i < falls.size(); i++) { const Fall& q = falls[i]; const D3 d = q.n - chart.N, e = q.n - n; float* p = g.fall[i]; put(p, d); p[3] = (float)q.top; put(p + 4, q.f); p[7] = (float)q.run; put(p + 8, q.r); p[11] = float(std::sqrt(dot(e, e)) * R); if (i == 0 && p[11] < 75) g.falls[1] = 1; }
+    g.falls[0] = alt < 4000 ? (int32_t)falls.size() : 0; g.falls[1] = 0; g.falls[2] = height(n, true) > 18; g.falls[3] = body; for (size_t i = 0; i < falls.size(); i++) { const Fall& q = falls[i]; const D3 d = q.n - chart.N, e = q.n - n; float* p = g.fall[i]; put(p, d); p[3] = (float)q.top; put(p + 4, q.f); p[7] = (float)q.run; put(p + 8, q.r); p[11] = float(std::sqrt(dot(e, e)) * R); if (i == 0 && p[11] < 75) g.falls[1] = 1; }
     static const double CF[4] = { 720, 144, 42857, 16667 }; (void)CF;
-    for (int k = 0; k < OCT; k++) { const D3 drift = k >= 15 && k < 21 ? D3{ 0.6, 0.35, 0.7 } * (time * 9.0 / R) : D3{}; const D3 v = (chart.N + drift) * FREQ[k]; const double b[3] = { std::floor(v.x), std::floor(v.y), std::floor(v.z) }; for (int i = 0; i < 3; i++) g.I[k][i] = (int32_t)b[i]; g.F[k][0] = float(v.x - b[0]); g.F[k][1] = float(v.y - b[1]); g.F[k][2] = float(v.z - b[2]); g.f[k] = (float)FREQ[k]; }
+    for (int k = 0; k < OCT; k++) { const D3 drift = !body && k >= 15 && k < 21 ? this->drift : D3{}; const D3 v = (chart.N + drift) * FREQ[k]; const double b[3] = { std::floor(v.x), std::floor(v.y), std::floor(v.z) }; for (int i = 0; i < 3; i++) g.I[k][i] = (int32_t)b[i]; g.F[k][0] = float(v.x - b[0]); g.F[k][1] = float(v.y - b[1]); g.F[k][2] = float(v.z - b[2]); g.f[k] = (float)FREQ[k]; }
     static const double T[6] = { 7.1, 5.6, 4.4, 3.5, 2.8, 2.2 }; for (int i = 0; i < 6; i++) { const double k = 2 * PI / (T[i] * 8.86) * R; put(g.D[i], waveDir[i]); g.kR[i] = (float)k; g.ph[i] = (float)std::fmod(k * dot(waveDir[i], chart.N) + 1.7 * i, 2 * PI); }
     // rings: 5 cm apart under your feet, then even on screen to the farthest hill that can stick out over the horizon
-    const double over = std::max(0.0, alt - std::max(0.0, height(n, true))), top = std::max(alt, 0.0) + 2, far_ = std::min(R * (std::acos(R / (R + top)) + std::acos(R / (R + 1100))), R * 3.0), A = std::clamp(10 * std::max(1.0, over / 4), 10.0, far_ * 0.2), near_ = std::log(std::min(far_ * 0.6, std::max(6 * A, 60.0)) / A) / 90; g.ring[0] = (float)A; g.ring[1] = (float)near_; g.ring[2] = float((std::log(far_ / A) - near_ * 90) / 70); g.ring[3] = (float)(1 + 1.4 * step(150, 2500, over)); (void)azHalf;
+    const double over = std::max(0.0, alt - std::max(0.0, height(n, true))), top = std::max(alt, 0.0) + 2, far_ = std::min(R * (std::acos(R / (R + top)) + std::acos(R / (R + (body ? 3400 : 1100)))), R * 3.0), A = std::clamp(10 * std::max(1.0, over / 4), 10.0, far_ * 0.2), near_ = std::log(std::min(far_ * 0.6, std::max(6 * A, 60.0)) / A) / 90; g.ring[0] = (float)A; g.ring[1] = (float)near_; g.ring[2] = float((std::log(far_ / A) - near_ * 90) / 70); g.ring[3] = (float)(1 + 1.4 * step(150, 2500, over)); (void)azHalf;
   }
 
   // file: "AVP2", seed, how many, then per tile its chart, place and cells

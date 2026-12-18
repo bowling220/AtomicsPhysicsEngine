@@ -21,6 +21,7 @@ struct Sound {
   // levels, 0 to about 1, set by the game once a frame
   std::atomic<float> crashL{ 0 }, crashR{ 0 }, fizzL{ 0 }, fizzR{ 0 }, hissL{ 0 }, hissR{ 0 }, under{ 0 }, dig{ 0 };
   // events: strength, taken by the sound thread
+  std::atomic<float> wind{ 0 }, rain{ 0 }, thunder{ 0 };   // the first two are levels, thunder is an event
   std::atomic<float> boom{ 0 }, rock{ 0 }, thud{ 0 }, splash{ 0 }, step{ 0 }; std::atomic<bool> stepWet{ false };
 
   // reads assets/sound: splash_01.wav to splash_15.wav and flow_01.wav to flow_03.wav, 16 bit mono at 44100 Hz.
@@ -50,6 +51,8 @@ struct Sound {
     if (float e = thud.exchange(0); e > 0) { ring(70 + 40 * rnd(), e * 0.5f, 0.06f, -0.3f, 0.5f); burst = std::max(burst, e * 0.3f); }
     if (float e = splash.exchange(0); e > 0) { spl = std::min(1.2f, spl + 0.3f * e); play(&splashes[pick(15)], std::min(2.6f, 1.0f + 2.0f * e), 1.12f - 0.3f * e + 0.12f * rnd(), 0.35f + 0.3f * rnd()); plop = std::min(12.f, plop + e * 8); }
     if (float e = step.exchange(0); e > 0) { foot = e; footWet = stepWet; footT = 0; if (footWet) plop += 4; }
+    if (float e = thunder.exchange(0); e > 0) { roll = e; rollT = 0; for (auto& c : clap) c = rnd(); }
+    const float windTo = wind, rainTo = rain;
     for (int i = 0; i < n; i++) {
       for (int k = 0; k < 8; k++) lv[k] += (want[k] - lv[k]) * dt * 9;
       const float wl = noise(), wr = noise(), u = lv[6]; float l = 0, r = 0;
@@ -62,6 +65,18 @@ struct Sound {
       if (plop > 0 && rnd() < plop * 3 * dt) { static const int drops[5] = { 5, 8, 9, 13, 14 }; play(&splashes[drops[pick(5)]], 0.08f + 0.12f * rnd(), 1.25f + 0.4f * rnd(), 0.25f + 0.5f * rnd()); plop -= 1; } plop = std::max(0.f, plop - dt * 4);
       // water running up the sand near you: two recorded streams, louder the more is moving
       { const float m = std::min(1.f, 1.2f * (lv[4] + lv[5])); flowLv += (m - flowLv) * dt * 3; for (auto& v : stream) { v.amp = 0.45f * flowLv; const float x = v.next(); l += x * (1 - v.pan); r += x * v.pan; } }
+      // wind: noise through a soft band that wanders up and down with the gusts. No steady hiss in it
+      windLv += (windTo - windLv) * dt * 0.8f; rainLv += (rainTo - rainLv) * dt * 1.2f;
+      if (windLv > 0.004f) {
+        for (int s = 0; s < 2; s++) { gustT[s] -= dt; if (gustT[s] <= 0) { gustT[s] = 0.7f + 2.2f * rnd(); gustTo[s] = rnd(); } gust[s] += (gustTo[s] - gust[s]) * dt * 1.1f;
+          const float f = 110 + 420 * windLv * (0.4f + gust[s]), c = cut(f); float* p = air[s]; p[0] += ((s ? wr : wl) - p[0]) * c; p[1] += (p[0] - p[1]) * c; p[2] += (p[1] - p[2]) * c * 0.25f; (s ? r : l) += (p[1] - p[2]) * windLv * (0.5f + 1.5f * gust[s]) * 2.6f; } }
+      // rain: a dull patter out of many small soft drops, and a low bed under it
+      if (rainLv > 0.004f) {
+        for (int s = 0; s < 2; s++) { if (rnd() < (40 + 500 * rainLv) * dt) pat[s] += (0.25f + rnd() * rnd()) * 0.9f; pat[s] *= 1 - dt * 190; float* p = wetN[s]; p[0] += ((s ? wr : wl) - p[0]) * cut(1500); p[1] += (p[0] - p[1]) * cut(1100); p[2] += (p[1] - p[2]) * cut(160); (s ? r : l) += (p[1] - p[2]) * rainLv * (0.30f + 2.2f * pat[s]); } }
+      // thunder: a crack if it is near, then claps that roll on, each from another part of the stroke
+      if (roll > 0) {
+        rollT += dt; float e = 0; for (int k = 0; k < 6; k++) { const float t = rollT - clap[k] * (1.2f + 2.4f * (1 - roll)) * (k > 0); if (t > 0) e += std::min(1.f, t * 25) * std::exp(-t * (1.1f + 0.8f * clap[(k + 1) % 6])) * (k ? 0.45f : 0.8f); }
+        const float c = cut(60 + 260 * roll * std::exp(-rollT * 1.4f)); low2[0] += (wl - low2[0]) * c; low2[1] += (low2[0] - low2[1]) * c; const float x = low2[1] * e * roll * 9 + (mid[0] - mid[1]) * roll * roll * 1.6f * std::exp(-rollT * 14); l += x; r += x * 0.9f; if (rollT > 12) roll = 0; }
       for (auto& v : plays) if (v.s) { const float x = v.next(); l += x * (1 - v.pan); r += x * v.pan; }
       // splash, knocks, digging, steps: short shaped noise
       mid[0] += (wl - mid[0]) * cut(2200); mid[1] += (mid[0] - mid[1]) * cut(350); const float band = mid[0] - mid[1]; spl *= 1 - dt * 5; burst *= 1 - dt * 45; float b = band * (1.6f * spl + 1.2f * burst); gritt += (rnd() - gritt) * cut(60); b += (wr - hp[1]) * 0.5f * lv[7] * gritt;
@@ -95,6 +110,7 @@ private:
       p += 8 + len + (len & 1); }
   }
   struct Voice { float f = 0, amp = 0, len = 1, up = 0, ph = 0, pan = 0.5f; } voice[48]; int next = 0; uint32_t seed = 2463534242u;
+  float windLv = 0, rainLv = 0, gust[2] = {}, gustTo[2] = {}, gustT[2] = {}, air[2][3] = {}, pat[2] = {}, wetN[2][3] = {}, roll = 0, rollT = 0, clap[6] = {}, low2[2] = {};
   float lv[8] = {}, low[2][2] = {}, hp[2] = {}, mid[2] = {}, out1[2] = {}, out2[2] = {}, slow = 0, gritt = 0, burst = 0, spl = 0, plop = 0, foot = 0, footT = 0; bool footWet = false;
   HWAVEOUT out = nullptr; HANDLE ready = nullptr; WAVEHDR head[BLOCKS] = {}; int16_t pcm[BLOCKS][BLOCK * 2] = {}; std::thread th; std::atomic<bool> on{ false };
   float rnd() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return (seed >> 8) / 16777216.0f; }

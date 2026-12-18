@@ -15,6 +15,7 @@ float cloudThick(vec3 P, float far) {   // P from the planet's middle, in the ca
 float hg(float m, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * m, 1.5)); }
 // light that a bit of cloud of thickness d at P sends to the eye, h: how high in the cloud. The second term of Ts: light that has bounced about inside
 vec3 cloudGlow(vec3 P, float d, float h, vec3 S, vec3 light, vec3 amb, float ph) {
+  light = grey(light) * (1.0 - 0.60 * pc.g.weather.y); amb = grey(amb);   // rain clouds are thick: little comes through
   float way = 0.0, s = 45.0; for (int k = 0; k < 4; k++) { way += cloudThick(P + S * s, -1.0) * s; s *= 2.0; } way *= CTHICK; float Ts = exp(-way) + 0.28 * exp(-0.22 * way);
   return light * (Ts * ph * (1.0 - 0.45 * exp(-d * 6.0)) * 0.95 + 0.15 * exp(-0.10 * way)) + amb / (4.0 * PI) * (1.35 + 1.5 * h);
 }

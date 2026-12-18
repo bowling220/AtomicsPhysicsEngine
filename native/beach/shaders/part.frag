@@ -8,7 +8,7 @@ void main() {
   if (vKind > 5.9) {                   // a puff of dust: thick where it starts, then thin and wide
     float q = dot(vQ, vQ); if (q > 1.0) discard; float m = (vKind - 6.0), n = 0.55 * vnoise(vQ * 1.7 + float(vI) * 3.1) + 0.45 * vnoise(vQ * 4.1 + float(vI) * 1.7), low = smoothstep(0.0, 0.10, vP.y - sandAt(vP.xz).x);
     float a = (1.0 - q) * (1.0 - q) * smoothstep(0.15, 0.75, n) * smoothstep(0.0, 0.06, vA) * pow(1.0 - clamp(vA, 0.0, 1.0), 1.5) * (vKind > 6.92 ? 0.40 : 0.26) * low; if (a < 0.004) discard;
-    vec3 c = m > 0.92 ? vec3(0.85) : m < 0.1 ? (MAP == 2 ? mix(vec3(0.62, 0.50, 0.35), vec3(0.82, 0.86, 0.92), snowHere(vP.y - PL.sea)) : vec3(0.62, 0.50, 0.35)) : m < 0.45 ? vec3(0.36, 0.26, 0.17) : vec3(0.42, 0.39, 0.35); float mu = max(dot(normalize(vP - pc.g.cam), pc.g.sun), 0.0);
+    vec3 c = m > 0.92 ? vec3(0.85) : m < 0.1 ? (MAP == 2 ? mix(vec3(0.62, 0.50, 0.35), vec3(0.82, 0.86, 0.92), snowHere(vP.y - PL.sea)) : vec3(0.62, 0.50, 0.35)) : m < 0.45 ? vec3(0.36, 0.26, 0.17) : vec3(0.42, 0.39, 0.35); if (LUNA) c = vec3(0.24); float mu = max(dot(normalize(vP - pc.g.cam), pc.g.sun), 0.0);
     px = 0.05; float lit = sunVisible(vP.xz, vP.y, -1); o = vec4(finish(c / PI * (sunlight() * lit * (0.42 + 0.9 * mu * mu * mu) + ambient()), vP), a); return;
   }
   px = max(length(dFdx(vP)), length(dFdy(vP))) * pc.g.jit.z; bool water = vKind < 1.5; float n = water ? 3.5 : 3.0; vec2 g = (vQ + 1.0) * n; ivec2 c = ivec2(floor(g)); vec3 h = hash3(c + ivec2(vI * 7, vI), 12);
@@ -16,5 +16,6 @@ void main() {
   vec3 S = pc.g.sun, sun = sunlight(), amb = ambient(), col; float a = drop;
   if (water) { col = vec3(0.85) / PI * (sun * (0.35 + 0.3 * max(S.y, 0.0)) + amb); col += sun * 0.5 * smoothstep(0.35, 0.0, length(d - vec2(0.3, -0.3) * r) / r) * drop; a = max(drop * 0.7, exp(-3.0 * q) * 0.13 * step(q, 1.0)); }
   else col = (vKind < 2.5 ? (MAP == 2 ? mix(vec3(0.60, 0.47, 0.31), SNOWC, snowHere(vP.y - PL.sea)) : vec3(0.60, 0.47, 0.31)) : vKind < 3.5 ? DIRT : vKind < 4.5 ? mix(vec3(0.24, 0.23, 0.22), vec3(0.42, 0.38, 0.33), h.x) : mix(DIRT, MOSS, step(0.45, h.x))) * (0.7 + 0.6 * h.y) / PI * (sun * 0.7 * sunVisible(vP.xz, vP.y, -1) + amb);
+  if (LUNA && !water) col = vec3(dot(col, vec3(0.3, 0.6, 0.1))) * 0.55;
   if (a < 0.01) discard; o = vec4(finish(col, vP), a);
 }

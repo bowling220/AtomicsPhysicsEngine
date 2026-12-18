@@ -38,7 +38,8 @@ vec3 dome(V4 T, int W, int H, vec3 d) {     // a table over the sky: direction r
 }
 vec3 skyAt(vec3 d) { return dome(pc.g.SKY, SKW, SKH, d); }
 vec3 skyR(vec3 d) { return dome(pc.g.SKC, SCW, SCH, d); }   // with clouds, from a table made once a frame: for reflections
-vec3 ambient() { return pc.g.SKY.d[SKW * SKH].rgb; }
+vec3 ambient0() { return pc.g.SKY.d[SKW * SKH].rgb; }   // without lightning, for what is kept over several frames
+vec3 ambient() { return ambient0() + vec3(0.80, 0.95, 1.30) * 0.8 * pc.g.weather.w; }
 float cloudy = 1.0;                    // what the clouds let through of it at the place being drawn
 vec3 sunlight() { return pc.g.SKY.d[SKW * SKH + 1].rgb * cloudy; }
 
@@ -58,14 +59,15 @@ vec3 airAlongFrom(float alt, vec3 S, vec3 D, float dist, int n, out vec3 T) {   
   return 20.0 * sum;
 }
 vec3 airAlong(vec3 D, float dist, int n, out vec3 T) {
-  if (dist < 4.0) { T = vec3(1.0); return vec3(0.0); } vec3 c = airAlongFrom(PL.alt, pc.g.day.xyz, D, dist, n, T); float night = smoothstep(0.06, -0.16, pc.g.day.y) * (1.0 - PL.dark);
+  if (dist < 4.0 || LUNA) { T = vec3(1.0); return vec3(0.0); } vec3 c = airAlongFrom(PL.alt, pc.g.day.xyz, D, dist, n, T); float night = smoothstep(0.06, -0.16, pc.g.day.y) * (1.0 - PL.dark);
   if (night > 0.0) c += vec3(0.012, 0.021, 0.042) * night * (0.75 + 0.8 * pc.g.day.w) * (1.0 - exp(-dist * 0.00025)) * (0.75 + 0.6 * pow(1.0 - clamp(D.y, 0.0, 1.0), 3.0));   // air lit by stars and moon
   return c;
 }
 // daylight and sunlight on level ground where the sun stands at height mu, from a table made once (sky.comp, k = 3)
 vec3 litTab(int at, float mu) { float x = clamp((mu + 0.3) / 1.3, 0.0, 1.0) * 31.0; int i = min(int(x), 30); return mix(pc.g.SKY.d[at + i].rgb, pc.g.SKY.d[at + i + 1].rgb, x - float(i)); }
-vec3 litAmb(float mu) { return litTab(SKW * SKH + 2, mu); }
-vec3 litSun(float mu) { return litTab(SKW * SKH + 34, mu); }
+vec3 grey(vec3 c) { return mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))) * vec3(0.95, 1.0, 1.07), 0.85 * pc.g.weather.y); }   // light that has come through thick cloud has lost its colour
+vec3 litAmb(float mu) { return LUNA ? vec3(0.30, 0.33, 0.38) + 1.9 * max(mu, 0.0) : grey(litTab(SKW * SKH + 2, mu)) * (1.0 + 0.30 * pc.g.weather.y); }   // the moon: light of the planet and of the ground round about
+vec3 litSun(float mu) { return LUNA ? vec3(20.0, 19.4, 18.4) * smoothstep(-0.02, 0.01, mu) : litTab(SKW * SKH + 34, mu); }
 // fair-weather clouds in a shell 1.8 km up, the same ones from below and from space
 const float CLOUDY = 1800.0;
 // clouds moved by hand: what is seen at dl belongs to the place this returns; less: how much thinner, so that a moved cloud ends before its neighbours begin
@@ -75,7 +77,7 @@ vec3 cloudFrom(vec3 dl, out float less) {
   for (int i = 0; i < n; i++) less = max(less, 1.6 * smoothstep(1.0, 0.55, length(dl - pc.g.cloudA[i].xyz) * PL.R / pc.g.cloudA[i].w)); return dl;
 }
 vec4 cloudOver(vec3 D, float dist, out float lit) {
-  lit = 1.0; float Rc = PL.R + CLOUDY, b = D.y * (PL.R + PL.alt), c = (PL.alt - CLOUDY) * (2.0 * PL.R + PL.alt + CLOUDY), q = b * b - c; if (q <= 0.0) return vec4(0.0); q = sqrt(q);
+  lit = 1.0; if (LUNA) return vec4(0.0); float Rc = PL.R + CLOUDY, b = D.y * (PL.R + PL.alt), c = (PL.alt - CLOUDY) * (2.0 * PL.R + PL.alt + CLOUDY), q = b * b - c; if (q <= 0.0) return vec4(0.0); q = sqrt(q);
   float t = c < 0.0 ? (b > 0.0 ? -c / (b + q) : q - b) : c / (q - b); if (c >= 0.0 && b >= 0.0 || t <= 0.0 || t > dist) return vec4(0.0);
   vec3 l = vec3(D.x * t, PL.alt - CLOUDY + D.y * t, D.z * t) / Rc, up = vec3(l.x, 1.0 + l.y, l.z), dl = PL.cd + PL.cx * l.x + PL.cn * l.y + PL.cz * l.z; float cosT = abs(dot(up, D)), foot = max(t * 0.0012 / max(cosT, 0.08), 1.0);
   float less; dl = cloudFrom(dl, less); vec3 sunW = PL.cx * pc.g.day.x + PL.cn * pc.g.day.y + PL.cz * pc.g.day.z; float n = 0.5 - less, a = 0.36, slope = 0.0, wide = planetNoise(O_CLOUD, dl).x;
@@ -91,24 +93,31 @@ vec4 cloudDome(vec3 d) {
   return mix(mix(pc.g.CLD.d[O + x0 + CDW * y], pc.g.CLD.d[O + x1 + CDW * y], fx), mix(pc.g.CLD.d[O + x0 + CDW * (y + 1)], pc.g.CLD.d[O + x1 + CDW * (y + 1)], fx), fy);
 }
 vec4 clouds(vec3 D, float dist, out float lit) {   // light already times cover
+  if (LUNA) { lit = 1.0; return vec4(0.0); }
   float flat_ = pc.g.opt[8].w > 0.5 ? smoothstep(700.0, 1200.0, PL.alt) : 1.0; vec4 c = vec4(0.0); lit = 1.0; if (flat_ > 0.0) { c = cloudOver(D, dist, lit); c.rgb *= c.a; } if (flat_ < 1.0) c = mix(dist > 1e6 ? cloudDome(D) : vec4(0.0), c, flat_); return c;
 }
 // what the eye itself sees: while the cloud pass is at work (near the clouds) the pictures of them below give way to it
 vec4 cloudsSeen(vec3 D, float dist, out float lit) {
+  if (LUNA) { lit = 1.0; return vec4(0.0); }
   if (pc.g.opt[9].x <= 0.0) return clouds(D, dist, lit); lit = 1.0; if (PL.alt < 720.0) return dist > 1e6 ? cloudDome(D) * smoothstep(700.0, 560.0, PL.alt) : vec4(0.0);
   float k = smoothstep(10000.0, 13000.0, PL.alt); if (k <= 0.0) return vec4(0.0); vec4 c = cloudOver(D, dist, lit); c.rgb *= c.a; return c * k;
 }
 // how much of the sun or moon the clouds leave at P. Near you from a map made every frame, far away from the formula
 vec2 cloudMid() { return (floor((pc.g.cam.xz + pc.g.sun.xz / max(pc.g.sun.y, 0.2) * CLOUDY) / CSM) - float(CSN / 2)) * CSM; }
-float cloudThrough(vec3 dl) { float less; dl = cloudFrom(dl, less); float wide = planetNoise(O_CLOUD, dl).x; return 1.0 - 0.78 * smoothstep(0.56, 0.86, cloudField(dl, 1, 5) - less + 0.42 * wide + 0.35 * pc.g.opt[3].y); }
+float cloudThrough(vec3 dl) { float less; dl = cloudFrom(dl, less); float wide = planetNoise(O_CLOUD, dl).x; return 1.0 - (0.78 + 0.18 * pc.g.weather.y) * smoothstep(0.56, 0.86, cloudField(dl, 1, 5) - less + 0.42 * wide + 0.35 * pc.g.opt[3].y); }
 float cloudLight(vec3 P) {
-  if (MAP != 2 || PL.alt > 9e5) return 1.0; vec2 q = P.xz + pc.g.sun.xz / max(pc.g.sun.y, 0.2) * max(CLOUDY - (P.y - PL.sea), 0.0), c = (q - cloudMid()) / CSM - 0.5; ivec2 i = ivec2(floor(c)); vec2 t = c - vec2(i);
+  if (MAP != 2 || PL.alt > 9e5 || LUNA) return 1.0; vec2 q = P.xz + pc.g.sun.xz / max(pc.g.sun.y, 0.2) * max(CLOUDY - (P.y - PL.sea), 0.0), c = (q - cloudMid()) / CSM - 0.5; ivec2 i = ivec2(floor(c)); vec2 t = c - vec2(i);
   if (any(lessThan(i, ivec2(0))) || any(greaterThan(i, ivec2(CSN - 2)))) return cloudThrough(stepAt(q)); int k = i.x + CSN * i.y; V4 b = pc.g.CLD; return mix(mix(b.d[k].x, b.d[k + 1].x, t.x), mix(b.d[k + CSN].x, b.d[k + CSN + 1].x, t.x), t.y);
 }
 // mist that lies low over water and hollows, thickest while the sun is low. It thins out upwards, so the way through it has a formula
-vec4 mist(vec3 D, float dist) {
+vec4 mistLow(vec3 D, float dist) {
   const float H = 16.0; float alt = max(PL.alt, 0.0); if (alt > 600.0) return vec4(0.0); float S = pc.g.day.y, k = mix(0.00012, 0.0011, smoothstep(0.50, 0.06, S)), e = D.y / H, L = min(dist, 2500.0), way = abs(e * L) < 1e-3 ? L : (1.0 - exp(-clamp(e * L, -40.0, 40.0))) / e, a = 1.0 - exp(-k * pc.g.opt[3].x * exp(-alt / H) * way);
   float m = dot(D, pc.g.sun), g = 0.70, ph = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * m, 1.5) / (4.0 * PI); return vec4(ambient() / PI * 1.05 + pc.g.SKY.d[SKW * SKH + 1].rgb * (0.03 + 0.55 * ph), min(a, 0.85));
+}
+// and rain, which hides what is far away, up to the clouds it falls from
+vec4 mist(vec3 D, float dist) {
+  if (LUNA) return vec4(0.0); vec4 m = mistLow(D, dist); float rain = pc.g.weather.x; if (rain <= 0.0) return m; float L = min(dist, 7000.0); if (D.y > 0.01) L = min(L, max(1500.0 - PL.alt, 0.0) / D.y); float a = 1.0 - exp(-0.00075 * rain * L), all = 1.0 - (1.0 - a) * (1.0 - m.a); if (all < 1e-4) return m;
+  return vec4((m.rgb * m.a * (1.0 - a) + grey(ambient()) / PI * 0.68 * a) / all, all);
 }
 float cloudCover(vec3 d, out float lit) {   // fair-weather clouds: layered noise on a plane, lit from the sun's side
   lit = 1.0; if (d.y < 0.02) return 0.0;

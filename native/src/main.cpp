@@ -1262,11 +1262,14 @@ static bool openTerra = true; static bool openImp = false, openGPU = false, open
 static double impSize = 40; static int impMat = 6; static bool impBake = false; static std::string impInfo = "OBJ / STL -> 1 cm voxels -> 2 cm particle body";
 static int spawnN = 2000, psChoice = 0;
 
+// the main menu: one card in the middle. Low windows get a smaller picture
 struct LaunchLayout {
-  int w, h, x, y, cw, ch;
-  LaunchLayout(int W,int H):w(std::clamp(W-32,300,1080)),h(std::clamp(H-24,302,520)),x((W-w)/2),y((H-h)/2),cw((w-76)/3),ch(h-241){}
-  int cardX(int i) const {return x+26+i*(cw+12);}
-  int cardY() const {return y+130;}
+  static constexpr int in = 34;   // from the outer frame to what is in it
+  int w, h, x, y, pw, ph;
+  LaunchLayout(int W,int H):w(std::clamp(H*7/10,std::min(400,W-16),std::max(400,std::min(620,W-16)))),pw(w-2*in) { ph=std::clamp(pw/2,60,std::max(60,H-48-REST)); h=ph+REST; x=(W-w)/2; y=std::max(4,(H-h)/2-10); }
+  static constexpr int REST = 388, HEAD = 180;   // height of everything but the picture, and of what stands above it
+  int cardX() const {return x+in;}
+  int cardY() const {return y+HEAD;}
 };
 static void drawUI(int vpX, int vpY, int vpW, int vpH) {
   ui.begin(winW, winH);
@@ -1299,29 +1302,35 @@ static void drawUI(int vpX, int vpY, int vpW, int vpH) {
     strncat(hudBuf, sb, sizeof hudBuf - strlen(hudBuf) - 1);
   }
   if (inMenu) {
-    if (mapKind == MAP_NONE) { ui.backdrop(winW, winH); ui.rect(0, 0, (float)winW, (float)winH, 0.02f, 0.03f, 0.05f, 0.45f); } else ui.rect(0, 0, (float)winW, (float)winH, 0.02f, 0.03f, 0.05f, 0.72f);
-    const LaunchLayout m(winW,winH);
-    ui.panel(m.x,m.y,m.w,m.h); ui.rect(m.x,m.y,m.w,2,0.30f,0.76f,0.70f);
-    ui.text(m.x+26,m.y+19,"ATOMICS",0.94f,0.98f,1,1,2.1f);
-    ui.text(m.x+28,m.y+60,"PHYSICS SANDBOX",0.42f,0.78f,0.76f);
-    ui.text(m.x+26,m.y+99,"One world",0.94f,0.98f,1,1,1.18f);
+    if (mapKind == MAP_NONE) { ui.backdrop(winW, winH); ui.rect(0, 0, (float)winW, (float)winH, 0.01f, 0.02f, 0.03f, 0.25f); } else ui.rect(0, 0, (float)winW, (float)winH, 0.02f, 0.03f, 0.05f, 0.72f);
+    const LaunchLayout m(winW,winH); const float mid=m.x+m.w*0.5f; const auto A=UI::ACCENT, S=UI::SOFT, T=UI::WHITE;
+    ui.glass(m.x,m.y,m.w,m.h,0.90f,9); ui.wantsMouse=true;
+    ui.text(mid-ui.textW("ATOMICS",3,2)*0.5f,m.y+22,"ATOMICS",T.r,T.g,T.b,1,3,2);
+    ui.text(mid-ui.textW("PHYSICS SANDBOX",1.2f,3)*0.5f,m.y+93,"PHYSICS SANDBOX",A.r,A.g,A.b,1,1.2f,3);
+    ui.divider(m.cardX(),m.y+132,m.pw);
+    ui.text(m.cardX(),m.y+150,"One world, one moon",T.r,T.g,T.b,1,1.2f);
     // The planet is the one map to play. Day at the Beach and Mossbrook are off the menu: their code is the planet's too, and the tests still open them
-    const bool planetHover=ui.over(m.x+26,m.cardY(),m.w-52,m.ch);
-    if(enterPlanet || ui.sceneCard(m.x+26,m.cardY(),m.w-52,m.ch,2,beachmap::loaded(2)?"Return to the Planet":"The Planet","Beaches, dunes, coves, fields and waterfalls: walk, dig, build, or fly up to space")) { enterPlanet=false; openBeach(testRun,2); }
-    ui.cx=m.x+26; ui.cy=m.cardY()+m.ch+12;
-    if (ui.button("Original Room",false)) { hushWorld(); loadMap(MAP_ROOM); }
-    if (mapKind != MAP_NONE && ui.button("Resume (Esc)")) inMenu=false;
-    if (ui.button("Quit",false)) running=false;
-    const char* tip = planetHover ? "Hold LMB pick up sand, let go to drop it   1-4 ground   Space take off, F land   U picture quality   Delete editor" : "Enter or click the card to play   WASD move   M menu   Delete editor";
-    ui.text(m.x+26,m.y+m.h-31,msgT > 0 ? msg.c_str() : tip,0.61f,0.76f,0.82f);
-    { const char* credit = "NVIDIA DLSS by NVIDIA"; ui.text(m.x+m.w-26-ui.textW(credit),m.y+m.h-31,credit,0.61f,0.76f,0.82f); }   // the credit NVIDIA's DLSS licence asks for in a game's credits
+    const bool planetHover=ui.over(m.cardX(),m.cardY(),m.pw,m.ph);
+    if(enterPlanet || ui.sceneCard(m.cardX(),m.cardY(),m.pw,m.ph,2)) { enterPlanet=false; openBeach(testRun,2); }
+    const int under=m.cardY()+m.ph;
+    ui.text(m.cardX(),under+14,beachmap::loaded(2)?"Return to the Planet":"The Planet",T.r,T.g,T.b,1,2);
+    ui.text(m.cardX(),under+51,"Beaches, dunes, fields, storms and waterfalls:\nwalk, dig, build, or fly to the moon",S.r,S.g,S.b);
+    const bool open=mapKind!=MAP_NONE; const int bw=(m.pw-(open?2:1)*14)/(open?3:2); ui.cx=m.cardX(); ui.cy=under+106;
+    if (open) { if (ui.button("Resume",true,bw,54,UI::BACK)) inMenu=false; ui.cx+=8; }
+    if (ui.button(bw<166?"Room":"Original Room",!open,bw,54,UI::CUBE)) { hushWorld(); loadMap(MAP_ROOM); }
+    ui.cx+=8; if (ui.button("Quit",false,bw,54,UI::DOOR)) running=false;
+    const char* tip = planetHover ? "Hold LMB pick up sand   Space twice take off, F land   K weather   U picture quality   Delete editor" : "Enter or click the picture to play   WASD move   M menu   Delete editor";
+    { const char* t=msgT > 0 ? msg.c_str() : tip; const char* credit = "NVIDIA DLSS by NVIDIA"; const float fy=winH-ui.lineH-8.f;   // the credit NVIDIA's DLSS licence asks for in a game's credits
+      if (fy>m.y+m.h) ui.text(14,fy,t,S.r,S.g,S.b);
+      ui.text(m.x+m.w*0.5f-ui.textW(credit)*0.5f,m.y+m.h-9-ui.lineH-6.f,credit,S.r*0.85f,S.g*0.85f,S.b*0.85f); }
     ui.end(); return;
   }
   if (!editor) {
-    if (showHud) { ui.rect(6, 6, 980, 6.0f * ui.lineH + 12, 0, 0, 0, 0.55f); ui.text(12, 10, hudBuf); }
+    if (showHud) { ui.chip(6, 6, 980, 6.0f * ui.lineH + 12, 0.74f); ui.text(12, 10, hudBuf); }
     { ui.rect(winW / 2.f - 1, winH / 2.f - 6, 2, 12, 1, 1, 1, 0.8f); ui.rect(winW / 2.f - 6, winH / 2.f - 1, 12, 2, 1, 1, 1, 0.8f); }
-    if (!captured) { const char* s = "Click to play   (Delete = editor, Esc = release mouse)"; ui.text(winW / 2.f - ui.textW(s) / 2.f, winH / 2.f + 30, s, 1, 1, 1); }
-    ui.text(10, winH - 3.0f * ui.lineH - 6, "M / Esc menu  WASD Shift Space  F fly  LMB grab  RMB throw/place  B block  Q remove  2/3 spawn 1k/5k GPU props  4 clear\nP particles  O SSAO  L contact shadows  V vsync  K screenshot  R reset  T terraform  Delete editor\n5 random prop  N pour water  Y water mode  U clear water  X detonate  Z light fuse (3 s)  J detonate all", 0.8f, 0.85f, 0.9f);
+    if (!captured) { const char* s = "Click to play   (Delete = editor, Esc = release mouse)"; ui.chip(winW / 2.f - ui.textW(s) / 2.f - 10, winH / 2.f + 25, ui.textW(s) + 20.f, ui.lineH + 9.f, 0.7f); ui.text(winW / 2.f - ui.textW(s) / 2.f, winH / 2.f + 30, s, 1, 1, 1); }
+    ui.chip(6, winH - 3.0f * ui.lineH - 14, std::min(880.f, winW - 12.f), 3.0f * ui.lineH + 8, 0.74f);
+    ui.text(14, winH - 3.0f * ui.lineH - 9, "M / Esc menu  WASD Shift Space  F fly  LMB grab  RMB throw/place  B block  Q remove  2/3 spawn 1k/5k GPU props  4 clear\nP particles  O SSAO  L contact shadows  V vsync  K screenshot  R reset  T terraform  Delete editor\n5 random prop  N pour water  Y water mode  U clear water  X detonate  Z light fuse (3 s)  J detonate all", 0.8f, 0.85f, 0.9f);
     ui.end(); return;
   }
   // ---- editor layout: toolbar, right panel, bottom stats
@@ -1345,7 +1354,7 @@ static void drawUI(int vpX, int vpY, int vpW, int vpH) {
       const int rows = 7, rowH = ui.lineH + 10; int y0 = ui.cy, x0 = ui.cx0();
       if (ui.over((float)x0 - 10, (float)y0, (float)ui.cw + 20, (float)rows * rowH) && (int)items.size()>rows && ui.wheel) { const int next=std::clamp(catScroll-ui.wheel,0,(int)items.size()-rows); if(next!=catScroll) ui.wheel=0; catScroll=next; }
       catScroll = std::clamp(catScroll, 0, std::max(0, (int)items.size() - rows));
-      ui.rect((float)x0 - 4, (float)y0 - 2, (float)ui.cw + 8, (float)rows * rowH + 2, 0.10f, 0.11f, 0.13f);
+      ui.rect((float)x0 - 4, (float)y0 - 2, (float)ui.cw + 8, (float)rows * rowH + 2, 0.05f, 0.075f, 0.105f);
       for (int r = 0; r < rows && catScroll + r < (int)items.size(); r++) {
         int i = items[catScroll + r]; auto& e = C.e[i]; ui.cy = y0 + r * rowH; ui.cx = x0;
         auto it = shapeCache.find("prop:" + e.name);
@@ -1355,7 +1364,7 @@ static void drawUI(int vpX, int vpY, int vpW, int vpH) {
       }
       if ((int)items.size() > rows) {   // scrollbar
         float th = (float)rows * rowH, bh = th * rows / items.size(), by = y0 + (th - bh) * catScroll / std::max(1, (int)items.size() - rows);
-        ui.rect((float)(x0 + ui.cw + 2), (float)y0, 3, th, 0.2f, 0.22f, 0.26f); ui.rect((float)(x0 + ui.cw + 1), by, 5, bh, 0.45f, 0.6f, 0.85f);
+        ui.rect((float)(x0 + ui.cw + 2), (float)y0, 3, th, UI::LINE.r, UI::LINE.g, UI::LINE.b); ui.rect((float)(x0 + ui.cw + 1), by, 5, bh, UI::ACCENT.r, UI::ACCENT.g, UI::ACCENT.b);
       }
       ui.cy = y0 + rows * rowH + 4; ui.cx = x0;
       ui.labelf("%zu %s  (wheel scrolls)   5 = random prop", items.size(), C.cats[catTab].c_str());
@@ -2164,7 +2173,7 @@ static void runEditorGrabShot() {
 static void runBeachShots() {
   std::string log; char b[200]; auto put = [&](const char* n, double ms) { snprintf(b, sizeof b, "%-22s %.2f ms/frame (%.0f fps)\n", n, ms, 1000 / ms); log += b; };
   auto frames = [&](int n) { for (int i = 0; i < n && running; i++) { pump(); frame(); } };
-  auto clickScene = [&](int card) { if (card != 2) { openBeach(testRun, card); frames(1); return; } LaunchLayout m(winW,winH); ui.mx=m.cardX(card)+m.cw/2; ui.my=m.cardY()+m.ch/2; ui.mDown=true; ui.mPressed=true; frames(1); ui.mDown=false; ui.mReleased=true; frames(1); };
+  auto clickScene = [&](int card) { if (card != 2) { openBeach(testRun, card); frames(1); return; } LaunchLayout m(winW,winH); ui.mx=m.cardX()+m.pw/2; ui.my=m.cardY()+m.ph/2; ui.mDown=true; ui.mPressed=true; frames(1); ui.mDown=false; ui.mReleased=true; frames(1); };
   frames(3); screenshot(L"native_ui_launcher"); double t0 = now(); const bool moss = wcsstr(GetCommandLineW(), L"moss");
   if (wcsstr(GetCommandLineW(), L" trace")) {
     clickScene(moss ? 1 : 0);
@@ -2180,6 +2189,11 @@ static void runBeachShots() {
   if (const wchar_t* w = wcsstr(GetCommandLineW(), L" trailer")) { const std::wstring only = std::wstring(w + 8) + L" "; const wchar_t* list = only.find_first_of(L"0123456789") == std::wstring::npos ? L"" : only.c_str(); for (int m = 0; m < 3; m++) { clickScene(m); if (beachOn) { log += beachmap::filmTrailer(pump, m, list); closeBeach(); frames(3); } else log += "map did not open FAILED: " + msg; } FILE* f = _wfopen((docsDir() + L"\\trailer.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
   if (wcsstr(GetCommandLineW(), L" loop")) { for (int m = 0; m < 3; m++) { const wchar_t* only[3] = { L" sea", L" moss", L" planet" }; bool some = false; for (auto* o : only) some = some || wcsstr(GetCommandLineW(), o); if (some ? !wcsstr(GetCommandLineW(), only[m]) : m != 2) continue; clickScene(m); if (beachOn) { log += beachmap::testLoop(pump, 12); closeBeach(); frames(3); } else log += "map did not open FAILED: " + msg; } FILE* f = _wfopen((docsDir() + L"\\loop.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
   if (wcsstr(GetCommandLineW(), L" picture")) { clickScene(2); log = beachOn ? beachmap::testPicture(pump) : "The planet FAILED: " + msg; if (beachOn) closeBeach(); FILE* f = _wfopen((docsDir() + L"\\picture.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
+  if (wcsstr(GetCommandLineW(), L" screens")) {   // a picture of every screen
+    auto look = [&](const wchar_t* n) { frames(2); screenshot(n); }; frames(3); look(L"screen_main"); { LaunchLayout m(winW,winH); ui.mx = m.cardX() + 40; ui.my = m.cardY() + m.ph + 130; } look(L"screen_main_over_button"); ui.mx = ui.my = 0;
+    clickScene(2); log = beachOn ? beachmap::testWeather(pump, L" art") : "The planet FAILED: " + msg; if (beachOn) closeBeach(); hushWorld(); loadMap(MAP_ROOM); inMenu = false; frames(30); look(L"screen_room"); editor = true; for (int p = 0; p < 4; p++) { const UI::Workbench pane{winW,winH}; ui.mx = 40; ui.my = pane.top + 12 + p * 38 + 8; ui.mDown = ui.mPressed = true; frames(1); ui.mDown = false; ui.mReleased = true; frames(1); look((L"screen_room_editor" + std::to_wstring(p)).c_str()); } editor = false; inMenu = true; ui.mx = ui.my = 0; look(L"screen_main_resume");
+    FILE* f = _wfopen((docsDir() + L"\\screens.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
+  if (wcsstr(GetCommandLineW(), L" weather")) { clickScene(2); log = beachOn ? beachmap::testWeather(pump, wcsstr(GetCommandLineW(), L" weather") + 8) : "The planet FAILED: " + msg; if (beachOn) closeBeach(); FILE* f = _wfopen((docsDir() + L"\\weather.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
   if (wcsstr(GetCommandLineW(), L" rocks")) { clickScene(2); log = beachOn ? beachmap::testRocks(pump) : "The planet FAILED: " + msg; if (beachOn) closeBeach(); FILE* f = _wfopen((docsDir() + L"\\rocks.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
   if (wcsstr(GetCommandLineW(), L" falls")) { clickScene(2); log = beachOn ? beachmap::testFalls(pump) : "The planet FAILED: " + msg; if (beachOn) closeBeach(); FILE* f = _wfopen((docsDir() + L"\\falls.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
   if (wcsstr(GetCommandLineW(), L" look")) { clickScene(2); log = beachOn ? beachmap::testLook(pump) : "The planet FAILED: " + msg; if (beachOn) closeBeach(); FILE* f = _wfopen((docsDir() + L"\\look.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }

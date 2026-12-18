@@ -14,8 +14,12 @@ void ripples(vec2 p, float strength, out vec2 g, out vec3 H) {
   for (int i = 0; i < 9; i++) {
     float f = float(i), l = 0.95 * pow(0.74, f), k = 2.0 * PI / l, fade = MAP == 2 ? clamp(l / (max(px, pxLong * 0.8) * 5.0) - 0.7, 0.0, 1.0) : clamp(l / (px * 4.0) - 0.5, 0.0, 1.0); if (fade <= 0.0) break;
     float a = 0.35 + sin(f * 2.4 + 1.0) * 1.15; vec2 d = vec2(cos(a), sin(a));
-    float ph = dot(d, p) * k - sqrt(G * k + 7e-5 * k * k * k) * pc.g.time + f * 1.9 + 2.1 * sin(dot(p, vec2(-d.y, d.x)) * k * 0.31 + f), s = 0.030 * strength * fade;
+    float ph = dot(d, p) * k - sqrt(G * k + 7e-5 * k * k * k) * pc.g.time + f * 1.9 + 2.1 * sin(dot(p, vec2(-d.y, d.x)) * k * 0.31 + f), s = 0.030 * strength * fade * clamp(0.4 + 0.12 * pc.g.wind.z, 0.4, 2.0);   // more wind, rougher water
     g += s * cos(ph) * d; H -= s * k * sin(ph) * vec3(d.x * d.x, d.y * d.y, d.x * d.y);
+  }
+  if (pc.g.weather.x > 0.02 && px < 0.03) for (int i = 0; i < 2; i++) {   // rings of raindrops: each square of the water gets one drop after another
+    float cell = i == 0 ? 0.17 : 0.11; vec2 q = p / cell + float(i) * 5.3; ivec2 c = ivec2(floor(q)); vec3 a = hash3(c, 501 + i); float t = pc.g.time * 1.7 + a.z * 9.0, age = fract(t); vec3 h = hash3(c, 511 + i + int(floor(t)) % 4096); if (h.z > 0.85 * pc.g.weather.x) continue;
+    vec2 d = q - vec2(c) - 0.35 - 0.3 * h.xy; float l = length(d), w = (l - 0.35 * age) * 26.0; g += d / max(l, 0.01) * cos(w) * exp(-w * w * 0.10) * (1.0 - age) * (1.0 - age) * 0.30 * strength * clamp(2.0 - px * 70.0, 0.0, 1.0);
   }
 }
 
@@ -34,7 +38,7 @@ float focusAt(vec2 p, float depth) {
 // How much of the sun a body leaves free: follow the ray towards the sun to where it comes closest to the body, and compare that
 // distance with the width of the sun's disc seen from here. No noise, and one answer near and far, so edges are smooth.
 float bodyShade(int id, vec3 o) {
-  Body b = getBody(pc.g.B[pc.b], id); if (b.type == 0) return 1.0; vec3 S = pc.g.sun, c = drawPosition(b) - o; float m = dot(c, S), rb = reach(b), soft = 0.0105 * max(m, 0.0) + 0.8 * px + 0.0015, side = dot(c, c) - m * m;
+  Body b = getBody(pc.g.B[pc.b], id); if (b.type == 0) return 1.0; if (b.type == STICK) b.r.yz *= 0.5; vec3 S = pc.g.sun, c = drawPosition(b) - o; float m = dot(c, S), rb = reach(b), soft = 0.0105 * max(m, 0.0) + 0.8 * px + 0.0015, side = dot(c, c) - m * m;
   if (m < -rb || side > (rb + soft) * (rb + soft)) return 1.0;
   if (b.type == SHOVEL) { float t; vec3 x; return rayBodyAt(b, c + o, o, S, t, x) ? 0.0 : 1.0; }
   mat3 R = rot(b.q); vec3 a = (-c * R) / b.r, e = (S * R) / b.r; float lo = max(0.0, m - rb), hi = m + rb; if (hi <= 0.0) return 1.0; vec4 g = vec4(0.0);
@@ -116,9 +120,9 @@ void bedrock(vec3 o, float rock, float wet, inout vec3 alb, inout vec3 N) {
   alb = mix(alb, c, rock); N = normalize(mix(N, normalize(N - gr * (0.3 + 0.7 * mid) + vec3(0, 1, 0) * 0.35 * (line - 0.5) * mid), rock));
 }
 vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {   // s: from sandAt(); depth: water over this point
-  float wet = s.w, grain = clamp(1.5 - px * 260.0, 0.0, 1.0), fine = clamp(1.5 - px * 60.0, 0.0, 1.0), dry = 1.0 - smoothstep(0.05, 0.45, wet); vec2 g = s.yz;
+  float up0 = MAP == 2 ? s.x - PL.sea : 0.0, wet = max(s.w, mix(0.80, 0.40, smoothstep(2.0, 6.0, up0)) * pc.g.weather.z * (1.0 - snowHere(up0))), grain = clamp(1.5 - px * 260.0, 0.0, 1.0), fine = clamp(1.5 - px * 60.0, 0.0, 1.0), dry = 1.0 - smoothstep(0.05, 0.45, wet); vec2 g = s.yz;
   vec3 made = madeOf(p); float earth = made.x + made.y + made.z; dry *= max(0.0, 1.0 - 1.6 * earth);
-  if (dry > 0.0 && px < 0.05) {        // wind ripples on dry sand
+  if (dry > 0.0 && px < 0.05 && !LUNA) {        // wind ripples on dry sand
     float w = p.x * 46.0 + 5.0 * vnoise(p * 1.7) + 1.5 * sin(p.y * 5.0 + 3.0 * vnoise(p));
     g += vec2(1.0, 0.15) * cos(w) * 0.10 * dry * smoothstep(0.35, 0.7, vnoise(p * 0.6 + 9.0)) * clamp(2.0 - px * 60.0, 0.0, 1.0);
   }
@@ -130,7 +134,7 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {   // s: from sandAt(); depth
   float up_ = MAP == 2 ? s.x - PL.sea : 0.0, snow = MAP == 2 ? snowHere(up_) : 0.0; if (snow > 0.0) alb = mix(alb, SNOWC * (0.94 + 0.10 * h1.z * grain) * (h1.x > 0.985 ? 1.0 + 0.6 * grain : 1.0), snow);
   float open = 1.0; if (earth > 0.015) { vec2 own = s.yz; vec2 fineG = g - own; fineG *= max(0.0, 1.0 - earth); vec2 e = vec2(0.0); earthLook(p, made, wet, alb, e, open); g = own + fineG + e; N = normalize(vec3(-g.x, 1.0, -g.y)); }
   float rock = 0.0; if (MAP == 2 && PL.falls.x > 0) { vec3 dl = stepAt(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) { rock = fallRock(uv, dl) * smoothstep(0.9, 0.5, abs(fallBend(uv.x, uv.y)) < 2.0 && uv.x < -0.5 ? 0.5 : 0.0); if (inWin(p)) rock *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (rock > 0.0) { bedrock(vec3(p.x, s.x - PL.sea, p.y), rock, wet, alb, N); earth = max(earth, rock); } } }
-  if (MAP == 2 && up_ > 18.0 && PL.alt < 4000.0) { earthHere(p); float r = cragOf(up_, length(chartSlope(eHere.mg)) + 0.25 * (vnoise(p * 0.35) - 0.5)); if (inWin(p)) r *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (r > 0.0) { float lie = snow * smoothstep(0.35, 0.75, N.y + 0.5 * (vnoise(p * 1.1) - 0.5)); vec3 was = alb, n0 = N; N = normalize(mix(N, normalize(vec3(-s.y, 1.0, -s.z)), r)); open = mix(open, 1.0, r); bedrock(vec3(p.x, up_, p.y), r, wet, alb, N); alb = mix(alb, was, 0.85 * lie); N = normalize(mix(N, n0, 0.6 * lie)); earth = max(earth, r); rock = max(rock, r); } }
+  if (MAP == 2 && !LUNA && up_ > 18.0 && PL.alt < 4000.0) { earthHere(p); float r = cragOf(up_, length(chartSlope(eHere.mg)) + 0.25 * (vnoise(p * 0.35) - 0.5)); if (inWin(p)) r *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (r > 0.0) { float lie = snow * smoothstep(0.35, 0.75, N.y + 0.5 * (vnoise(p * 1.1) - 0.5)); vec3 was = alb, n0 = N; N = normalize(mix(N, normalize(vec3(-s.y, 1.0, -s.z)), r)); open = mix(open, 1.0, r); bedrock(vec3(p.x, up_, p.y), r, wet, alb, N); alb = mix(alb, was, 0.85 * lie); N = normalize(mix(N, n0, 0.6 * lie)); earth = max(earth, r); rock = max(rock, r); } }
   if (MAP == 0 && abs(p.x - DISC_TARGET.x) < DISC_TARGET_RADIUS + 0.12) {
     float targetZ = DISC_TARGET.y + LENZ * round((pc.g.cam.z - DISC_TARGET.y) / LENZ);
     float r = length(p - vec2(DISC_TARGET.x, targetZ)), aa = max(px, 0.006);
@@ -138,6 +142,9 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {   // s: from sandAt(); depth
     mark = max(mark, 1.0 - smoothstep(0.08, 0.08 + aa, r));
     alb = mix(alb, vec3(0.94, 0.23, 0.038), mark * 0.90);
   }
+  if (LUNA) { float was = footG; footG = max(px, 26.0); eAt = vec2(1e9); earthHere(p); footG = was; eAt = vec2(1e9); alb = moonColour(0.0) * dot(alb, vec3(0.3, 0.6, 0.1)) / 0.49; }
+  else if (pc.g.wind.z > 8.0 && dry > 0.0) {   // loose sand blown along the ground in long thin veils
+    vec2 d = pc.g.wind.xy, q = vec2(dot(p, d) - 1.1 * pc.g.wind.w, dot(p, vec2(-d.y, d.x))); float v = vnoise(vec2(q.x * 0.22, q.y * 1.7 + 0.8 * vnoise(q * 0.3))) * 0.65 + vnoise(vec2(q.x * 0.9, q.y * 7.0)) * 0.35; alb = mix(alb, vec3(0.72, 0.60, 0.43), 0.55 * dry * smoothstep(0.50, 0.80, v) * smoothstep(8.0, 16.0, pc.g.wind.z)); }
   alb = mix(alb, alb * alb * vec3(0.95, 0.92, 0.86) + alb * 0.10, smoothstep(0.1, 0.8, wet));   // water between the grains traps light: wet sand is darker
   float sun = max(dot(N, S), 0.0); if (sun > 0.0) sun *= sunVisible(p, s.x, -1); sun *= mix(1.0, open, 0.5);
   if (inWin(p) && px < 0.06) {   // less sky under something that lies close above: the four cells round this point, blended
@@ -249,6 +256,7 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
     vec3 a = abs(x); vec2 q = a.x > a.y && a.x > a.z ? y.zy : a.y > a.z ? y.xz : y.xy; float board = q.y / (b.r.y * 0.5), seam = abs(fract(board) - 0.5) * 2.0, n = vnoise(vec2(q.x * 7.0, q.y * 95.0) + floor(board) * 17.0);
     alb = vec3(0.50, 0.34, 0.19) * (0.65 + 0.5 * n) * (0.85 + 0.3 * hash3(ivec2(int(floor(board)) + 50, int(b.seed)), 3).x) * mix(0.35, 1.0, smoothstep(1.0, 0.90, seam)); if (max(min(a.x, a.y), min(max(a.x, a.y), a.z)) > 0.84) alb *= 0.75;
   }
+  if (LUNA && b.type == ROCK) alb = (0.09 + 0.9 * dot(alb, vec3(0.3, 0.6, 0.1))) * vec3(0.98, 0.95, 0.90);
   float foot = 0.0, laid = 0.0; if (b.type == ROCK) { vec4 sw = sandAt(P.xz); foot = smoothstep(0.45, 0.85, sw.w) * smoothstep(0.30, 0.04, P.y - sw.x + 0.12 * (n3(y * 11.0) - 0.5)); }
   if (isShelf(b.type) && id < NB && inWin(P.xz)) {
     vec4 t = bil(pc.g.TP[0], P.xz); if (t.x > 1e-5) {

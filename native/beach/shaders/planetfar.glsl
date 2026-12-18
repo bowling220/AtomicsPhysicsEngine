@@ -1,13 +1,18 @@
 // The planet from farther than the grains, ripples and bubbles can be seen, up to all of it from space. Included by surface.frag.
 vec3 toEye(vec3 w) { return vec3(dot(w, PL.cx), dot(w, PL.cn), dot(w, PL.cz)); }   // from the planet's axes to the camera's
+vec3 moonFar(vec2 p, out vec3 at) {
+  earthHere(p); vec3 up = normalize(PL.N + eDl), g = eHere.g / PL.R, S = pc.g.day.xyz, U = toEye(up); g -= up * dot(g, up); at = placeAt(p, eHere.y + PL.sea); vec3 N = toEye(normalize(up - g)); float mu = dot(U, S);
+  return moonColour(0.5 * eF[0] + 0.5 * eF[1] + 0.4 * eF[2]) / PI * (litSun(mu + 0.02) * max(dot(N, S), 0.0) + litAmb(mu) * (0.6 + 0.4 * dot(N, U)));
+}
 vec3 planetFar(vec2 p, out vec3 at) {
+  if (LUNA) return moonFar(p, at);
   earthHere(p); vec3 up = normalize(PL.N + eDl), S = pc.g.day.xyz; bool moonlit = pc.g.day.w > 0.0 && PL.dark < 0.3; float y = eHere.y, depth = max(0.0, -y); vec2 slope = chartSlope(eHere.mg);
   vec3 g = eHere.g / PL.R; g -= up * dot(g, up); float grade = length(g), mu = dot(toEye(up), S); vec3 amb = litAmb(mu), sunC = litSun(mu); if (moonlit) { S = pc.g.sun; mu = dot(toEye(up), S); sunC = sunlight(); } sunC *= cloudLight(placeAt(p, max(y, 0.0) + PL.sea));
   vec3 top, deep; strataAt(eDl, footG, eHere, length(eHere.mg) / PL.R, top, deep);
   float big = eBroad, mid = eF[1], tiny = eTuft; if (tiny < -2.0) { tiny = seen(O_TUFT, footG); if (tiny > 0.0) tiny *= planetNoise(O_TUFT, eDl).x; }
   float snow = snowHere(y), crag = cragOf(y, grade + 0.12 * mid); vec3 alb = (flatColour(top) + (SNOWC - SANDC) * snow * max(0.0, 1.0 - top.x - top.y - top.z)) * (1.0 + 0.16 * big + 0.12 * mid + 0.14 * tiny); alb *= mix(vec3(1.0), vec3(0.80, 1.06, 0.72), top.z * smoothstep(20.0, 300.0, px)); float woods = woodsHere(y); at = placeAt(p, y + PL.sea); { vec3 d = pc.g.cam - at; float l = length(d); alb = mix(alb, vec3(0.046, 0.074, 0.021) * (1.0 + 0.5 * tiny + 0.3 * mid), min(0.8, 3.2 * woods) * treesGone(l, d.y / l)); }
   if (crag > 0.0) { float bed = smoothstep(0.2, 0.8, 0.5 + 0.35 * eF[0] + 0.30 * big + 0.12 * sin(y * 0.23 + 4.0 * big)), lie = 0.55 * snow * smoothstep(1.25, 0.75, grade); alb = mix(alb, mix(mix(vec3(0.17, 0.155, 0.14), vec3(0.31, 0.275, 0.235), bed) * (1.0 + 0.25 * tiny + 0.2 * mid), SNOWC, lie), crag); }
-  float wet = smoothstep(0.45, 0.0, y); alb = mix(alb, alb * alb * vec3(0.95, 0.92, 0.86) + alb * 0.10, smoothstep(0.1, 0.8, wet));
+  float wet = max(smoothstep(0.45, 0.0, y), 0.35 * pc.g.weather.z * (1.0 - snow)); alb = mix(alb, alb * alb * vec3(0.95, 0.92, 0.86) + alb * 0.10, smoothstep(0.1, 0.8, wet));
   vec3 N = toEye(normalize(up - g)); float sun = max(dot(N, S), 0.0) * smoothstep(-0.02, 0.06, mu) * woodShade(p); vec3 land = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * dot(N, toEye(up))));
   at = placeAt(p, max(y, 0.0) + PL.sea);
   if (PL.falls.x > 0) { int fi; vec2 uv; if (fallHere(eDl, fi, uv)) { float rock = fallRock(uv, eDl); land = mix(land, vec3(0.28, 0.255, 0.22) * (0.8 + 0.3 * mid + 0.3 * tiny) / PI * (sunC * sun + amb * 0.8), rock); if (y > 0.25) return mix(land, vec3(0.85) / PI * (sunC * 0.5 + amb * 0.8), 0.85 * fallWater(uv) * smoothstep(0.3, 1.2, grade)); } }

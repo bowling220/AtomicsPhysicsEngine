@@ -7,9 +7,9 @@ layout(local_size_x = 64) in;
 void main() {
   uint n = gl_GlobalInvocationID.x * 2u; vec4 p = pc.g.PT.d[n], v = pc.g.PT.d[n + 1u]; if (p.w < 0.5) return;
   if (p.w > 5.9) {                     // dust: slows down at once, then drifts with the wind and fades
-    v.w -= pc.dt; if (v.w <= 0.0) p.w = 0.0; v.xyz = mix(p.w > 6.92 ? vec3(0.35, -0.30, 0.10) : vec3(0.22, 0.05, 0.10), v.xyz, exp(-2.6 * pc.dt)); p.xyz += v.xyz * pc.dt; if (MAP == 2 && !insidePatch(p.xz, 0.1)) { pc.g.PT.d[n] = vec4(0.0); return; } int i = idx(ivec2(floor(p.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; p.y = max(p.y, s.x + s.z + pc.g.U[pc.u].d[i].x + 0.03); pc.g.PT.d[n] = p; pc.g.PT.d[n + 1u] = v; return;
+    v.w -= pc.dt; if (v.w <= 0.0) p.w = 0.0; if (LUNA) v.y -= GRAV * pc.dt; else { vec2 w = windAt(p.xz) * (p.w > 6.92 ? 0.16 : 0.11); v.xyz = mix(vec3(w.x, p.w > 6.92 ? -0.30 : 0.05, w.y), v.xyz, exp(-2.6 * pc.dt)); } p.xyz += v.xyz * pc.dt; if (MAP == 2 && !insidePatch(p.xz, 0.1)) { pc.g.PT.d[n] = vec4(0.0); return; } int i = idx(ivec2(floor(p.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; p.y = max(p.y, s.x + s.z + pc.g.U[pc.u].d[i].x + 0.03); pc.g.PT.d[n] = p; pc.g.PT.d[n + 1u] = v; return;
   }
-  v.y -= GRAV * pc.dt; v.xyz *= exp(-pc.dt * (p.w < 1.5 ? 0.5 : 0.25)); p.xyz += v.xyz * pc.dt; if (MAP == 2 && !insidePatch(p.xz, 0.1)) { pc.g.PT.d[n] = vec4(0.0); return; } int i = idx(ivec2(floor(p.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; float h = pc.g.U[pc.u].d[i].x;
+  v.y -= GRAV * pc.dt; if (!LUNA) { v.xyz *= exp(-pc.dt * (p.w < 1.5 ? 0.5 : 0.25)); v.xz += windAt(p.xz) * pc.dt * (p.w < 1.5 ? 0.20 : 0.08); } p.xyz += v.xyz * pc.dt; if (MAP == 2 && !insidePatch(p.xz, 0.1)) { pc.g.PT.d[n] = vec4(0.0); return; } int i = idx(ivec2(floor(p.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; float h = pc.g.U[pc.u].d[i].x;
   float top, bottom; int id = bodyAt(i, top, bottom);
   if (id >= 0 && p.y < top + 0.1 && isBin(int(pc.g.B[pc.b].d[id * BV].w))) {   // into a bucket or a cup
     Body b = getBody(pc.g.B[pc.b], id); vec3 x = ((p.xyz - near(b.p, p.xyz)) * rot(b.q)) / b.r; float y = 0.5 * x.y + 0.5, level = 0.05 + 0.95 * pc.g.RK.d[id * 12 + 1].x;

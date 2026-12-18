@@ -9,12 +9,13 @@ struct Settings {
     VIEW, MESH, TREES, GRASS, BUSHES,
     GRAVITY, WAVES, SPEED, SOAK, SLOPE, DUST, BOUNCE, STEPS, BLAST, THROW,
     BRIGHT, CONTRAST, COLOUR, WARM, VIGNETTE, CLOUDCOVER, DAYSPEED,
-    VOLUME, MOUSE, INVERT, SHAKE, SHOWFPS, COUNT
+    VOLUME, MOUSE, INVERT, SHAKE, SHOWFPS,
+    WEATHER, WIND, RAINQ, FLASHES, COUNT
   };
-  enum Page { PICTURE, DETAIL, DISTANCE, PHYSICS, LOOK, CONTROLS, SHOWCASE, PAGES };
+  enum Page { PICTURE, DETAIL, DISTANCE, PHYSICS, LOOK, WEATHERPAGE, CONTROLS, SHOWCASE, PAGES };
   enum Kind { SLIDER, WHOLE, CHECK, PERCENT, CHOICE };
   static constexpr int LEVELS = 6; static constexpr const char* LEVEL[LEVELS] = { "Potato", "Low", "Medium", "High", "Ultra", "Max" };
-  static constexpr const char* PAGE[PAGES] = { "Picture", "Detail", "Distance", "Physics", "Look", "Sound & mouse", "Showcase" };
+  static constexpr const char* PAGE[PAGES] = { "Picture", "Detail", "Distance", "Physics", "Look", "Weather", "Sound & mouse", "Showcase" };
   struct Def { const char *key, *name; Page page; Kind kind; float lo, hi, normal; bool graded; float level[LEVELS]; };
   static constexpr Def D[COUNT] = {
     { "scale", "3D render scale", PICTURE, PERCENT, 0.25f, 2, 0.77f, true, { 0.40f, 0.50f, 0.67f, 0.77f, 1, 1.5f } },
@@ -61,7 +62,7 @@ struct Settings {
     { "colour", "Colour", LOOK, SLIDER, 0, 2, 1, false, {} },
     { "warmth", "Warmth", LOOK, SLIDER, -1, 1, 0, false, {} },
     { "vignette", "Dark corners", LOOK, SLIDER, 0, 1, 0, false, {} },
-    { "cloud_cover", "More or fewer clouds", LOOK, SLIDER, -1, 1, 0, false, {} },
+    { "cloud_cover", "More or fewer clouds", WEATHERPAGE, SLIDER, -1, 1, 0, false, {} },
     { "day_speed", "Day length (0 = stand still)", LOOK, SLIDER, 0, 2, 0, false, {} },
 
     { "volume", "Volume", CONTROLS, PERCENT, 0, 1.5f, 1, false, {} },
@@ -69,7 +70,13 @@ struct Settings {
     { "invert", "Turn up and down round", CONTROLS, CHECK, 0, 1, 0, false, {} },
     { "shake", "Camera shake", CONTROLS, SLIDER, 0, 2, 1, false, {} },
     { "show_fps", "Show the frame rate", CONTROLS, CHECK, 0, 1, 0, false, {} },
+
+    { "weather", "Weather", WEATHERPAGE, CHOICE, 0, 4, 0, false, {} },
+    { "wind", "Wind strength (x)", WEATHERPAGE, SLIDER, 0, 3, 1, false, {} },
+    { "rain_drops", "Raindrops drawn", WEATHERPAGE, WHOLE, 0, 40000, 14000, true, { 2000, 5000, 9000, 14000, 22000, 36000 } },
+    { "flashes", "Lightning flashes", WEATHERPAGE, CHECK, 0, 1, 1, false, {} },
   };
+  static constexpr const char* SKIES[5] = { "Changes by itself", "Clear", "Cloudy", "Rain", "Storm" };
   static constexpr const char* UPNAME[4] = { "Temporal, like FSR 2", "Single frame, like FSR 1", "Plain stretch", "NVIDIA DLSS" };
   static constexpr int MODES = 7; static constexpr const char* MODE[MODES] = { "Super 150%", "Native", "Ultra quality", "Quality", "Balanced", "Performance", "Ultra perf." }; static constexpr float MODESCALE[MODES] = { 1.5f, 1, 0.77f, 0.67f, 0.59f, 0.5f, 0.33f };
 

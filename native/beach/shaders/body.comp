@@ -191,7 +191,9 @@ void step_(int self, float h) {
   }
 
   if (held) { vec3 to = pc.g.ctl.w > 0.5 ? pc.g.cam + pc.g.aim.xyz * pc.g.ST.d[2].y + pc.g.ST.d[7].xyz : pc.g.cam + pc.g.fwd * (1.1 + rb) - pc.g.up * 0.25, d = near(to, a.p) - a.p; a.v = d * min(14.0, 8.0 / max(length(d), 1e-3)); if (!isBin(a.type)) a.w *= exp(-6.0 * h); }
-  else { a.v.y -= GRAV * h * a.m * invM; if (a.type == DISC && sub < 0.15) discAir(h); }
+  else { a.v.y -= GRAV * h * a.m * invM; if (a.type == DISC && sub < 0.15) discAir(h);
+    else if (MAP == 2 && !LUNA && sub < 0.6 && a.type != DISC && !anchored(a)) {   // the wind leans on it, weaker close to the ground
+      vec2 wd = windAt(a.p.xz) * smoothstep(-0.2, 2.5, a.p.y - sandAt(a.p.xz).x) ; vec3 rel = vec3(wd.x, 0.0, wd.y) - a.v; a.v += rel * min(0.30 * 3.2 * a.r.x * max(a.r.y, a.r.z) * length(rel) * invM * h, 0.2); } }
   if (sub > 0.0) {
     if (!held) for (int k = 0; k < 26; k++) if (wetPart[k] > 0.0) push(R * pts[k] * 0.7, vec3(-slope.x, 1.0, -slope.y) * (1000.0 * GRAV * vol / 26.0 * wetPart[k] * h));
     vec3 rel = vec3(flow.x, 0.0, flow.y) - a.v; float area = PI * pow(a.r.x * a.r.y * a.r.z, 2.0 / 3.0), c = (450.0 * area * length(rel) + 60.0 * rb) * sub * h * invM; a.v += rel * c / (1.0 + c);

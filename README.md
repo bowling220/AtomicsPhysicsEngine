@@ -27,6 +27,8 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
   ![The curve of the planet under the clouds](docs/images/clouds.jpg)
 
 - **A whole globe.** Beaches, dunes, coves, fields, mountains with snow, and waterfalls, on a planet of 120 km radius. Fly up and watch the horizon curve.
+- **Weather out of formulas.** One wind moves the clouds, waves, grass, trees, dust, spray and loose things. Clear, cloudy, rain and storm, with snow high up, wet ground, lightning, and thunder that arrives as late as it should. No picture or sound files are used for any of it.
+- **A moon you can fly to.** It is a real place 2,100 km up, with craters from 6 km across down to a hand's breadth. Land, dig, throw a ball: gravity there is 1.62 m/s², and the planet hangs in the sky.
 
   ![Round the mountain](docs/images/mountain.jpg)
   ![Evening over the clouds](docs/images/evening.jpg)
@@ -51,12 +53,15 @@ You need:
 | Hold left mouse | Pick up sand, ground or water; let go to drop it |
 | Right mouse | Throw what you hold |
 | Mouse wheel | Size of what you pick up |
+| Mouse wheel (flying) | Flight speed |
 | Alt (while holding) | Free the mouse to stretch what you hold |
 | 1 to 4 | Choose the ground you place |
 | H | Blast |
-| Space | Take off |
+| Space | Jump. Again in the air: take off |
 | F | Fly or land |
 | Space / Ctrl (flying) | Up / down |
+| Q / E (in space) | Roll |
+| K | Next kind of weather |
 | Shift | Faster |
 | U | Picture quality |
 | Esc | Settings: graphics from Potato to Max, upscaling, view distance, and a Showcase page with ready-made scenes |
