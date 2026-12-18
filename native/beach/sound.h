@@ -55,8 +55,8 @@ struct Sound {
       const float wl = noise(), wr = noise(), u = lv[6]; float l = 0, r = 0;
       // breaking waves: noise whose brightness grows with the power of the break
       for (int s = 0; s < 2; s++) { const float a = lv[s], c = cut(140 + 1500 * a); float& p = low[s][0]; float& q = low[s][1]; p += ((s ? wr : wl) - p) * c; q += (p - q) * c; (s ? r : l) += q * (1.8f + 3.0f * a) * (0.03f + a); }
-      // the sheet of water running up the sand: thin bright noise
-      hp[0] += (wl - hp[0]) * cut(2600); hp[1] += (wr - hp[1]) * cut(2600); slow += (noise() - slow) * cut(3); const float flick = 0.8f + 12 * slow; l += (wl - hp[0]) * 0.16f * lv[4] * flick; r += (wr - hp[1]) * 0.16f * lv[5] * flick;
+      // no made-up hiss for the water running up the sand: it sounded like foam. The recorded streams below carry it.
+      hp[0] += (wl - hp[0]) * cut(2600); hp[1] += (wr - hp[1]) * cut(2600);
       // foam makes no sound of its own: its fizz was distracting
       // drops falling back after a splash or a wet step: small recorded splashes, played faster so they sound smaller
       if (plop > 0 && rnd() < plop * 3 * dt) { static const int drops[5] = { 5, 8, 9, 13, 14 }; play(&splashes[drops[pick(5)]], 0.08f + 0.12f * rnd(), 1.25f + 0.4f * rnd(), 0.25f + 0.5f * rnd()); plop -= 1; } plop = std::max(0.f, plop - dt * 4);
