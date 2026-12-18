@@ -2,6 +2,7 @@
 #include "view.glsl"
 #include "bodies.glsl"
 #include "powers.glsl"
+#include "landlight.glsl"
 float pxLong = 0.0;                   // its longer side
 float px;                              // size of this pixel on the surface it shows (m)
 
@@ -68,7 +69,7 @@ float treeShade(vec3 p) { return px > 0.04 ? treeShade1(p, 0.12) : treeShadeAt(p
 // ground: p, y lie on the ground itself, whose shadow on itself shadow.comp has worked out per cell
 float sunVisibleOn(vec2 p, float y, int self, bool ground) {
   vec3 S = pc.g.sun; if (S.y < 0.01) return 0.0;
-  float v = treeShade(vec3(p.x, y, p.y)); if (v <= 0.0) return 0.0;
+  float v = treeShade(vec3(p.x, y, p.y)) * landLight(p).x; if (v <= 0.0) return 0.0;   // the trees, then hills and mountains
   if (ground && px < 0.12 && pc.g.opt[1].x > 0.0 && (int(pc.g.res2.z) & 8) == 0 && inWinBy(p, DX, DX)) { vec2 u = p / DX - 0.5; ivec2 i = ivec2(floor(u)); vec2 t = u - vec2(i); U1 b = pc.g.SHD;
     v *= mix(mix(uintBitsToFloat(b.d[idx(i)]), uintBitsToFloat(b.d[idx(i + ivec2(1, 0))]), t.x), mix(uintBitsToFloat(b.d[idx(i + ivec2(0, 1))]), uintBitsToFloat(b.d[idx(i + ivec2(1, 1))]), t.x), t.y); if (v <= 0.0) return 0.0; }
   else if (px < 0.12) {
@@ -167,7 +168,7 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {   // s: from sandAt(); depth
     vec2 q = p / DX - 0.5; ivec2 i = ivec2(floor(q)); vec2 t = q - vec2(i); float o = 0.0;
     for (int k = 0; k < 4; k++) { ivec2 d = ivec2(k & 1, k >> 1); float top, bottom, w = (d.x == 1 ? t.x : 1.0 - t.x) * (d.y == 1 ? t.y : 1.0 - t.y); int id = bodyAt(idx(i + d), top, bottom); o += w * (id >= 0 ? clamp(0.25 + 5.0 * (bottom - s.x), 0.25, 1.0) : 1.0); } open *= o;
   }
-  vec3 sunC, amb; lightAt(p, depth, sunC, amb); vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) * open) + hotColour(cut.w);
+  vec3 sunC, amb; lightAt(p, depth, sunC, amb); vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) * open * landLight(p).y) + hotColour(cut.w);   // less sky in a valley
   if (depth < 0.004 && wet > 0.6 && earth < 0.9) {    // freshly wet sand mirrors the sky
     float sh = smoothstep(0.72, 0.99, wet); vec3 M = normalize(vec3(-s.y, 1.0, -s.z) + vec3(h2.x - 0.5, 0, h2.y - 0.5) * 0.05 * fine), R = reflect(-V, M); R.y = abs(R.y);
     col = mix(col, skyR(R), (0.02 + 0.6 * pow(1.0 - max(dot(M, V), 0.0), 5.0)) * (sh = sh * (1.0 - earth)) * open); col += sunlight() * pow(max(dot(normalize(S + V), M), 0.0), 260.0) * 0.2 * sh;

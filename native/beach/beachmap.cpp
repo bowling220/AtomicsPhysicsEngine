@@ -250,7 +250,8 @@ struct Game {
     for (int i = 0; i < S::COUNT; i++) { const S::Def& d = S::D[i]; if (d.page != menuPage || i == S::UPSCALER || i == S::WEATHER) continue; float& v = s.v[i];
       if (d.kind == S::CHECK) { bool b = v > 0.5f; if (ui.checkbox(d.name, b)) changed = true; v = b; ui.cy += 3; }
       else if (d.kind == S::PERCENT) { float p = v * 100; ui.keyFor = &v; if (ui.sliderF(d.name, p, d.lo * 100, d.hi * 100, "%.0f %%")) { v = std::round(p) / 100; changed = true; if (i == S::SCALE) s.v[S::AUTO] = 0; } ui.keyFor = nullptr; }
-      else { float p = v; ui.keyFor = &v; if (ui.sliderF(d.name, p, d.lo, d.hi, d.kind == S::WHOLE ? "%.0f" : "%.2f")) { v = d.kind == S::WHOLE ? std::round(p) : p; changed = true; } ui.keyFor = nullptr; } }
+      else { float p = v; ui.keyFor = &v; if (ui.sliderF(d.name, p, d.lo, d.hi, d.kind == S::WHOLE ? "%.0f" : "%.2f")) { v = d.kind == S::WHOLE ? std::round(p) : p; changed = true; } ui.keyFor = nullptr; }
+      if (i == S::AREA) { const int n = S::cellsFor(v); ui.labelf(n == (onPlanet() ? beach.N : 768) ? "  %.1f m: %d x %d cells, about %.0f MB on the card" : "  %.1f m from the next start: %d x %d cells, about %.0f MB on the card, frames cost more", n * 0.05f, n, n, n * (double)n * 16 * 15 / 1e6 + 25.0 * n * n * 4 / 1e6); } }
     if (menuPage == S::LOOK) changed |= ui.sliderF("Time of day", sunAngle, onPlanet() ? 0.f : -0.05f, onPlanet() ? 6.28f : 3.19f);
     if (menuPage == S::PHYSICS) { const struct { const char* n; float g; } P[] = { { "Earth", 9.81f }, { "Moon", 1.62f }, { "Mars", 3.71f }, { "Jupiter", 24.8f }, { "None", 0 } }; for (auto& p : P) if (ui.button(p.n, std::fabs(s[S::GRAVITY] - p.g) < 0.02f, 76)) { s.v[S::GRAVITY] = p.g; changed = true; } ui.newline(); }
     if (menuPage == S::WEATHERPAGE) { ui.labelf("Now: %s, wind %.0f m/s", S::SKIES[kind], windy()); ui.label("K goes to the next kind of weather while you play."); }
@@ -565,7 +566,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
    
     if (datum != W.datum) { const float s = float(W.datum - datum); vkDeviceWaitIdle(ctx.dev); float* st = (float*)beach.state.map; for (int i : { 1, 37, 4, 5, 7, 62 }) if (st[i] > -60.f || i != 5) st[i] += s; p.shift = s; eye.y += s; lastCam[3].y += s; holdP[1] += s; if (spawn[3] > 0) spawn[1] += s; pour[1] += s; W.datum = datum; for (auto& e : fx) { e.p.y += s; if (e.kind == BEAM || e.kind == BOLT) e.c.y += s; } for (auto& j : jobs) j.p.y += s; }
     bubbled = bubble; if (on) {
-      const int c[2] = { (int)std::floor(eye.x / 0.05f), (int)std::floor(eye.z / 0.05f) }; for (int i = 0; i < 2; i++) { if (open) p.win[i] = (int)std::floor((c[i] - 384) / 8.0) * 8; else { const int o = c[i] - p.win[i] - 384; if (std::abs(o) > 72) p.win[i] += o / 64 * 64; } } p.win[2] = 1;
+      const int c[2] = { (int)std::floor(eye.x / 0.05f), (int)std::floor(eye.z / 0.05f) }; for (int i = 0; i < 2; i++) { if (open) p.win[i] = (int)std::floor((c[i] - beach.N / 2) / 8.0) * 8; else { const int o = c[i] - p.win[i] - 384; if (std::abs(o) > 72) p.win[i] += o / 64 * 64; } } p.win[2] = 1;
       if (open) { beach.fresh = true; beach.liveFrames = 0; const planet::D3 q = toolsAt - n; if (!bubble && (!tooled || !drop && std::sqrt(planet::dot(q, q)) * planet::R > 150)) { tooled = beach.toolsNew = true; toolsAt = n; held = false; } }
     }
     if (beach.toolsNew) { p.spot[0] = eye.x; p.spot[1] = eye.z; p.spot[2] = yaw; p.spot[3] = float(++visits * 40); float bestY = -1; for (int k = 0; k < 24; k++) for (int q = 0; q < 2; q++) { const double a = yaw + k * 0.2618, d = q * 4.0, x = eye.x + d * std::sin(a), z = eye.z + d * std::cos(a), y = std::min(2.0, planet::height(W.chart.dir(x + 2 * std::sin(yaw), z + 2 * std::cos(yaw)))); if (y > bestY + 0.4 * (q > 0)) { bestY = (float)y; p.spot[0] = (float)x; p.spot[1] = (float)z; } } }   // on dry ground, if there is some
@@ -661,7 +662,7 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::strin
   if (map < 0 || map > 2) { err = "There is no such map"; return false; }
   if (!startContext(engineWindow, docsDir, test, err)) return false;
   if (!maps[map]) {
-    try { Game* g = new Game; g->map = map; if (map == 1) { g->eye = { 33.0f, 3.2f, 22.0f }; g->yaw = 1.2f; g->pitch = -0.08f; } if (map == 2) { g->startPlanet(); g->beach.world = &g->W; const std::wstring saves = docs + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); if (!test) g->W.load(saves + L"\\planet_4_5f3759df.bin"); } g->beach.init(ctx, map); HDC dc = GetDC(hwnd); g->beach.assets(docs + L"\\..\\assets\\beach\\", ui.raster(dc)); ReleaseDC(hwnd, dc); g->beach.loadTrees(docs + L"\\..\\assets\\beach\\trees.bin"); maps[map] = g; }
+    try { Game* g = new Game; g->map = map; if (map == 1) { g->eye = { 33.0f, 3.2f, 22.0f }; g->yaw = 1.2f; g->pitch = -0.08f; } if (map == 2) { g->startPlanet(); g->beach.world = &g->W; const std::wstring saves = docs + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); if (!test) g->W.load(saves + L"\\planet_4_5f3759df.bin"); } if (map == 2 && !test) g->beach.cells = Settings::cellsFor(set_[Settings::AREA]); g->beach.init(ctx, map); /* the tests keep 768 */ HDC dc = GetDC(hwnd); g->beach.assets(docs + L"\\..\\assets\\beach\\", ui.raster(dc)); ReleaseDC(hwnd, dc); g->beach.loadTrees(docs + L"\\..\\assets\\beach\\trees.bin"); maps[map] = g; }
     catch (const std::exception& e) { err = std::string(map == 2 ? "The planet" : map == 1 ? "Mossbrook" : "Day at the Beach") + " could not start: " + e.what(); return false; }
   }
   showGame(maps[map]); return true;

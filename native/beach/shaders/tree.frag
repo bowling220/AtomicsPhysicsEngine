@@ -26,11 +26,12 @@ void main() {
     float grey = dot(alb, vec3(0.3, 0.6, 0.1)), bright = vL.y < 6 ? 1.05 : vL.y == 7 ? 0.46 : vL.y < 8 ? 0.66 : vL.y < 12 ? 0.52 : vL.y < 15 ? 0.50 : 0.80; alb = mix(alb, vec3(0.82, 1.10, 0.36) * grey, vL.y < 6 ? 0.35 : vL.y < 12 ? 0.75 : 0.5) * mix(vec3(0.78, 0.90, 0.80), vec3(1.22, 1.06, 0.82), vH.x) * bright; }
   if (wood && vL.x <= 4) { float grey = dot(alb, vec3(0.3, 0.6, 0.1)); alb = mix(alb, vec3(1.06, 1.0, 0.88) * grey, 0.65) * (vL.x == 3 ? 1.7 : 0.85); }
   if (MAP == 2) alb *= mix(vec3(1.0), vec3(0.40, 0.47, 0.50), smoothstep(60.0, 120.0, far));   // far crowns are flat pictures without the shade between the leaves
+  vec2 lit = landLight(vP.xz);   // a tree in a mountain's shadow, or deep in a valley
   float sun = 0.0, through = 0.0; if (S.y > 0.01) {
-    float v = far < 45.0 ? treeShadeAt(vP, kind < 8 ? 0.55 : 0.10) : treeShade1(vP, kind < 8 ? 0.8 : 0.2); if (MAP == 2 ? kind < 12 : vP.x > 115.0) v = 0.35 + 0.65 * open; if (kind >= 12) v *= 0.45 + 0.55 * open;
+    float v = far < 45.0 ? treeShadeAt(vP, kind < 8 ? 0.55 : 0.10) : treeShade1(vP, kind < 8 ? 0.8 : 0.2); if (MAP == 2 ? kind < 12 : vP.x > 115.0) v = 0.35 + 0.65 * open; if (kind >= 12) v *= 0.45 + 0.55 * open; v *= lit.x;
     float d = dot(N, S); sun = v * (wood ? max(d, 0.0) : clamp((d + 0.35) / 1.35, 0.0, 1.0)); if (!wood) through = v * (0.25 + 0.75 * max(-d, 0.0)) * (0.35 + 0.65 * pow(max(dot(-V, S), 0.0), 3.0));
   }
-  float sky = (0.30 + 0.70 * open) * (0.60 + 0.40 * N.y); if (kind < 8) sky *= 0.65 + 0.35 * smoothstep(0.0, 6.0, vP.y - vH.w);
+  float sky = (0.30 + 0.70 * open) * (0.60 + 0.40 * N.y); if (kind < 8) sky *= 0.65 + 0.35 * smoothstep(0.0, 6.0, vP.y - vH.w); sky *= lit.y;
   vec3 col = alb / PI * (sunlight() * sun + ambient() * sky + flatColour(vec3(0.3, 0.0, 0.6)) * (sunlight() * max(S.y, 0.0) * 0.5 + ambient()) * 0.5 * max(0.0, 0.5 - 0.5 * N.y)); col += alb * vec3(1.15, 1.25, 0.45) / PI * sunlight() * through * 0.60;
   if (!wood) { vec3 H = normalize(S + V); col += sunlight() * sun * 0.018 * pow(max(dot(N, H), 0.0), 18.0); }
   o = vec4(finish(col, vP), 1.0);

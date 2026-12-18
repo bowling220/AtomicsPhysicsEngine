@@ -6,7 +6,7 @@ struct Settings {
   enum Id {
     SCALE, UPSCALER, SHARP, AUTO, TARGET, CAP, VSYNC, FOV,
     SHADOWS, AO, AOQ, REFLECT, REFLECTQ, RAYS, RAYSQ, MIST, CLOUDS, CLOUDQ, GROUND, WATERQ,
-    VIEW, MESH, TREES, GRASS, BUSHES,
+    VIEW, MESH, AREA, TREES, GRASS, BUSHES,
     GRAVITY, WAVES, SPEED, SOAK, SLOPE, DUST, BOUNCE, STEPS, BLAST, THROW,
     BRIGHT, CONTRAST, COLOUR, WARM, VIGNETTE, CLOUDCOVER, DAYSPEED,
     VOLUME, MOUSE, INVERT, SHAKE, SHOWFPS,
@@ -42,6 +42,7 @@ struct Settings {
 
     { "view", "Full detail out to (x)", DISTANCE, SLIDER, 0.3f, 4, 1, true, { 0.35f, 0.6f, 0.8f, 1, 1.6f, 2.5f } },
     { "mesh", "Land mesh", DISTANCE, WHOLE, 120, 640, 240, true, { 120, 160, 200, 240, 360, 480 } },
+    { "ground_area", "Simulated ground (m across)", DISTANCE, WHOLE, 38, 77, 38, false, { 38, 38, 38, 38, 38, 38 } },   // on the planet, from the next start: cellsFor
     { "trees", "Trees out to (m)", DISTANCE, WHOLE, 80, 1150, 550, true, { 160, 280, 420, 550, 800, 1150 } },
     { "grass", "Grass out to (m)", DISTANCE, WHOLE, 4, 90, 19, true, { 5, 10, 15, 19, 34, 60 } },
     { "bushes", "Plants out to (m)", DISTANCE, WHOLE, 8, 160, 48, true, { 12, 24, 36, 48, 80, 130 } },
@@ -77,6 +78,8 @@ struct Settings {
     { "flashes", "Lightning flashes", WEATHERPAGE, CHECK, 0, 1, 1, false, {} },
   };
   static constexpr const char* SKIES[5] = { "Changes by itself", "Clear", "Cloudy", "Rain", "Storm" };
+  // the simulated ground on the planet, square, in cells of 5 cm: whole steps of 128 cells (6.4 m), 768 (38.4 m) to 1536 (76.8 m)
+  static int cellsFor(float metres) { const int k = (int)(metres / 6.4f + 0.5f); return (k < 6 ? 6 : k > 12 ? 12 : k) * 128; }
   static constexpr const char* UPNAME[4] = { "Temporal, like FSR 2", "Single frame, like FSR 1", "Plain stretch", "NVIDIA DLSS" };
   static constexpr int MODES = 7; static constexpr const char* MODE[MODES] = { "Super 150%", "Native", "Ultra quality", "Quality", "Balanced", "Performance", "Ultra perf." }; static constexpr float MODESCALE[MODES] = { 1.5f, 1, 0.77f, 0.67f, 0.59f, 0.5f, 0.33f };
 

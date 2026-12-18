@@ -27,7 +27,8 @@ std::string testTerrain(void (*pump)()) {
     if (v.ground) { G.fly = false; if (v.off > 0) G.lookAt(G.eye, { (float)x, float(planet::height(v.spot) - G.W.datum + 6), (float)z }); else G.pitch = -0.05f; } else G.lookAt(G.eye, { (float)x, float(planet::height(v.spot) - G.W.datum), (float)z });
     run(v.ground ? 200 : 120); G.shot = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)) + (now ? L"_after.png" : L"_before.png"); run(1);
   };
-  for (const View& v : V) { snprintf(b, sizeof b, "  %-16s %7.1f m over the sea, slope %.2f\n", v.name, planet::height(v.spot), slope(v.spot)); log += b; take(v, false); take(v, true); }
+  for (const View& v : V) { snprintf(b, sizeof b, "  %-16s %7.1f m over the sea, slope %.2f\n", v.name, planet::height(v.spot), slope(v.spot)); log += b; take(v, false); take(v, true);
+    const std::wstring n = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)); MoveFileExW((n + L"_after.png").c_str(), (n + L"_lit.png").c_str(), MOVEFILE_REPLACE_EXISTING); G.beach.old |= 128; take(v, true); G.beach.old &= ~128; MoveFileExW((n + L"_after.png").c_str(), (n + L"_unlit.png").c_str(), MOVEFILE_REPLACE_EXISTING); MoveFileExW((n + L"_lit.png").c_str(), (n + L"_after.png").c_str(), MOVEFILE_REPLACE_EXISTING); }   // and without the land's light on itself, to compare
   // the card's ground against the processor's: 1000 cells of a fresh window, where nobody dug and the sand lies still
   auto heightMatch = [&](D3 spot) {
     worn(true); G.placeOn(spot, cx, 1.7); G.fly = false; run(240); const auto Sg = ctx.read(G.beach.S[G.beach.s]); const int* w = G.beach.pg.win; int good = 0, n = 0; double worst = 0; uint32_t h = 12345;
@@ -39,7 +40,7 @@ std::string testTerrain(void (*pump)()) {
   // gullies: across the slope of the mountain view, how sharply the height bends every 5 m, now and with the land as it was
   auto rough = [&](D3 c, bool now) { planet::worn = now; const D3 dn = downhill(c), along = planet::unit(planet::cross(c, dn)); std::vector<double> h; for (int i = -20; i <= 20; i++) h.push_back(planet::height(planet::unit(c + along * (i * 5.0 / planet::R)), true)); planet::worn = true; double s2 = 0; for (size_t i = 1; i + 1 < h.size(); i++) { const double d = h[i - 1] - 2 * h[i] + h[i + 1]; s2 += d * d; } return std::sqrt(s2 / (h.size() - 2)); };
   { const double was = rough(hill, false), now = rough(hill, true); snprintf(b, sizeof b, "  across the mountain: bends %.2f m every 5 m, before %.2f m\n", now, was); log += b; say("gullies cut the mountain", now >= 2 * was); }
-  // no walls: down the steep slope and across it, every half metre for 60 m, the ground never climbs more than 1.5 m in a metre. Sharp gully creases once made 2.4 m steps
+  // no walls: down the steep slope and across it, every half metre for 60 m, the ground never climbs more than 1.5 m in a metre. Sharp gully creases once made 2.4 m steps in half a metre
   { const D3 dn = downhill(steep), al = planet::unit(planet::cross(steep, dn)); double mx = 0; for (const D3 dir : { dn, al }) { double prev = 0; for (int i = -60; i <= 60; i++) { const double y = planet::height(planet::unit(steep + dir * (i * 0.5 / planet::R))); if (i > -60) mx = std::max(mx, std::fabs(y - prev) / 0.5); prev = y; } }
     snprintf(b, sizeof b, "  the steep slope at its steepest: %.2f\n", mx); log += b; say("no walls on the steep slope", mx < 1.5); }
   say("the card's ground is the processor's, inland", heightMatch(inland)); say("and on a steep slope", heightMatch(steep));
