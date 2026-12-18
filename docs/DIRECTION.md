@@ -218,4 +218,6 @@ The beach engine draws 12 to 27 % more frames than before (RTX 3050, 1600 x 900,
 - **Give the words after `--beach-shot` as separate arguments, never in quotes.** A quoted `"powers cut"` matches no test: the program runs nothing and the old report stays, so check the report's time.
 - Vulkan's validation layer (in the Vulkan SDK) can be switched on without changing code: set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` and `VK_KHRONOS_VALIDATION_LOG_FILENAME=<file>`. It reported no errors on the speed and powers tests. Under it the game is far slower, and one check of the powers test (picking up a hammer piece) failed once.
 
-Not yet done: the full `build.bat` was not run after the second queue went in (only `beachmap.cpp` was rebuilt; `main.cpp` does not include `vk.h`).
+The full `build.bat` was run afterwards on 2026-12-18, and `powers`, `planet tools` and `weather moon` passed on that build.
+
+Pieces of a broken rock start inside each other, and the push that parts them used to break them again: one rock became 88 pieces. A piece now cannot break before the time in `RK[id * 12 + 7].w` (0.6 s after it was made, `shatter` in `power.comp`).

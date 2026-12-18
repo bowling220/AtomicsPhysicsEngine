@@ -164,11 +164,11 @@
   // ---- the page of the Esc menu (Tab opens it), and what the screen says about powers
   void powerPage() {
     if (!onPlanet()) { ui.label("The powers work on the planet and its moon."); return; }
-    const int bw = 108; const char* group = ""; for (int i = 0; i < POWERS; i++) {
-      if (strcmp(group, POWER[i].group)) { if (i) ui.newline(); group = POWER[i].group; ui.cx = ui.cx0(); ui.text((float)ui.cx, ui.cy + 4.f, group, 0.62f, 0.78f, 0.84f); ui.cx = ui.cx0() + 84; } else if (ui.cx + bw > ui.cx0() + ui.cw) { ui.newline(); ui.cx = ui.cx0() + 84; }
+    const int bw = 100; auto row = [&] { ui.cx = ui.cx0(); ui.cy += ui.lineH + 8; }; const char* group = ""; for (int i = 0; i < POWERS; i++) {
+      if (strcmp(group, POWER[i].group)) { if (i) row(); group = POWER[i].group; ui.cx = ui.cx0(); ui.text((float)ui.cx, ui.cy + 4.f, group, 0.62f, 0.78f, 0.84f); ui.cx = ui.cx0() + 84; } else if (ui.cx + bw > ui.cx0() + ui.cw) { row(); ui.cx = ui.cx0() + 84; }
       if (ui.button(POWER[i].name, i == power, bw)) { power = i; picked = 6; setMenu(false); return; }
     }
-    ui.newline(); ui.cy += 6; ui.labelf("%s: %s", POWER[power].name, POWER[power].what); ui.label("Click one to take it. Y or the middle mouse button uses it. O and I: next and last."); ui.label("L: laser eyes   J: blow up what is in the sky   Tab: this list");
+    row(); ui.cy += 4; ui.label(POWER[power].what); ui.label("Click one to take it. Y or the middle mouse button uses it. O and I: next and last."); ui.label("L: laser eyes   J: blow up what is in the sky   Tab: this list");
   }
   void powerPanels(int w, int h) {
     if (toldFor > 0) { const float x = (w - ui.textW(told)) / 2.f, y = h * 0.16f; ui.chip(x - 10, y - 5, ui.textW(told) + 20.f, ui.lineH + 10.f, 0.75f); ui.text(x, y, told, 1, 1, 1, std::clamp(toldFor * 2, 0.f, 1.f)); }

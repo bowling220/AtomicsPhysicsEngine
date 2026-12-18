@@ -30,7 +30,7 @@ void shatter(int i, Body b, float hit) {
     int n = size > 0.6 ? 11 : size > 0.3 ? 8 : size > 0.12 ? 6 : 4; float share[11], sum = 0.0; for (int k = 0; k < n; k++) { float h = hash3(ivec2(k, t + i), 601).x; share[k] = 0.25 + h * h * 1.6; sum += share[k]; } float dens = b.m / max(volume(b), 1e-6), rest = 0.05;
     for (int k = 0; k < n; k++) {
       float part = share[k] / sum * 0.95; int s = freePlace(); if (s < 0) { rest += part; continue; } vec3 h = hash3(ivec2(k, t + i), 607); float y = 1.0 - (float(k) + 0.5) * 2.0 / float(n), an = float(k) * 2.39996 + 2.0 * h.x, c = sqrt(1.0 - y * y); vec3 o = vec3(c * cos(an), y, c * sin(an)), d = Q * o;
-      Body q = makeBody(s, ROCK, b.p + Q * (o * b.r * 0.62), b.v * 0.7 + d * go * (0.5 + h.y) + vec3(0, 0.35 * go, 0), 1.0, floor(h.z * 60000.0) + float(k) + 1.0); q.r *= pow(part * volume(b) / volume(q), 1.0 / 3.0); q.m = volume(q) * dens; q.w = (h - 0.5) * 9.0; q.wet = b.wet; q.p.y = max(q.p.y, ground(q.p) + 0.5 * q.r.y); both(s, q);
+      Body q = makeBody(s, ROCK, b.p + Q * (o * b.r * 0.62), b.v * 0.7 + d * go * (0.5 + h.y) + vec3(0, 0.35 * go, 0), 1.0, floor(h.z * 60000.0) + float(k) + 1.0); q.r *= pow(part * volume(b) / volume(q), 1.0 / 3.0); q.m = volume(q) * dens; q.w = (h - 0.5) * 9.0; q.wet = b.wet; q.p.y = max(q.p.y, ground(q.p) + 0.5 * q.r.y); pc.g.RK.d[s * 12 + 7].w = pc.g.time + 0.6; both(s, q);   // the pieces start inside each other and push apart: that must not break them again, so none breaks before this time
     }
     grains(b, min(rest * volume(b) * 1000.0, 400.0), 4.0, go); return;
   }
@@ -91,7 +91,7 @@ void main() {
   if (pc.k == 4u) { int i = int(l); if (i < NB) pc.g.ST.d[32 + i] = pc.g.B[pc.b].d[i * BV]; return; }
   if (pc.k == 3u) {
     if (l != 0u) return; vec4 x = pc.g.opt[6];
-    for (int i = 0, n = 0; i < NB; i++) { float hit = pc.g.RK.d[i * 12 + 6].w; if (hit <= 0.0) continue; Body b = at(i); if (b.type != ROCK && b.type != CRATE) { pc.g.RK.d[i * 12 + 6].w = 0.0; continue; } if (n++ >= 3) continue; pc.g.RK.d[i * 12 + 6].w = 0.0; shatter(i, b, hit); }
+    for (int i = 0, n = 0; i < NB; i++) { float hit = pc.g.RK.d[i * 12 + 6].w; if (hit <= 0.0) continue; Body b = at(i); if (b.type != ROCK && b.type != CRATE) { pc.g.RK.d[i * 12 + 6].w = 0.0; continue; } if (b.type == ROCK && pc.g.time < pc.g.RK.d[i * 12 + 7].w) { pc.g.RK.d[i * 12 + 6].w = 0.0; continue; } if (n++ >= 3) continue; pc.g.RK.d[i * 12 + 6].w = 0.0; shatter(i, b, hit); }
     if (x.w > 0.45 && inWinBy(x.xz, 1.0, 1.0)) {   // a blast in rock throws pieces of it
       ivec2 c = ivec2(floor(x.xz / DX)); float over = pc.g.S[pc.s].d[idx(c)].x - pc.g.M[pc.s].d[idx(c)].w, crag = PL.falls.z == 1 ? cragCell(c, min(over, 0.0)) : 0.0, R = BLAST_R(x.w); int n = crag > 0.4 || LUNA && x.w > 0.8 ? int(clamp(5.0 + 2.0 * x.w, 5.0, 12.0)) : 0;
       for (int k = 0; k < n; k++) { int s = freePlace(); if (s < 0) break; vec3 h = hash3(ivec2(k, tick), 631); float an = 6.2832 * (float(k) + h.x) / float(n); vec3 o = vec3(cos(an), 0, sin(an)); Body q = makeBody(s, ROCK, x.xyz + o * R * 0.5 + vec3(0, 0.3 + 0.3 * R, 0), o * (2.0 + 3.0 * h.y) * sqrt(R) + vec3(0, (3.0 + 4.0 * h.z) * sqrt(R), 0), (0.06 + 0.20 * h.z * h.z) * min(1.8, 0.6 + 0.4 * R), floor(h.y * 60000.0) + 1.0); if (insidePatch(q.p.xz, 0.5)) both(s, q); }

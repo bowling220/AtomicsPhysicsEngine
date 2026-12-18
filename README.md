@@ -44,6 +44,19 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
   ![The planet in the moon's sky](docs/images/moon_planet.jpg)
   ![A beach ball and tools on the moon](docs/images/moon_ball.jpg)
 
+- **Forty powers.** Black hole, tornado, volcano, flood, earthquake, meteors, a nuke, zero gravity, frozen time. Tab lists them all, Y uses the one you have.
+
+  ![A black hole over the sand](docs/images/power_blackhole.jpg)
+  ![A volcano on the beach](docs/images/power_volcano.jpg)
+
+- **Rocks that break and take a name.** The hammer breaks a rock into pieces you can pick up. Laser eyes and the chisel cut lines into rock and sand. Marks in the sand are lost when you go far away.
+
+  ![Letters cut into a rock](docs/images/power_rock.jpg)
+
+- **A moon you can blow up.** Look at it and press J. It cracks and comes apart, the shock wave arrives, and pieces of it come down round you. From the moon you can do the same to the planet, and you can put both back.
+
+  ![The moon in pieces](docs/images/power_moon.jpg)
+
 ## Play it
 
 Download the zip from the [Releases](../../releases) page, unzip it anywhere and run `Play.bat`.
@@ -66,7 +79,13 @@ You need:
 | Mouse wheel | Size of what you pick up |
 | Mouse wheel (flying) | Flight speed |
 | Alt (while holding) | Free the mouse to stretch what you hold |
-| 1 to 4 | Choose the ground you place |
+| 1 to 5 (also on the number pad) | Choose what the right mouse button places: sand, dirt, gravel, moss, water |
+| Right mouse (empty hands) | Place it |
+| Y or middle mouse | Use the power you have |
+| O / I | Next / last power |
+| Tab | List of all powers |
+| L | Laser eyes |
+| J | Blow up the moon, or the planet when you are on the moon |
 | H | Blast |
 | Space | Jump. Again in the air: take off |
 | F | Fly or land |
