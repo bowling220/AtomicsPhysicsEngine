@@ -27,11 +27,22 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
   ![The curve of the planet under the clouds](docs/images/clouds.jpg)
 
 - **A whole globe.** Beaches, dunes, coves, fields, mountains with snow, and waterfalls, on a planet of 120 km radius. Fly up and watch the horizon curve.
-- **Weather out of formulas.** One wind moves the clouds, waves, grass, trees, dust, spray and loose things. Clear, cloudy, rain and storm, with snow high up, wet ground, lightning, and thunder that arrives as late as it should. No picture or sound files are used for any of it.
-- **A moon you can fly to.** It is a real place 2,100 km up, with craters from 6 km across down to a hand's breadth. Land, dig, throw a ball: gravity there is 1.62 m/s², and the planet hangs in the sky.
 
+  ![The beach where you start](docs/images/beach.jpg)
+  ![In the wood](docs/images/wood.jpg)
   ![Round the mountain](docs/images/mountain.jpg)
   ![Evening over the clouds](docs/images/evening.jpg)
+
+- **Weather out of formulas.** One wind moves the clouds, waves, grass, trees, dust, spray and loose things. Clear, cloudy, rain and storm, with snow high up, wet ground, lightning, and thunder that arrives as late as it should. No picture or sound files are used for any of it.
+
+  ![Lightning over the sea](docs/images/lightning.jpg)
+  ![Snow in the mountains](docs/images/snow.jpg)
+
+- **A moon you can fly to.** It is a real place 2,100 km up, with craters from 6 km across down to a hand's breadth. Land, dig, throw a ball: gravity there is 1.62 m/s², and the planet hangs in the sky.
+
+  ![Craters from 300 m up](docs/images/moon.jpg)
+  ![The planet in the moon's sky](docs/images/moon_planet.jpg)
+  ![A beach ball and tools on the moon](docs/images/moon_ball.jpg)
 
 ## Play it
 
