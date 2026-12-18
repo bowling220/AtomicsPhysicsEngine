@@ -7,12 +7,14 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0) uniform sampler2D small;      // this frame. Alpha: 1 the world, about 0.8 water, 0.5 something in your hands
 layout(set = 0, binding = 1) uniform sampler2D smallZ;     // its depth, 0.015 / distance
-layout(set = 0, binding = 2) uniform sampler2D before;     // the average so far; alpha: how much light it holds
+layout(set = 0, binding = 2) uniform sampler2D before;     // the average so far; alpha: how much light it holds, in thirds, and behind the point how much of it lies beyond an edge
 layout(set = 0, binding = 3, rgba16f) uniform image2D after;
 layout(set = 0, binding = 4, rgba8) uniform writeonly image2D shown;
 layout(set = 0, binding = 5, rgba8) uniform writeonly image2D plain;     // for DLSS: the scene, dim places and mirrors included
 layout(set = 0, binding = 6, rg16f) uniform writeonly image2D motion;    // and where each point was, in its pixels
 
+float packed(float have, float beyond, float rnd) { return min(floor(have * 3.0 + rnd), 60.0) + 0.02 + 0.96 * clamp(beyond, 0.0, 1.0); }   // rnd: rounded up or down by chance, so that small parts count
+vec2 unpacked(float a) { return vec2(floor(a) / 3.0, clamp((fract(a) - 0.02) / 0.96, 0.0, 1.0)); }
 vec3 toY(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), 0.5 * (c.r - c.b), dot(c, vec3(-0.25, 0.5, -0.25))); }
 vec3 toC(vec3 y) { float t = y.x - y.z; return vec3(t + y.y, y.x + y.z, t - y.y); }
 
@@ -57,9 +59,10 @@ vec3 sunlightOf() { vec3 s = pc.g.SKY.d[SKW * SKH + 1].rgb; return pow(s / max(m
 // k = 3: the clouds between you and what the picture shows, for every fourth point or so across and down. Kept apart from the picture, with an
 // average over frames of its own, behind the effects in their buffer: light and cover as shown on the screen; then distance, distance of the scene, where it begins
 const int CLO = 1920 * 1088, CLM = 522240;
-bool cloudOld(vec2 uv, out vec4 a, out vec4 b) {
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return false; ivec2 n = ivec2(pc.g.opt[8].xy); int O = CLO + 2 * CLM * (1 - int(pc.g.opt[9].y)); vec2 q = uv * vec2(n) - 0.5; ivec2 i = ivec2(floor(q)); vec2 t = q - vec2(i); a = b = vec4(0.0);
-  for (int k = 0; k < 4; k++) { ivec2 s = ivec2(k & 1, k >> 1), c = clamp(i + s, ivec2(0), n - 1); float w = (s.x == 1 ? t.x : 1.0 - t.x) * (s.y == 1 ? t.y : 1.0 - t.y); int at = O + 2 * (c.x + n.x * c.y); a += w * pc.g.FX.d[at]; b += w * pc.g.FX.d[at + 1]; } return true;
+bool cloudOld(vec2 uv, float dist, out vec4 a, out vec4 b) {
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return false; ivec2 n = ivec2(pc.g.opt[8].xy); int O = CLO + 2 * CLM * (1 - int(pc.g.opt[9].y)); vec2 q = uv * vec2(n) - 0.5; ivec2 i = ivec2(floor(q)); vec2 t = q - vec2(i); a = b = vec4(0.0); float ws = 0.0;
+  for (int k = 0; k < 4; k++) { ivec2 s = ivec2(k & 1, k >> 1), c = clamp(i + s, ivec2(0), n - 1); float w = (s.x == 1 ? t.x : 1.0 - t.x) * (s.y == 1 ? t.y : 1.0 - t.y); int at = O + 2 * (c.x + n.x * c.y); vec4 e = pc.g.FX.d[at + 1]; w *= exp(-5.0 * abs(log(max(e.y, 0.1) / max(dist, 0.1)))); a += w * pc.g.FX.d[at]; b += w * e; ws += w; }   // only what lay in front of something as far away: no sky in a ridge, no ridge in the sky
+  a /= max(ws, 1e-6); b /= max(ws, 1e-6); return ws > 0.02;
 }
 void cloudPass(ivec2 o) {
   ivec2 n = ivec2(pc.g.opt[8].xy); if (o.x >= n.x || o.y >= n.y) return; int slot = CLO + 2 * CLM * int(pc.g.opt[9].y) + 2 * (o.x + n.x * o.y), fr = int(pc.g.time * 240.0); vec3 rnd = hash3(o, 71 + fr % 997);
@@ -79,15 +82,35 @@ void cloudPass(ivec2 o) {
     if (w > 1e-4) { mid /= w; if (T < 0.02) T = 0.0; vec3 Ta, air = airAlong(D, mid, 4, Ta); float a = (1.0 - T) * smoothstep(60000.0, 40000.0, mid); res = vec4(display(sum / w * Ta + air, uv * pc.g.res.xy) * a, a); info.x = mid; info.z = min(first, mid); }
   }
   // where was this bit of cloud in the last picture?
-  vec3 v = D * (mid > 0.0 ? mid : max(t0, 2000.0)) - pc.g.wasP.xyz; float f = dot(v, pc.g.wasF.xyz); vec4 ha, hb; if (pc.g.wasP.w > 0.5 && f > 0.0 && cloudOld(0.5 + 0.5 * vec2(dot(v, pc.g.wasR.xyz) * pc.g.fx, -dot(v, pc.g.wasU.xyz) * pc.g.fy) / f, ha, hb)) {
+  vec3 v = D * (mid > 0.0 ? mid : max(t0, 2000.0)) - pc.g.wasP.xyz; float f = dot(v, pc.g.wasF.xyz); vec4 ha, hb; if (pc.g.wasP.w > 0.5 && f > 0.0 && cloudOld(0.5 + 0.5 * vec2(dot(v, pc.g.wasR.xyz) * pc.g.fx, -dot(v, pc.g.wasU.xyz) * pc.g.fy) / f, info.y, ha, hb)) {
     float new_ = pc.g.opt[9].w > 0.5 ? 0.4 : 0.10; if (hb.y < 0.75 * info.y && hb.y < 50000.0 || hb.y > 1.4 * info.y) new_ = max(new_, 0.5); if (hb.w < 0.5) new_ = 1.0; res = mix(ha, res, new_); info.xz = hb.x > 0.0 && hb.z < 1e6 ? (info.x > 0.0 ? mix(hb.xz, info.xz, new_) : hb.xz) : info.xz; }
   info.w = 1.0; pc.g.FX.d[slot] = res; pc.g.FX.d[slot + 1] = info;
 }
-// the clouds in front of the point x of the window, whose edge follows the edge of the scene
-vec4 cloudFront(vec2 x) {
-  ivec2 n = ivec2(pc.g.opt[8].xy); int O = CLO + 2 * CLM * int(pc.g.opt[9].y); float z = depthAt(x), dist = min(z > 1e5 ? 1e7 : z * length(dirOf(x)), 60000.0); vec2 q = x * vec2(n) - 0.5; ivec2 i = ivec2(floor(q)); vec2 t = q - vec2(i); t = t * t * (3.0 - 2.0 * t); vec4 sum = vec4(0.0); float ws = 0.0, first = 0.0;
-  for (int k = 0; k < 4; k++) { ivec2 s = ivec2(k & 1, k >> 1), c = clamp(i + s, ivec2(0), n - 1); int at = O + 2 * (c.x + n.x * c.y); vec4 a = pc.g.FX.d[at], b = pc.g.FX.d[at + 1]; float w = (s.x == 1 ? t.x : 1.0 - t.x) * (s.y == 1 ? t.y : 1.0 - t.y) * max(exp(-6.0 * abs(log(max(b.y, 0.1) / max(dist, 0.1)))), 1e-4); sum += w * a; first += w * min(b.z, 60000.0); ws += w; }
+// the clouds between you and something dist metres away at the point x of the window
+vec4 cloudAt(vec2 x, float dist) {
+  ivec2 n = ivec2(pc.g.opt[8].xy); int O = CLO + 2 * CLM * int(pc.g.opt[9].y); vec2 q = x * vec2(n) - 0.5; ivec2 i = ivec2(floor(q)); vec2 t = q - vec2(i), u = t; t = t * t * (3.0 - 2.0 * t); vec4 sum = vec4(0.0); float ws = 0.0, first = 0.0;
+  for (int k = 0; k < 4; k++) { ivec2 s = ivec2(k & 1, k >> 1), c = clamp(i + s, ivec2(0), n - 1); int at = O + 2 * (c.x + n.x * c.y); vec4 b = pc.g.FX.d[at + 1]; float w = (s.x == 1 ? t.x : 1.0 - t.x) * (s.y == 1 ? t.y : 1.0 - t.y) * exp(-6.0 * abs(log(max(b.y, 0.1) / max(dist, 0.1)))); sum += w * pc.g.FX.d[at]; first += w * min(b.z, 60000.0); ws += w; }
+  if (ws < 0.05 || sum.a > 0.002 * ws) {   // a cloud, or none of the four looked at the same thing: a smooth curve through 4 x 4, so that no cells show
+    vec4 wx = vec4((1.0 - u.x) * (1.0 - u.x) * (1.0 - u.x), 4.0 - 6.0 * u.x * u.x + 3.0 * u.x * u.x * u.x, 1.0 + 3.0 * u.x + 3.0 * u.x * u.x - 3.0 * u.x * u.x * u.x, u.x * u.x * u.x) / 6.0, wy = vec4((1.0 - u.y) * (1.0 - u.y) * (1.0 - u.y), 4.0 - 6.0 * u.y * u.y + 3.0 * u.y * u.y * u.y, 1.0 + 3.0 * u.y + 3.0 * u.y * u.y - 3.0 * u.y * u.y * u.y, u.y * u.y * u.y) / 6.0; sum = vec4(0.0); ws = first = 0.0;
+    for (int k = 0; k < 16; k++) { ivec2 s = ivec2(k & 3, k >> 2), c = clamp(i + s - 1, ivec2(0), n - 1); int at = O + 2 * (c.x + n.x * c.y); vec4 b = pc.g.FX.d[at + 1]; float w = wx[s.x] * wy[s.y] * max(exp(-6.0 * abs(log(max(b.y, 0.1) / max(dist, 0.1)))), 1e-4); sum += w * pc.g.FX.d[at]; first += w * min(b.z, 60000.0); ws += w; } }
   return sum / ws * smoothstep(0.80, 1.05, dist / max(first / ws, 1.0)) * pc.g.opt[9].x;
+}
+// and in front of what the picture shows there. The scene is drawn smaller than the window, so where something near stands before something
+// far the clouds of both are mixed by how much of each there is: a ridge keeps its smooth edge
+vec4 cloudFront(vec2 x, float beyond) {   // beyond: that share, averaged over frames like the picture; below 0: not known
+  vec2 at = x * pc.g.res.xy + pc.g.jit.xy; ivec2 mid = ivec2(floor(at)), last = ivec2(pc.g.res.xy) - 1; float lo = 1e9, hi = 0.0, e[9], w[9];
+  for (int k = 0; k < 9; k++) { ivec2 q = mid + ivec2(k % 3, k / 3) - 1; float z = texelFetch(smallZ, clamp(q, ivec2(0), last), 0).x; e[k] = z > 0.0 ? 0.015 / z : 1e7; vec2 d = vec2(q) + 0.5 - at; w[k] = exp(-1.6 * dot(d, d)); lo = min(lo, e[k]); hi = max(hi, e[k]); }
+  float ahead = length(dirOf(x)); if (hi < 1.15 * lo) return cloudAt(x, min(e[4] * ahead, 60000.0));
+  float cut = sqrt(lo * hi), a = 0.0, b = 0.0; for (int k = 0; k < 9; k++) if (e[k] > cut) b += w[k]; else a += w[k];
+  return mix(cloudAt(x, min(lo * ahead, 60000.0)), cloudAt(x, min(hi * ahead, 60000.0)), beyond < 0.0 ? b / (a + b) : beyond);
+}
+// things that move have few frames behind them, and their outline would go in steps: find which way it runs over a wider stretch and blur along it, not across
+vec3 alongEdge(ivec2 o, vec3 c, float young, ivec2 e) {
+  const vec3 L = vec3(0.3, 0.6, 0.1); float y[9]; float lo = 9.0, hi = 0.0; for (int k = 0; k < 9; k++) { y[k] = dot(imageLoad(after, clamp(o + 2 * (ivec2(k % 3, k / 3) - 1), ivec2(0), e)).rgb, L); lo = min(lo, y[k]); hi = max(hi, y[k]); }
+  if (hi - lo < 0.06) return c; vec2 g = vec2(y[2] + 2.0 * y[5] + y[8] - y[0] - 2.0 * y[3] - y[6], y[6] + 2.0 * y[7] + y[8] - y[0] - 2.0 * y[1] - y[2]); float l = length(g); float k_ = young * smoothstep(0.12, 0.45, l) * smoothstep(0.35, 0.75, l / (4.0 * (hi - lo))); if (k_ < 0.02) return c;
+  vec2 t = vec2(-g.y, g.x) / l; vec3 sum = c; float ws = 1.0; for (int k = -5; k <= 5; k++) { if (k == 0) continue; vec2 p = vec2(o) + t * float(k) * 0.9; ivec2 i = ivec2(floor(p)); vec2 f = p - vec2(i); float w = exp(-0.09 * float(k * k));
+    vec3 q = mix(mix(imageLoad(after, clamp(i, ivec2(0), e)).rgb, imageLoad(after, clamp(i + ivec2(1, 0), ivec2(0), e)).rgb, f.x), mix(imageLoad(after, clamp(i + ivec2(0, 1), ivec2(0), e)).rgb, imageLoad(after, clamp(i + ivec2(1, 1), ivec2(0), e)).rgb, f.x), f.y); sum += w * q; ws += w; }
+  return mix(c, sum / ws, k_);
 }
 struct Fx { float open, rays; vec4 seen; };
 Fx fxOne(ivec2 q) { int W = fxW(); q = clamp(q, ivec2(0), ivec2(W - 1, (int(pc.g.res.y) + 1) / 2 - 1)); vec4 f = pc.g.FX.d[q.x + W * q.y]; Fx r; r.open = f.x; r.rays = f.y; r.seen = vec4(unpackUnorm2x16(floatBitsToUint(f.z)), unpackUnorm2x16(floatBitsToUint(f.w))); r.seen.rgb *= r.seen.a; return r; }
@@ -120,17 +143,19 @@ void main() {
     ivec2 e = ivec2(full) - 1; vec3 c = imageLoad(after, o).rgb, n = imageLoad(after, ivec2(o.x, max(o.y - 1, 0))).rgb, s = imageLoad(after, ivec2(o.x, min(o.y + 1, e.y))).rgb, w = imageLoad(after, ivec2(max(o.x - 1, 0), o.y)).rgb, r = imageLoad(after, ivec2(min(o.x + 1, e.x), o.y)).rgb;
     vec3 lo = min(min(n, s), min(w, r)), hi = max(max(n, s), max(w, r)), room = min(min(lo, c), 1.0 - max(hi, c)) / max(max(hi, c), 1e-3);   // little where it would clip to black or white
     float k = sqrt(clamp(min(room.r, min(room.g, room.b)), 0.0, 1.0)) * pc.g.res2.x; vec3 q = (c - k * (n + s + w + r)) / (1.0 - 4.0 * k);
-    q = clamp(q, min(lo, c) * 0.92, min(max(hi, c) * 1.08, 1.0));
-    vec2 y = (vec2(o) + 0.5) / full; if (MAP == 2 && pc.g.opt[9].x > 0.0) { vec4 c = cloudFront(y); q = q * (1.0 - c.a) + c.rgb; } float ray = 0.0; for (int k = 0; k < 4; k++) ray += 0.25 * fxAt(y + (vec2(k & 1, k >> 1) - 0.5) * 5.0 / pc.g.res.xy).rays; if (ray > 0.001) { vec3 tint = sunlightOf(); q += (1.0 - q) * tint * min(ray * 0.55, 0.6); }
+    q = clamp(q, min(lo, c) * 0.92, min(max(hi, c) * 1.08, 1.0)); { float had = unpacked(imageLoad(after, o).a).x; if (pc.g.res2.y > 0.5 && had < 5.0) q = alongEdge(o, q, smoothstep(5.0, 3.2, had), e); }
+    vec2 y = (vec2(o) + 0.5) / full; if (MAP == 2 && pc.g.opt[9].x > 0.0) { vec4 c = cloudFront(y, pc.g.res2.y > 0.5 && pc.g.opt[3].w < 0.5 ? unpacked(imageLoad(after, o).a).y : -1.0); q = q * (1.0 - c.a) + c.rgb; } float ray = 0.0; for (int k = 0; k < 4; k++) ray += 0.25 * fxAt(y + (vec2(k & 1, k >> 1) - 0.5) * 5.0 / pc.g.res.xy).rays; if (ray > 0.001) { vec3 tint = sunlightOf(); q += (1.0 - q) * tint * min(ray * 0.55, 0.6); }
     imageStore(shown, o, vec4(q, 1.0)); return;
   }
   vec2 x = (vec2(o) + 0.5) / full, at = x * low + pc.g.jit.xy, toFull = full / low; ivec2 mid = ivec2(floor(at)), last = ivec2(low) - 1;
-  vec3 m1 = vec3(0.0), m2 = vec3(0.0), lo = vec3(9.0), hi = vec3(-9.0), sharp = vec3(0.0), soft = vec3(0.0); float ws = 0.0, wb = 0.0, z = -1.0, kind = 1.0;
+  vec3 m1 = vec3(0.0), m2 = vec3(0.0), lo = vec3(9.0), hi = vec3(-9.0), sharp = vec3(0.0), soft = vec3(0.0); float ws = 0.0, wb = 0.0, z = -1.0, kind = 1.0, zs[9], za[9], least = 9.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     ivec2 q = clamp(mid + ivec2(i, j), ivec2(0), last); vec4 c = texelFetch(small, q, 0); vec3 y = toY(c.rgb); vec2 d = vec2(mid + ivec2(i, j)) + 0.5 - at, df = d * toFull;
     float a = exp(-2.3 * dot(df, df)) + 1e-6 * exp(-dot(d, d)), b = exp(-1.9 * dot(d, d)); sharp += y * a; ws += a; soft += y * b; wb += b; m1 += y; m2 += y * y; lo = min(lo, y); hi = max(hi, y);
-    float t = texelFetch(smallZ, q, 0).x; if (t > z) { z = t; kind = c.a; }   // an edge moves with whatever is in front
+    float t = texelFetch(smallZ, q, 0).x; zs[(j + 1) * 3 + i + 1] = t; za[(j + 1) * 3 + i + 1] = a; least = min(least, t); if (t > z) { z = t; kind = c.a; }   // an edge moves with whatever is in front
   }
+  // nothing but sky, or on an edge the share of what lies behind it
+  float far_ = z <= 0.0 ? 1.0 : 0.0; if (z > 1.15 * least) { float cut = sqrt(z * max(least, 1.5e-9)); for (int k = 0; k < 9; k++) if (zs[k] < cut) far_ += za[k]; far_ /= ws; }
   sharp /= ws; soft /= wb; m1 /= 9.0; m2 = sqrt(max(m2 / 9.0 - m1 * m1, 0.0));
   // the land's mirror image in water and wet sand, and the dim places between things
   { Fx e = fxAt(x); if (kind > 0.65 && kind < 0.995 && pc.g.day.w < 2.0) { vec4 sum = e.seen; float d = 3.2 / low.y; for (int k = 1; k < 4; k++) sum += fxAt(x + vec2(0.0, d * float(k))).seen + fxAt(x - vec2(0.0, d * float(k))).seen; e.seen = sum / 7.0; } bool held = kind > 0.2 && kind < 0.65, wat = !held && kind < 0.92; float k = held || wat ? 1.0 : e.open; float a = held ? 0.0 : (wat ? 1.0 : smoothstep(0.995, 0.96, kind)) * e.seen.a * smoothstep(0.92, 0.72, soft.x); vec3 add = e.seen.a > 1e-3 ? toY(e.seen.rgb / e.seen.a) * a : vec3(0.0);
@@ -142,13 +167,13 @@ void main() {
   // where was this point in the last picture?
   vec2 n = x * 2.0 - 1.0, was = x; bool mine = kind > 0.2 && kind < 0.65, water = !mine && kind < 0.92;
   if (!mine) { vec3 v = pc.g.fwd + pc.g.right * n.x / pc.g.fx - pc.g.up * n.y / pc.g.fy; if (z > 0.0) v = v * (0.015 / z) - pc.g.wasP.xyz; float f = dot(v, pc.g.wasF.xyz); was = f > 1e-4 ? 0.5 + 0.5 * vec2(dot(v, pc.g.wasR.xyz) * pc.g.fx, -dot(v, pc.g.wasU.xyz) * pc.g.fy) / f : vec2(-1.0); }
-  vec4 h = vec4(0.0); if (pc.g.wasP.w > 0.5 && all(greaterThan(was, vec2(0.0))) && all(lessThan(was, vec2(1.0)))) { h = cubic(was, full); h.a = textureLod(before, was, 0.0).a; }
+  float old = far_; vec4 h = vec4(0.0); if (pc.g.wasP.w > 0.5 && all(greaterThan(was, vec2(0.0))) && all(lessThan(was, vec2(1.0)))) { h = cubic(was, full); vec2 u = unpacked(texelFetch(before, clamp(ivec2(was * full), ivec2(0), ivec2(full) - 1), 0).a); h.a = u.x; old = u.y; }
   vec3 col; float have;
   if (h.a < 0.05) { col = soft; have = 0.25; }
   else {
     float moved = length((was - x) * full), still = smoothstep(1.0, 0.0, moved), g = mine || water ? 1.15 : mix(1.35, 1.9, still); vec3 y = toY(max(h.rgb, 0.0)), box = m2 * g + vec3(0.006), d = y - m1, u = abs(d) / box; float over = max(u.x, max(u.y, u.z));
     if (over > 1.0) { y = m1 + d / over; h.a *= mix(1.0, 0.45, clamp(over - 1.0, 0.0, 1.0)); }   // the new frame shows something else
-    float most = mine || water ? 2.5 : mix(5.0, 9.0, still), trust = smoothstep(0.5, 2.0, h.a), w = mix(0.5, clamp(ws, 0.03, 1.0), trust); have = min(h.a, most); col = (y * have + mix(soft, sharp, trust) * w) / (have + w); have += w;
+    float most = mine ? 2.5 : water ? mix(3.0, 5.0, still) : mix(5.0, 9.0, still), trust = smoothstep(0.5, 2.0, h.a), w = mix(0.5, clamp(ws, 0.03, 1.0), trust); have = min(h.a, most); col = (y * have + mix(soft, sharp, trust) * w) / (have + w); far_ = (old * have + far_ * w) / (have + w); have += w;
   }
-  imageStore(after, o, vec4(clamp(toC(col), 0.0, 1.0), have));
+  imageStore(after, o, vec4(clamp(toC(col), 0.0, 1.0), packed(have, far_, hash3(o, 91 + int(pc.g.jit.w)).x)));
 }

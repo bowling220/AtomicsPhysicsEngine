@@ -61,8 +61,10 @@ void main() {
   vec2 qx = dFdx(q), qy = dFdy(q), q2x = dFdx(q2), q2y = dFdy(q2);
 
   // the water's edge: a rounded front on a wavy line just before the depth reaches zero. rs: metres in from that line
-  float near = smoothstep(40.0, 20.0, dist), E = h - 0.0015 - near * (0.005 * vnoise(p * 1.9 + 11.0) + 0.0015 * vnoise(p * 9.0));
-  vec2 dh = w.yz - s.yz; float gl = max(length(dh), 0.015), rs = E / gl, inside = h > 0.0 ? smoothstep(-0.7 * px, 0.7 * px, rs) : 0.0; vec2 outw = -dh / gl;
+  // where it ends, the water's depth jumps from a film to nothing between two cells, which would draw the cells as steps: take the edge from a depth smoothed over them
+  float hs = h; vec2 dhs = w.yz - s.yz; if (h < 0.03 && s.w > 0.2 && inWin(p) && (MAP != 2 || edgeOf(p) > 1.6)) { const float e = 0.9 * DX; float a = bil(pc.g.DW, p + vec2(-e, -e)).x, b = bil(pc.g.DW, p + vec2(e, -e)).x, c = bil(pc.g.DW, p + vec2(-e, e)).x, d = bil(pc.g.DW, p + vec2(e, e)).x; hs = 0.25 * (a + b + c + d); if (hs > 0.0) dhs = vec2(b + d - a - c, c + d - a - b) / (4.0 * e); }
+  float near = smoothstep(40.0, 20.0, dist), E = hs - 0.0015 - near * (0.005 * vnoise(p * 1.9 + 11.0) + 0.0015 * vnoise(p * 9.0));
+  vec2 dh = dhs; float gl = max(length(dh), 0.015), rs = E / gl, soft = clamp(fwidth(rs) * 0.7, 0.7 * px, 4.0 * pxLong), inside = hs > 0.0 ? smoothstep(-soft, soft, rs) : 0.0; vec2 outw = -dh / gl;
   vec3 dryCol = vec3(0.0), col;
   if (inside < 1.0) dryCol = sandLit(p, vec4(s.xyz, h > 0.0005 ? 1.0 : s.w), 0.0, V) * (1.0 - 0.55 * near * exp(min(rs, 0.0) / 0.015) * step(0.0002, h));
   col = dryCol;

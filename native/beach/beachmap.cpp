@@ -85,12 +85,13 @@ static void writePng(const std::wstring& path, const uint8_t* px, uint32_t w, ui
 // frames (upscale.comp). The simulation runs in its own fixed steps and never sees any of this.
 struct Picture {
   static constexpr int N = 5; static constexpr const char* NAME[N + 1] = { "Auto", "Full", "Quality", "Balanced", "Fast", "Esc menu" }; static constexpr float SIZE[N] = { 0, 1, 0.77f, 0.67f, 0.5f };
-  int mode = 0; float now = 0.77f, sharpen = 1, target = 100; double wait = 0; std::wstring file;
+  static constexpr float LEAST = 0.77f;   // Auto goes no lower: below this you begin to see pixels
+  int mode = 0; float now = LEAST, sharpen = 1, target = 100; double wait = 0; std::wstring file;
   void load(const std::wstring& f) { file = f; if (FILE* h = _wfopen(f.c_str(), L"r")) { int m = 0; if (fscanf(h, "%d", &m) == 1 && m >= 0 && m < N) mode = m; fclose(h); } }
   void set(int m) { mode = (m + N) % N; if (file.empty()) return; if (FILE* h = _wfopen(file.c_str(), L"w")) { fprintf(h, "%d\n", mode); fclose(h); } }
   // Auto: as many pixels as fit into the time of a frame
   float size(double dt, double gpuMs) {
-    if (mode == N) return set_[Settings::SCALE]; if (mode) return SIZE[mode]; wait += dt; if (wait > 0.4 && gpuMs > 0.5) { wait = 0; const float left = float(1000 / target / gpuMs); if (left < 0.97f || left > 1.12f) now = std::clamp(now * std::clamp(std::sqrt(left), 0.90f, 1.05f), 0.5f, 1.0f); } return now;
+    if (mode == N) return set_[Settings::SCALE]; if (mode) return SIZE[mode]; wait += dt; if (wait > 0.4 && gpuMs > 0.5) { wait = 0; const float left = float(1000 / target / gpuMs); if (left < 0.97f || left > 1.12f) now = std::clamp(now * std::clamp(std::sqrt(left), 0.90f, 1.05f), LEAST, 1.0f); } return now;
   }
 };
 static Picture picture;
@@ -569,7 +570,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
   void picturePart(Globals& g, double dt) {
     double gpu = 0; for (int i = 0; i < 5; i++) gpu += ctx.ms[i]; const bool nv = set_[Settings::UPSCALER] > 2.5f, had = ctx.useDlss; ctx.choose(cine ? 1.f : picture.size(dt, gpu), nv, picture.mode == 0); if (ctx.useDlss != had) hadFrame = false; ctx.frameMs = float(dt * 1000); const float lw = (float)ctx.low.width, lh = (float)ctx.low.height, W = (float)ctx.size.width, H = (float)ctx.size.height;
     auto halton = [](int i, int b) { float f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }; shiftNo++; const int n = 1 + shiftNo % (ctx.useDlss && ctx.scale < 0.45f ? 80 : 32);
-    g.jit[0] = halton(n, 2) - 0.5f; g.jit[1] = halton(n, 3) - 0.5f; g.jit[2] = 0.8f * lw / W / set_[Settings::GROUND]; g.jit[3] = float(shiftNo % 64); if (set_[Settings::UPSCALER] > 0.5f && !nv) g.jit[0] = g.jit[1] = g.jit[3] = 0; g.res[0] = lw; g.res[1] = lh; g.res[2] = W; g.res[3] = H; g.res2[0] = picture.sharpen * (0.10f + 0.10f * (1 - lw / W));
+    g.jit[0] = halton(n, 2) - 0.5f; g.jit[1] = halton(n, 3) - 0.5f; g.jit[2] = 0.8f * lw / W / set_[Settings::GROUND]; g.jit[3] = float(shiftNo % 64); if (set_[Settings::UPSCALER] > 0.5f && !nv) g.jit[0] = g.jit[1] = g.jit[3] = 0; g.res[0] = lw; g.res[1] = lh; g.res[2] = W; g.res[3] = H; g.res2[0] = picture.sharpen * (0.10f + 0.10f * (1 - lw / W)); g.res2[1] = nv && ctx.useDlss ? 0.f : 1.f;
     const Vec3 d{ lastCam[3].x - eye.x, lastCam[3].y - eye.y, lastCam[3].z - eye.z }; const bool same = hadFrame && !ctx.histNew && std::fabs(d.x) + std::fabs(d.y) + std::fabs(d.z) < 3 + 0.3f * float(std::fabs(eye.y)); float* to_[4] = { g.wasR, g.wasU, g.wasF, g.wasP }; const Vec3 v[4] = { lastCam[0], lastCam[1], lastCam[2], d }; bool true_ = false; if (onPlanet()) {   // higher up the flat chart is no good for this: take the last camera from its place in space
       const Frame3 q = frame3(); const planet::D3 p = standAt(), n = under(); if (!beach.live() && hadWorld && hadFrame && !ctx.histNew) { planet::D3 cx, cz; this->W.chart.axes(n, cx, cz); const planet::D3 m[4] = { wasTo.R, wasTo.U, wasTo.F, wasAt - p }; for (int i = 0; i < 4; i++) { to_[i][0] = (float)planet::dot(m[i], cx); to_[i][1] = (float)planet::dot(m[i], n); to_[i][2] = (float)planet::dot(m[i], cz); } g.wasP[3] = 1; true_ = true; } wasTo = q; wasAt = p; hadWorld = true; }
     if (!true_) for (int i = 0; i < 4; i++) { to_[i][0] = v[i].x; to_[i][1] = v[i].y; to_[i][2] = v[i].z; } if (!true_) g.wasP[3] = same ? 1.f : 0.f;
@@ -637,7 +638,7 @@ static bool startContext(HWND engineWindow, const std::wstring& docsDir, bool te
     if (!hwnd) { err = "Could not create the shared terrain window"; return false; }
     try { ctx.init(hi, hwnd, false, false); }
     catch (const std::exception& e) { err = std::string("Day at the Beach could not start: ") + e.what(); DestroyWindow(hwnd); hwnd = nullptr; return false; }
-    started = true; if (test) picture.mode = 3; else { const std::wstring saves = docsDir + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); picture.load(saves + L"\\picture.txt"); HDC dc = GetDC(hwnd); set_.v[Settings::TARGET] = (float)std::clamp(GetDeviceCaps(dc, VREFRESH), 100, 165); ReleaseDC(hwnd, dc); set_.v[Settings::AUTO] = picture.mode == 0; if (picture.mode) set_.v[Settings::SCALE] = Picture::SIZE[picture.mode]; set_.load(saves + L"\\settings.txt"); }
+    started = true; if (test) picture.mode = 3; else { const std::wstring saves = docsDir + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); picture.load(saves + L"\\picture.txt"); HDC dc = GetDC(hwnd); set_.v[Settings::TARGET] = (float)std::clamp(GetDeviceCaps(dc, VREFRESH), 60, 165); ReleaseDC(hwnd, dc); set_.v[Settings::AUTO] = picture.mode == 0; if (picture.mode) set_.v[Settings::SCALE] = Picture::SIZE[picture.mode]; set_.load(saves + L"\\settings.txt"); }
   }
   return true;
 }
