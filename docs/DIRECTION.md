@@ -189,3 +189,33 @@ The Picture page of the Esc menu has a fourth upscaler, NVIDIA DLSS. `native/bea
 - It costs 1 to 2 ms more than the engine's own upscaler on an RTX 3050. It is nearer to the full picture at the shore at 33 to 77 % and at 33 % on land, and a little further from it in the other cases. The engine's own stays the default.
 - Test: `--beach-shot menu dlss`, and `menu dlss things` for dust, crates and spray.
 - NVIDIA's licence (`native/dlss/LICENSE.txt`): the program has to credit NVIDIA, the credit is on the Picture page. NVIDIA has to be told before any commercial release: https://developer.nvidia.com/sw-notification. The DLL may only be passed on as part of the program.
+
+## Frame rate: two queues and less work per frame (2026-12-18)
+
+The beach engine draws 12 to 27 % more frames than before (RTX 3050, 1600 x 900, High: 76 to 96 fps on the beach, 65 to 72 facing the sea; Potato 144 to 181). Most of it comes from the rules below, so keep to them when you add a pass or a power.
+
+**A frame is now two command buffers** (`Beach::record` in `beach.h`, `begin`/`end` in `vk.h`)
+- The simulation is recorded into `vk->sim()`: on a card with a compute-only queue family it runs on that queue, beside the drawing of the frame before. The drawing is recorded into the buffer passed to `record` and waits for its own frame's simulation through a timeline semaphore. Nothing makes the next simulation wait for the drawing.
+- At the end of the simulation the bodies and their map of the ground (`B`, `MT`, `MB`, `BSH`) are copied to `Bv`, `MTv`, `MBv`, `BSHv`, and on the planet the tree table goes to `WOODv`. Passes recorded after `viewing = true` get `globalsV`, which points at those copies.
+- **A buffer that the simulation clears or builds again and the drawing reads needs a copy of its own in the same way**, or the drawing shows it half built. Buffers whose values are written whole, cell by cell (`U`, `S`, `F`, `DS`, `DW`, `PT`, `SHD`), are read live; the picture can then be up to half a step newer for the water than for the bodies.
+- Passes that only serve the picture run on the drawing side: body culling (`body` k = 3), grass, bushes, trees and `rings`. They write `DRW`, `TDR`, `INST` and `TSH`. **No simulation pass may read those**: they are being written while it runs.
+- One queue is used when passes are timed one by one (`profile`), when `Beach::old` has bit 32, and when `ATOMICS_SERIAL=1` is set. Cards without a spare queue fall back to one queue by themselves.
+- `ctx.ms[]` has the simulation's stamps first, then the drawing's. `ctx.gpuMs()` is how long a frame keeps the card busy (the longer of the two queues); auto scale reads it.
+
+**Work skipped when nothing changed**
+- `mapBodies`, `power` k = 4, `derive` and `sound` run only on frames with a step, a camera move or a hand on things (`touched` in `record`). **A new power or tool that changes the ground or the bodies on a frame without a step must set one of the flags in `touched`**, or what it did is not seen until the next step.
+- The sky is worked out a quarter of the rows a frame (`sky.comp` k = 6 to 9). Set `skyAll = 4` when it has to be redone whole (the sun table or the view jumped).
+- The ground's own shadow is kept per cell in `SHD` (`shadow.comp`), a quarter of the rows a frame, all of it when the area moves or `shadeAll` is set. `sunVisibleOn(..., true)` in `shade.glsl` reads it for the ground near you; everything else still marches.
+- The land mesh merges far rings and cuts corners where a strip is thinner than half a pixel (`ringOf`, `across`, `segOf` in `rings.glsl`).
+- Sun rays in `upscale.comp` are worked out only when the sun is in front and you are below 1500 m.
+- The `Beach::old` bits bring back the old way for a same-run comparison: 1 sky, 2 passes, 4 mesh, 8 shadow, 16 rays, 32 one queue.
+
+**Settings**: target frame rate and cap go up to 500. Auto scale goes down to 77 % with the single-frame and plain upscalers, and to 50 % with the temporal one and DLSS.
+
+**Tests**
+- `--beach-shot speed` writes `docs/speed.txt` and `native/bin/speed_shots/*.png`: every preset, the upscalers, the land mesh, and an A/B of each change above on the same run. The card is shared with other programs, so only the A/B lines of one run can be compared; single numbers swing by up to 30 %.
+- `--beach-shot powers` checks every power (24 checks, `docs/powers.txt`, `docs/powers_*.png`); `powers cut` and other words after it run one part only. Passed on 2026-12-18 with two queues, as did `loop` (6) and `planet` (13).
+- **Give the words after `--beach-shot` as separate arguments, never in quotes.** A quoted `"powers cut"` matches no test: the program runs nothing and the old report stays, so check the report's time.
+- Vulkan's validation layer (in the Vulkan SDK) can be switched on without changing code: set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` and `VK_KHRONOS_VALIDATION_LOG_FILENAME=<file>`. It reported no errors on the speed and powers tests. Under it the game is far slower, and one check of the powers test (picking up a hammer piece) failed once.
+
+Not yet done: the full `build.bat` was not run after the second queue went in (only `beachmap.cpp` was rebuilt; `main.cpp` does not include `vk.h`).
