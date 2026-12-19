@@ -125,6 +125,7 @@ void bedrock(vec3 o, float rock, float wet, inout vec3 alb, inout vec3 N) {
   float h = 0.16 * n3(o * 4.0) + 0.05 * pits; vec3 dx = dFdx(o), dy = dFdy(o), q1 = cross(dy, N), q2 = cross(N, dx); float det = dot(dx, q1); vec3 gr = clamp((q1 * dFdx(h) + q2 * dFdy(h)) * sign(det) / max(abs(det), 1e-7), -1.2, 1.2);   // the bumps tilt the light: slope of h from the pixels beside this one
   alb = mix(alb, c, rock); N = normalize(mix(N, normalize(N - gr * (0.3 + 0.7 * mid) + vec3(0, 1, 0) * 0.35 * (line - 0.5) * mid), rock));
 }
+#include "rock.glsl"
 // ---- marks people cut. Nine of them round the place are blended, so no squares show
 vec3 hotColour(float h) { return vec3(14.0 * h, 5.0 * h * h, 1.6 * h * h * h * h); }
 vec4 groundCut(vec2 p) {               // slope x, z, depth (m), heat
@@ -150,7 +151,12 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {   // s: from sandAt(); depth
   float up_ = MAP == 2 ? s.x - PL.sea : 0.0, snow = MAP == 2 ? snowHere(up_) : 0.0; if (snow > 0.0) alb = mix(alb, SNOWC * (0.94 + 0.10 * h1.z * grain) * (h1.x > 0.985 ? 1.0 + 0.6 * grain : 1.0), snow);
   float open = 1.0; if (earth > 0.015) { vec2 own = s.yz; vec2 fineG = g - own; fineG *= max(0.0, 1.0 - earth); vec2 e = vec2(0.0); earthLook(p, made, wet, alb, e, open); g = own + fineG + e; N = normalize(vec3(-g.x, 1.0, -g.y)); }
   float rock = 0.0; if (MAP == 2 && PL.falls.x > 0) { vec3 dl = stepAt(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) { rock = fallRock(uv, dl) * smoothstep(0.9, 0.5, abs(fallBend(uv.x, uv.y)) < 2.0 && uv.x < -0.5 ? 0.5 : 0.0); if (inWin(p)) rock *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (rock > 0.0) { bedrock(vec3(p.x, s.x - PL.sea, p.y), rock, wet, alb, N); earth = max(earth, rock); } } }
-  if (MAP == 2 && !LUNA && up_ > (WORN ? 8.0 : 18.0) && PL.alt < 4000.0) { earthHere(p); float r = cragOf(up_, length(chartSlope(eHere.mg)) + 0.25 * (vnoise(p * 0.35) - 0.5)); if (inWin(p)) r *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (r > 0.0) { float lie = snow * smoothstep(0.35, 0.75, N.y + 0.5 * (vnoise(p * 1.1) - 0.5)); vec3 was = alb, n0 = N; N = normalize(mix(N, normalize(vec3(-s.y, 1.0, -s.z)), r)); open = mix(open, 1.0, r); bedrock(vec3(p.x, up_, p.y), r, wet, alb, N); alb = mix(alb, was, 0.85 * lie); N = normalize(mix(N, n0, 0.6 * lie)); earth = max(earth, r); rock = max(rock, r); } }
+  if (MAP == 2 && !LUNA && up_ > (WORN ? 8.0 : 18.0) && PL.alt < 4000.0) { earthHere(p); float r = cragOf(up_, length(chartSlope(eHere.mg)) + 0.25 * (vnoise(p * 0.35) - 0.5)); if (inWin(p)) r *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (r > 0.0) { float lie = snow * smoothstep(0.35, 0.75, N.y + 0.5 * (vnoise(p * 1.1) - 0.5)); vec3 was = alb, n0 = N; N = normalize(mix(N, normalize(vec3(-s.y, 1.0, -s.z)), r)); open = mix(open, 1.0, r); if (OLDROCK) bedrock(vec3(p.x, up_, p.y), r, wet, alb, N); else {
+    vec3 c, Nr = normalize(vec3(-s.y, 1.0, -s.z)); float o; strataAt(eDl, footG, eHere, length(chartSlope(eHere.mg)), c, c); rockFace(eDl, normalize(PL.N + eDl), up_, footG, Nr, c, o);
+    float fine_ = clamp(1.6 - px * 16.0, 0.0, 1.0); if (fine_ > 0.0) { vec3 x = vec3(p.x, 1.5 * up_, p.y); float i1, e1, f2 = clamp(1.5 - px * 60.0, 0.0, 1.0); vec4 m1 = blocks(ivec3(0), x / 0.36, 0x51u, i1, e1), m2 = latNoise(ivec3(0), x / 0.07, 1.0, 0x52u), m3 = latNoise(ivec3(0), x / 0.8, 1.0, 0x53u); vec3 gm = 0.22 * m1.yzw + 0.12 * f2 * m2.yzw + 0.10 * m3.yzw; Nr = normalize(Nr - fine_ * (gm - Nr * dot(Nr, gm)));
+      c *= 1.0 + fine_ * (0.24 * (i1 - 0.5) + 0.14 * f2 * m2.x + 0.12 * m3.x) + 0.35 * grain * (h1.z - 0.5); o *= 1.0 - 0.40 * fine_ * smoothstep(0.25, 0.0, m1.x) * max(e1, 0.0) * 2.0; }   // hand-sized breaks and grains, close up
+    alb = mix(alb, c, r); N = normalize(mix(N, Nr, r)); open = mix(open, o, r); }
+  alb = mix(alb, was, 0.85 * lie); N = normalize(mix(N, n0, 0.6 * lie)); earth = max(earth, r); rock = max(rock, r); } }
   if (MAP == 0 && abs(p.x - DISC_TARGET.x) < DISC_TARGET_RADIUS + 0.12) {
     float targetZ = DISC_TARGET.y + LENZ * round((pc.g.cam.z - DISC_TARGET.y) / LENZ);
     float r = length(p - vec2(DISC_TARGET.x, targetZ)), aa = max(px, 0.006);
@@ -168,7 +174,7 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {   // s: from sandAt(); depth
     vec2 q = p / DX - 0.5; ivec2 i = ivec2(floor(q)); vec2 t = q - vec2(i); float o = 0.0;
     for (int k = 0; k < 4; k++) { ivec2 d = ivec2(k & 1, k >> 1); float top, bottom, w = (d.x == 1 ? t.x : 1.0 - t.x) * (d.y == 1 ? t.y : 1.0 - t.y); int id = bodyAt(idx(i + d), top, bottom); o += w * (id >= 0 ? clamp(0.25 + 5.0 * (bottom - s.x), 0.25, 1.0) : 1.0); } open *= o;
   }
-  vec3 sunC, amb; lightAt(p, depth, sunC, amb); vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) * open * landLight(p).y + bounceOn(N.y, sunC * max(S.y, 0.0), amb) * open) + hotColour(cut.w);   // less sky in a valley
+  vec3 sunC, amb; lightAt(p, depth, sunC, amb); if (!OLDROCK) amb *= mix(1.0, skySide(N, S), rock); vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) * open * landLight(p).y + bounceOn(N.y, sunC * max(S.y, 0.0), amb) * open) + hotColour(cut.w);   // less sky in a valley
   if (depth < 0.004 && wet > 0.6 && earth < 0.9) {    // freshly wet sand mirrors the sky
     float sh = smoothstep(0.72, 0.99, wet); vec3 M = normalize(vec3(-s.y, 1.0, -s.z) + vec3(h2.x - 0.5, 0, h2.y - 0.5) * 0.05 * fine), R = reflect(-V, M); R.y = abs(R.y);
     col = mix(col, skyR(R), (0.02 + 0.6 * pow(1.0 - max(dot(M, V), 0.0), 5.0)) * (sh = sh * (1.0 - earth)) * open); col += sunlight() * pow(max(dot(normalize(S + V), M), 0.0), 260.0) * 0.2 * sh;

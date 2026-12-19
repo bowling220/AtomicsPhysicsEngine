@@ -27,6 +27,11 @@ std::string testTerrain(void (*pump)()) {
     if (v.ground) { G.fly = false; if (v.off > 0) G.lookAt(G.eye, { (float)x, float(planet::height(v.spot) - G.W.datum + 6), (float)z }); else G.pitch = -0.05f; } else G.lookAt(G.eye, { (float)x, float(planet::height(v.spot) - G.W.datum), (float)z });
     run(v.ground ? 200 : 120); G.shot = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)) + (now ? L"_after.png" : L"_before.png"); run(1);
   };
+  if (wcsstr(GetCommandLineW(), L" rock")) {   // only bare rock: the old way (bit 512) and the new from the same place, about a minute
+    const View Q[] = { { "rock_mountain", hill, downhill(hill), 350, 120, false }, { "rock_sunny", hill, G.W.sun0, 700, 320, false }, { "rock_range", peak, ax0 * -1.0, 1400, 600, false }, { "rock_slope", steep, downhill(steep), 25, 1.7, true }, { "rock_close", steep, downhill(steep), 12, 5, false } };
+    const bool quick = wcsstr(GetCommandLineW(), L" quick") != nullptr;   // the new way only, against the old pictures there are
+    for (const View& v : Q) { if (quick) { take(v, true); continue; } G.beach.old |= 512; take(v, true); G.beach.old &= ~512; const std::wstring n = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)); run(2); MoveFileExW((n + L"_after.png").c_str(), (n + L"_before.png").c_str(), MOVEFILE_REPLACE_EXISTING); run(40); G.shot = n + L"_after.png"; run(3); }
+    set_ = keep; G.give(); return "pictures only\n"; }
   if (wcsstr(GetCommandLineW(), L" tone")) {   // only the light and the display curve: the old way (bit 256) and the new, at the same places
     for (int bit : { 256, 0 }) { G.beach.old = (G.beach.old & ~256) | bit; G.beach.sunDone = { 9, 9, 9 }; for (const View& v : V) { take(v, true); if (bit) { const std::wstring n = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)); MoveFileExW((n + L"_after.png").c_str(), (n + L"_oldtone.png").c_str(), MOVEFILE_REPLACE_EXISTING); } } }
     set_ = keep; G.give(); return "pictures only\n"; }
