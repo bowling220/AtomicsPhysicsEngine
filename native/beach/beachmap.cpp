@@ -956,6 +956,7 @@ std::string testGround(void (*pump)()) {
 #include "weather_test.inc"
 #include "powers_test.inc"
 #include "speed_test.inc"
+#include "palms_test.inc"
 #include "terrain_test.inc"
 
 }  // namespace beachmap

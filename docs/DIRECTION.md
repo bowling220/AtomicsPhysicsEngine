@@ -151,7 +151,7 @@ The menu has one card, The Planet, and the Original Room. Day at the Beach and M
 - **Land**: coves (octave 22), dunes behind the beaches with beach grass, fields with grass and flowers, palms in groves, far fewer rivers and trees. `planet.h` `height()` and `planetground.glsl` `earthAt()` must stay the same; so must `Wood::density` and `woodsAt`.
 - **Waterfalls** (`findFall`, `fallShape`): about one local map in twenty has one, at a river or from a headland into the sea. The water is simulated only within 75 m of you; from farther off it is a drawn strip. The cliff and the pool are bedrock and cannot be dug.
 - **Picture quality** (key U, also in the editor; `upscale.comp`): Full, Quality, Balanced, Fast. The scene is drawn small and put together sharp from several frames. Physics does not change with it.
-- `tools/bake_trees.py` builds the palms from its own measures (kinds 24 and 25), about 750 triangles each.
+- The palms (kinds 24 and 25) were built by `tools/bake_trees.py` at this point; since 2026-12-19 the shaders grow them, see the last status.
 
 **Fixed**: ground changed in the wrong place at negative chart positions (GLSL `%` of a negative number is undefined; see `ring()`), bushes, ferns and flowers never drawn on the planet.
 
@@ -221,3 +221,12 @@ The beach engine draws 12 to 27 % more frames than before (RTX 3050, 1600 x 900,
 The full `build.bat` was run afterwards on 2026-12-18, and `powers`, `planet tools` and `weather moon` passed on that build.
 
 Pieces of a broken rock start inside each other, and the push that parts them used to break them again: one rock became 88 pieces. A piece now cannot break before the time in `RK[id * 12 + 7].w` (0.6 s after it was made, `shatter` in `power.comp`).
+
+## Status (2026-12-19): towards a world without assets
+
+The owner's reference is Olivier St-Laurent's engine (C++, Vulkan, GLSL, no files loaded). Anything loaded from a file may be deleted once a version made by code looks better. Order: palms, chopping them, fire, beach plants and litter, props and splash sounds. Branching gullies and rock formations come after that.
+
+- **Palms** are grown in the shaders. `palm.glsl` has the shape: `palmOf` (measures from the plant's random numbers), `palmAxis` and `palmThick` (the trunk, a line with a thickness), `palmLeaf`, `leafRib` and `leaflet`, `palmShadow` (trunk and leaves on the ground). `palmCorner` in `tree.vert` draws it, `palmlook.glsl` colours it. Within 17 m every leaflet is geometry; further off each side of a leaf is a sheet whose gaps are worked out per pixel. Chopping should cut the same trunk line.
+- **Loose rocks** are limestone with holes, sandstone in beds or basalt (`stoneOf` in `bodies.glsl`). `crag` gives the shape, `bodyLit` the surface. Collisions still use the plain convex shape. Pieces of a broken rock keep its kind (`sameStone`).
+- `trees.bin` no longer holds palms (72 meshes). An older build runs with this file but draws no palms.
+- `--beach-shot terrain palm [trees|stones] [before]` takes the pictures, `docs/palm_*.png`.

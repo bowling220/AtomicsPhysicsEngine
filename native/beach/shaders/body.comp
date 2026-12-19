@@ -269,7 +269,7 @@ void main() {
     int pr = propOf(b.type); uint own = pr > 1 ? uint(pc.g.PROP[pr].d[0].y) : 0u;
     if (own > 0u && rb / length(d) > 0.010) { pc.g.DRW.d[4 * i] = seen ? own + (isBin(b.type) ? 3168u : 0u) : 0u; pc.g.DRW.d[4 * i + 1] = 1u; pc.g.DRW.d[4 * i + 2] = 5000000u; pc.g.DRW.d[4 * i + 3] = uint(i); return; }   // a bucket or cup: what is in it and the handle come after the mesh
     if (isBin(b.type)) { pc.g.DRW.d[4 * i] = seen ? 7200u : 0u; pc.g.DRW.d[4 * i + 1] = 1u; pc.g.DRW.d[4 * i + 2] = 6000000u; pc.g.DRW.d[4 * i + 3] = uint(i); return; }
-    uint K = uint(clamp(int(70.0 * rb / length(d)), i >= NB ? 2 : 3, b.type == CLUMP ? 24 : b.type == STICK ? 6 : b.type == ROCK ? 30 : 16)); pc.g.DRW.d[4 * i] = seen ? K * K * 36u : 0u; pc.g.DRW.d[4 * i + 1] = 1u; pc.g.DRW.d[4 * i + 2] = K * 100000u; pc.g.DRW.d[4 * i + 3] = uint(i); return;
+    uint K = uint(clamp(int(70.0 * rb / length(d)), i >= NB ? 2 : 3, b.type == CLUMP ? 24 : b.type == STICK ? 6 : b.type == ROCK ? 48 : 16)); pc.g.DRW.d[4 * i] = seen ? K * K * 36u : 0u; pc.g.DRW.d[4 * i + 1] = 1u; pc.g.DRW.d[4 * i + 2] = K * 100000u; pc.g.DRW.d[4 * i + 3] = uint(i); return;
   }
   if (pc.k == 2u) {                    // big rocks where the waves break, smaller ones round them, pebbles between; none in the still-water test
     if (i == 0) { pc.g.ST.d[2] = vec4(0.0); pc.g.ST.d[8] = vec4(0.0); }

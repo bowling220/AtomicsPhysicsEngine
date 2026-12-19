@@ -2,6 +2,7 @@
 // the land as it was (Beach::old bit 64, planet::worn false) and as it is now, and the processor's ground is checked against the card's.
 // Writes docs\terrain.txt and docs\terrain_<view>_before.png, _after.png. Included by beachmap.cpp.
 std::string testTerrain(void (*pump)()) {
+  if (wcsstr(GetCommandLineW(), L" palm")) return testPalms(pump);
   using S = Settings; using planet::D3; std::string log; char b[400]; Game& G = *game; G.hint = -1; const Settings keep = set_; set_.file.clear(); set_.preset(3); set_.v[S::WEATHER] = 1; G.give();
   auto run = [&](int n) { for (int i = 0; i < n; i++) { pump(); G.control(1 / 60.f); G.frame(1 / 60.0); } };
   auto say = [&](const char* what, bool good) { snprintf(b, sizeof b, "%-60s %s\n", what, good ? "ok" : "FAILED"); log += b; };

@@ -200,18 +200,28 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
   mat3 R = rot(b.q); vec3 N = normalize(R * (gauge(b, x).xyz / b.r)), S = pc.g.sun, y = x * b.r, alb; float metal = 0.0, shine = 0.03, fine = clamp(1.5 - px * 150.0, 0.0, 1.0);
   if (b.type == ROCK) {
     if (propOn == 3) N = normalize(R * propN);
-    vec3 h = hash3(ivec2(int(b.seed), 5), 6), o = y + h * 17.0; float size = pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0), mid = clamp(1.6 - px * 22.0, 0.0, 1.0);
-    alb = h.x < 0.45 ? mix(vec3(0.27, 0.245, 0.215), vec3(0.37, 0.325, 0.27), h.y) : h.x < 0.75 ? mix(vec3(0.34, 0.28, 0.215), vec3(0.42, 0.345, 0.255), h.y) : mix(vec3(0.135, 0.14, 0.145), vec3(0.22, 0.215, 0.205), h.y);
-    float broad = n3(o * 2.6 / max(size, 0.12)), blot = n3(o * 9.0), pits = n3(o * 38.0), grit = fine > 0.0 ? n3(o * 130.0) : 0.5;
-    alb *= 0.72 + 0.34 * broad + 0.22 * blot * mid; alb = mix(alb, alb * vec3(1.18, 0.96, 0.74), 0.55 * smoothstep(0.50, 0.80, n3(o * 1.7 + 5.0)));   // stains of rust
-    float hole = smoothstep(0.30, 0.14, pits) * mid; alb *= 1.0 - 0.45 * hole;
-    if (fine > 0.0) {                  // grains of mica and feldspar
-      vec3 g = vec3(pcg(uvec3(ivec3(floor(o / 0.0045)))) >> 8u) / 16777216.0, g2 = vec3(pcg(uvec3(ivec3(floor(o / 0.0022)) + 771)) >> 8u) / 16777216.0;
-      alb *= mix(1.0, g.x < 0.13 ? 0.42 : g.x > 0.90 ? 1.65 : 0.88 + 0.24 * g.y, 0.75 * fine); alb *= mix(1.0, g2.x < 0.10 ? 0.60 : g2.x > 0.92 ? 1.35 : 1.0, fine);
+    vec3 h = hash3(ivec2(int(b.seed), 5), 6), o = y + h * 17.0; int kind = stoneOf(b.seed); float size = pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0), mid = clamp(1.6 - px * 22.0, 0.0, 1.0), near_ = clamp(1.6 - px * 70.0, 0.0, 1.0);
+    float stand = length(y) * (1.0 - 1.0 / max(gauge(b, x).w, 0.2)) / size, hollow = smoothstep(0.02, -0.17, stand);   // how far the surface stands out of the plain shape or lies in a hollow
+    float broad = n3(o * 2.6 / max(size, 0.12)), blot = n3(o * 9.0), pits = n3(o * 38.0), grit = fine > 0.0 ? n3(o * 130.0) : 0.5, hole = 0.0; vec3 dent = vec3(0.0);   // dent: which way the skin slopes, downhill
+    if (kind == LIMESTONE) {           // pale, full of holes, the old skin gone grey, clean where it broke
+      alb = mix(vec3(0.345, 0.300, 0.230), vec3(0.440, 0.400, 0.325), h.y); alb = mix(alb, vec3(0.190, 0.180, 0.158), 0.75 * smoothstep(0.42, 0.66, 0.6 * broad + 0.4 * blot + 0.16 * N.y));
+      vec4 p1 = mid > 0.0 ? pitsAt(o / 0.065 + 0.9 * vec3(blot, broad, pits), 0.80 * smoothstep(0.25, 0.60, broad + 0.25)) : vec4(0.0), p2 = near_ > 0.0 ? pitsAt(o / 0.028 + 0.6 * vec3(pits, blot, broad), 0.80 * smoothstep(0.20, 0.60, blot + 0.1)) : vec4(0.0); dent = -(0.55 * mid * p1.xyz + 0.45 * near_ * p2.xyz); hole = min(1.0, 1.25 * max(mid * p1.w, 0.9 * near_ * p2.w));
+    } else if (kind == SANDSTONE) {    // thin beds, each its own colour, the soft ones worn back
+      vec3 ax = bedAxis(b.seed); float at = dot(o, ax) + 0.030 * n3(o * 4.0) + 0.006 * blot, k1 = at / 0.055, k2 = at / 0.0135; vec3 e1 = hash3(ivec2(int(floor(k1)), 78), 5), e2 = hash3(ivec2(int(floor(k1)) + 1, 78), 5); e1 = mix(e1, e2, smoothstep(0.75, 1.0, fract(k1)));
+      float thinBed = hash3(ivec2(int(floor(k2)), 79), 5).x, soft = smoothstep(0.55, 0.85, e1.y); alb = mix(vec3(0.440, 0.325, 0.205), vec3(0.530, 0.430, 0.295), e1.x); alb = mix(alb, vec3(0.335, 0.190, 0.105), 0.75 * smoothstep(0.70, 0.95, e1.z)); alb *= mix(1.0, 0.82 + 0.36 * thinBed, near_) * (0.82 + 0.28 * broad); hole = 0.55 * soft * mid;
+      float f1 = fract(k1), f2 = fract(k2); dent = ax * ((smoothstep(0.75, 0.9, f1) * smoothstep(1.0, 0.9, f1) * (e2.y - 0.5) * 1.6) * mid + (thinBed - 0.5) * 0.8 * near_ * smoothstep(0.5, 0.8, f2));
+    } else {                           // basalt: dark and dense, cut by a few straight cracks, brown where it rusts
+      alb = mix(vec3(0.078, 0.080, 0.084), vec3(0.165, 0.160, 0.150), 0.5 * h.y + 0.5 * broad); vec3 u, e; float edge = cellsAt(o / (0.30 * max(size, 0.15)) + 0.35 * blot, u, e), line = smoothstep(max(0.035, px * 4.0 / max(size, 0.15)), 0.0, edge) * smoothstep(0.50, 0.62, n3(o * 3.1 / max(size, 0.15) + 17.0)); alb *= 0.94 + 0.12 * e.x; hole = line * mid; alb = mix(alb, vec3(0.170, 0.105, 0.060), 0.55 * smoothstep(0.56, 0.78, 0.6 * n3(o * 5.0 + 3.0) + 0.4 * blot));
+      vec4 p2 = near_ > 0.0 ? pitsAt(o / 0.016, 0.28) : vec4(0.0); dent = -0.30 * near_ * p2.xyz + (e - 0.5) * 0.14 * mid; hole = max(hole, 0.6 * near_ * p2.w);
+    }
+    alb *= (0.84 + 0.16 * broad + 0.16 * blot * mid) * (1.0 - 0.62 * clamp(hole, 0.0, 1.0)) * (1.0 - 0.45 * hollow);
+    if (fine > 0.0) {                  // single grains
+      vec3 g = vec3(pcg(uvec3(ivec3(floor(o / 0.0045)))) >> 8u) / 16777216.0, g2 = vec3(pcg(uvec3(ivec3(floor(o / 0.0022)) + 771)) >> 8u) / 16777216.0; float k = kind == BASALT ? 0.9 : 0.45;
+      alb *= mix(1.0, g.x < 0.10 ? 0.55 : g.x > 0.92 ? 1.6 : 0.88 + 0.24 * g.y, k * fine); alb *= mix(1.0, g2.x < 0.10 ? 0.65 : g2.x > 0.92 ? 1.35 : 1.0, k * fine);
     }
     if (mid > 0.0) {                   // the rough skin: slope of the noise, from three more looks at it
       const float e = 0.006; float hh = 0.65 * n3(o * 21.0) + 0.35 * pits; vec3 gr = vec3(0.65 * n3((o + vec3(e, 0, 0)) * 21.0) + 0.35 * n3((o + vec3(e, 0, 0)) * 38.0), 0.65 * n3((o + vec3(0, e, 0)) * 21.0) + 0.35 * n3((o + vec3(0, e, 0)) * 38.0), 0.65 * n3((o + vec3(0, 0, e)) * 21.0) + 0.35 * n3((o + vec3(0, 0, e)) * 38.0)) - hh;
-      vec3 f = vec3(grit, fine > 0.0 ? n3(o * 130.0 + 31.0) : 0.5, fine > 0.0 ? n3(o * 130.0 + 67.0) : 0.5) - 0.5; N = normalize(N - R * (gr * (0.016 / e) * mid + f * 0.35 * fine));
+      vec3 f = vec3(grit, fine > 0.0 ? n3(o * 130.0 + 31.0) : 0.5, fine > 0.0 ? n3(o * 130.0 + 67.0) : 0.5) - 0.5; N = normalize(N - R * (gr * (0.014 / e) * mid + f * 0.35 * fine + dent));
     }
     if (MAP == 2) {                    // lichen above the spray, a dark band of weed where the sea comes and goes
       float up = P.y - PL.sea, li = smoothstep(0.66, 0.74, 0.62 * n3(o * 13.0 + 40.0) + 0.38 * n3(o * 4.0 + 11.0) + 0.22 * (pits - 0.5) + 0.06 * N.y) * smoothstep(1.3, 2.6, up + broad) * smoothstep(0.10, 0.30, size) * mid;

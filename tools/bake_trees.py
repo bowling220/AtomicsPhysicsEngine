@@ -1,4 +1,4 @@
-"""Bakes the plants of Mossbrook into assets/beach/trees.bin.
+"""Bakes the plants of Mossbrook into assets/beach/trees.bin. The palms are not in it: native/beach/shaders/palm.glsl grows them.
 
 Two sources: the models of GrokScene (Poly Haven trees, Geo-Scatter plants), taken out of Unreal as FBX and turned into arrays by
 tools/grok_export/*.py, and the leaf-card trees of F:\\zaluskia\\assets\\nature (.amesh).
@@ -29,8 +29,7 @@ SPECIES = [
     (T + 'dead_tree_trunk_02', 1.2, 0, 0, 0, 0, 'deadwood'), (T + 'tree_stump_01', 1, 0, 0, 0, 0, 'stump'),
     ('SM_Deciduous_bush_A_1', 1.2, 50, 14, 1024, 128, ''), ('SM_Deciduous_bush_A_3', 1.2, 50, 14, 1024, 128, ''), ('SM_Forest_ferns_A_01', 1.6, 44, 11, 1024, 128, ''), ('SM_Forest_ferns_B_01', 1.5, 36, 12, 1024, 128, ''), ('SM_Forest_young_A_01', 1.1, 20, 8, 1024, 128, ''),
     ('SM_Grass_Wild_Clump_01', 1, 24, 6, 1024, 128, ''), ('SM_Grass_Wild_Clump_02', 1, 22, 6, 1024, 128, ''), ('SM_Grass_Clump_02', 1.3, 18, 5, 1024, 128, ''), ('SM_Grass_Clump_03', 1.3, 18, 5, 1024, 128, ''),
-    ('SM_Clovers_01', 1.2, 12, 4, 512, 128, ''), ('SM_Daisies', 1.1, 12, 4, 512, 128, ''), ('SM_Dandelion_01', 1, 12, 4, 512, 128, ''), ('SM_Red_poppy_01', 1, 12, 4, 512, 128, ''), ('SM_Forest_dead_leaves_01', 1.6, 6, 2, 512, 128, ''),
-    ('palm:tall', 1, 17, 11, 1024, 0, ''), ('palm:young', 1, 11, 8, 1024, 0, '')]
+    ('SM_Clovers_01', 1.2, 12, 4, 512, 128, ''), ('SM_Daisies', 1.1, 12, 4, 512, 128, ''), ('SM_Dandelion_01', 1, 12, 4, 512, 128, ''), ('SM_Red_poppy_01', 1, 12, 4, 512, 128, ''), ('SM_Forest_dead_leaves_01', 1.6, 6, 2, 512, 128, '')]
 NATPIC = {'leaves': 1024, 'leaves2': 1024, 'hedge': 512, 'bark': 512, 'birchbark': 512}
 # what a GrokScene material is painted with: a picture, or a plain colour
 MAT = {'clover': '_gs_pl1_img_036', 'flowers01petal': (235, 235, 228), 'flowers01pollen': (222, 170, 30), 'gsstem': (70, 98, 34), 'dandelion01leaves': '_gs_pl1_img_041', 'dandelion01pollen': (215, 180, 60), 'headwhite': (225, 225, 220),
@@ -176,69 +175,8 @@ def make(spec):
     got = build(*spec); pickle.dump(got, open(kept + '.part', 'wb')); os.replace(kept + '.part', kept); return got
 
 
-def frondpic(size, seed):
-    """a palm leaf seen from above: the rib along the middle, narrow leaflets to both sides, swept towards the tip (right)"""
-    from PIL import ImageDraw
-    rng = np.random.default_rng(seed); S = size * 2; im = Image.new('RGBA', (S, S), (74, 112, 30, 0)); d = ImageDraw.Draw(im)
-    for side in (-1, 1):
-        n = 62
-        for i in rng.permutation(n):
-            u = .07 + .90 * (i + rng.uniform(-.25, .25)) / n; long_ = .47 * min(1, (u / .22) ** .7) * (1 - max(0, (u - .45) / .55) ** 2.2 * .80) * rng.uniform(.90, 1.04); sweep = .07 + .05 * u + rng.uniform(-.012, .012); w = .0062 * rng.uniform(.8, 1.15); x0, y0 = u * .93 + .01, .5
-            pts = [(x0 + sweep * t ** 1.5, y0 + side * long_ * t) for t in np.linspace(0, 1, 9)]; wide = [w * (1 - t ** 2.2) * (.55 + .45 * min(1, t * 6)) for t in np.linspace(0, 1, 9)]
-            old = rng.random() < .10; a = np.array([104, 138, 44]) if not old else np.array([158, 146, 70]); a = a * rng.uniform(.72, 1.15); b = a * np.array([1.18, 1.10, .95])
-            up = [(p[0] - q, p[1]) for p, q in zip(pts, wide)]; dn = [(p[0] + q, p[1]) for p, q in zip(pts, wide)]
-            d.polygon([(x * S, y * S) for x, y in up + dn[::-1]], fill=(*a.clip(0, 255).astype(int), 255)); d.polygon([(x * S, y * S) for x, y in up + pts[::-1]], fill=(*b.clip(0, 255).astype(int), 255))
-    d.polygon([(0, .488 * S), (S * .97, .498 * S), (S * .97, .502 * S), (0, .512 * S)], fill=(168, 160, 74, 255)); d.polygon([(0, .488 * S), (S * .97, .498 * S), (S * .97, .5 * S), (0, .5 * S)], fill=(190, 182, 92, 255))
-    a = np.asarray(im).astype(np.float32) / 255; w = a[..., 3:]; al = half(w); c = half(a[..., :3] * w) / np.maximum(al, 1e-6); return np.concatenate([bleed(c, (al > .3).astype(np.float32)), al], 2)
-
-
-def palmbark(size, seed):
-    """rings left by fallen leaves, fibres between them. It repeats in both directions"""
-    rng = np.random.default_rng(seed); y, x = np.mgrid[0:size, 0:size] / size; wave = sum(np.sin(2 * np.pi * (k * x + rng.random())) * a for k, a in ((1, .010), (2, .008), (5, .004))); ring = (y + wave) * 9 % 1; cell = ((y + wave) * 9).astype(int) % 9; tone = rng.uniform(.82, 1.12, 9)[cell]
-    noise = rng.random((size, size)); fib = sum(np.roll(noise, k, 0) for k in range(24)) / 24; fib = (fib - .5) * 2.2; fine = (sum(np.roll(noise, k, 1) for k in range(6)) / 6 - .5); v = tone * (.80 + .34 * np.clip(ring * 1.25, 0, 1)) * (1 - .55 * np.exp(-((ring - .97) / .035) ** 2)) + fib * .35 + fine * .25
-    return np.concatenate([np.clip(np.array([.52, .46, .385])[None, None] * v[..., None], 0, 1), np.ones((size, size, 1))], 2).astype(np.float32)
-
-
-def palm(name, k0, k1, size):
-    """a coconut palm from its own measures: a leaning trunk and a crown of arched leaves"""
-    tall = name.endswith('tall'); rng = np.random.default_rng(11 if tall else 12); Ht, lean, L = (6.6, 1.7, 3.5) if tall else (2.3, .35, 2.5); lay = len(pics); pics.append(frondpic(size, 3)); pics.append(palmbark(512, 4)); top = np.array([lean, Ht, .12])
-    def axis(t): return np.array([lean * (1.25 * t ** 1.7 - .25 * t ** 4), Ht * t, .12 * t])
-    def thick(t): return (.125 + .035 * (1 - t) + .15 * np.exp(-t * Ht / .28)) * (1 if tall else .8)
-    def trunk(rings, sides):
-        out = []; T = np.linspace(0, 1, rings + 1) ** 1.25; P = np.zeros((rings + 1, sides + 1, 8))
-        for i, t in enumerate(T):
-            for j in range(sides + 1): a = 2 * np.pi * j / sides; n = np.array([np.cos(a), 0, np.sin(a)]); P[i, j] = [*(axis(t) + n * thick(t)), *n, j / sides * 1.0, t * Ht / 1.5]
-        for i in range(rings):
-            for j in range(sides): out += [P[i, j], P[i + 1, j], P[i + 1, j + 1], P[i, j], P[i + 1, j + 1], P[i, j + 1]]
-        q = np.array(out, np.float32); return packv(q[:, :3], q[:, 3:6], q[:, 6:8], lay + 1, np.clip(.95 - .45 * (q[:, 1] / Ht) ** 4, 0, 1))
-    def crown(n, seg):
-        out = []; r2 = np.random.default_rng(21)
-        for i in range(n):
-            az = i * 2.39996 + r2.uniform(-.2, .2); lift = 1.20 - 1.55 * (i + .5) / n + r2.uniform(-.08, .08); l = L * r2.uniform(.88, 1.05); droop = 1.25 + .35 * r2.random(); f = np.array([np.cos(az), 0, np.sin(az)]); side = np.array([-f[2], 0, f[0]]); roll = r2.uniform(-.35, .35); pos = top + np.array([0, .04, 0]) + f * .05; pts = []; e = lift
-            for k in range(seg + 1):
-                t = k / seg; e = lift - droop * t ** 1.35; d = f * np.cos(e) + np.array([0, np.sin(e), 0]); nrm = -f * np.sin(e) + np.array([0, np.cos(e), 0])
-                if k: pos = pos + d * l / seg
-                pts.append((pos.copy(), d, nrm, t))
-            for k in range(seg):
-                for sd in (-1, 1):
-                    q = []
-                    for p, d, nrm, t in (pts[k], pts[k + 1]):
-                        s1 = side * np.cos(roll * t) + nrm * np.sin(roll * t); w = .62 * l / 3.5; hang = .34 + .30 * t; edge = p + sd * s1 * w * np.cos(hang) - nrm * w * np.sin(hang); nn = nrm * .9 + sd * s1 * .45 + np.array([0, .25, 0]); q.append(((p, nn, (.004 + .992 * t, .5)), (edge, nn, (.004 + .992 * t, .5 + sd * .496))))
-                    (a, b), (c, d_) = q
-                    for x in (a, b, d_, a, d_, c): out.append([*x[0], *x[1], *x[2]])
-        q = np.array(out, np.float32); rr = np.linalg.norm(q[:, :3] - top, axis=1) / L; return packv(q[:, :3], q[:, 3:6], q[:, 6:8], lay, np.clip(.42 + .50 * rr + .12 * (q[:, 1] - Ht), 0, 1))
-    m0, m1 = np.concatenate([trunk(14, 10), crown(k0, 7)]), np.concatenate([trunk(5, 5), crown(k1, 3)]); m0, m1 = m0.astype('<f4'), m1.astype('<f4'); H, R = float(m0[:, 1].max()), float(np.abs(m0[:, [0, 2]]).max()); return m0, m1, H, R
-
-
 def build(name, scale, k0, k1, size, tile, tw):
-    if name.startswith('palm:'):
-        m0, m1, H, R = palm(name, k0, k1, size); w = np.zeros((len(m0), 8), np.float32); w[:, :3] = m0[:, :3]; w[:, 6] = m0[:, 3]; w[:, 7] = m0[:, 6]; ly = np.floor(m0[::3, 7]).astype(int)
-        def paint(uv, k):
-            c = np.zeros((len(k), 4), np.float32)
-            for l in np.unique(ly): s = ly[k] == l; im = pics[l]; z = im.shape[0]; c[s] = im[(uv[s, 1] * z).astype(int) % z, (uv[s, 0] * z).astype(int) % z]
-            return c
-        a, b = scatter(w, paint, H, R); P, C = [a], [b]
-    elif name.startswith('nat:'):
+    if name.startswith('nat:'):
         near, far = amesh(name[4:]), amesh(name[4:] + '_far'); p = np.concatenate([v for _, v in near]); H, R = float(p[:, 1].max()) * scale, float(np.abs(p[:, [0, 2]]).max()) * scale; P, C = [], []
         def vp(parts):
             return np.concatenate([packv(v[:, :3] * scale, v[:, 3:6], v[:, 6:8], lay, v[:, 12] * (.45 + .55 * opening(v[:, :3] * scale, H, R))) for lay, v in parts])

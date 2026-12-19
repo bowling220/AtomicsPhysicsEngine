@@ -30,7 +30,7 @@ void shatter(int i, Body b, float hit) {
     int n = size > 0.6 ? 11 : size > 0.3 ? 8 : size > 0.12 ? 6 : 4; float share[11], sum = 0.0; for (int k = 0; k < n; k++) { float h = hash3(ivec2(k, t + i), 601).x; share[k] = 0.25 + h * h * 1.6; sum += share[k]; } float dens = b.m / max(volume(b), 1e-6), rest = 0.05;
     for (int k = 0; k < n; k++) {
       float part = share[k] / sum * 0.95; int s = freePlace(); if (s < 0) { rest += part; continue; } vec3 h = hash3(ivec2(k, t + i), 607); float y = 1.0 - (float(k) + 0.5) * 2.0 / float(n), an = float(k) * 2.39996 + 2.0 * h.x, c = sqrt(1.0 - y * y); vec3 o = vec3(c * cos(an), y, c * sin(an)), d = Q * o;
-      Body q = makeBody(s, ROCK, b.p + Q * (o * b.r * 0.62), b.v * 0.7 + d * go * (0.5 + h.y) + vec3(0, 0.35 * go, 0), 1.0, floor(h.z * 60000.0) + float(k) + 1.0); q.r *= pow(part * volume(b) / volume(q), 1.0 / 3.0); q.m = volume(q) * dens; q.w = (h - 0.5) * 9.0; q.wet = b.wet; q.p.y = max(q.p.y, ground(q.p) + 0.5 * q.r.y); pc.g.RK.d[s * 12 + 7].w = pc.g.time + 0.6; both(s, q);   // the pieces start inside each other and push apart: that must not break them again, so none breaks before this time
+      Body q = makeBody(s, ROCK, b.p + Q * (o * b.r * 0.62), b.v * 0.7 + d * go * (0.5 + h.y) + vec3(0, 0.35 * go, 0), 1.0, sameStone(floor(h.z * 60000.0) + float(k) + 1.0, stoneOf(b.seed))); q.r *= pow(part * volume(b) / volume(q), 1.0 / 3.0); q.m = volume(q) * dens; q.w = (h - 0.5) * 9.0; q.wet = b.wet; q.p.y = max(q.p.y, ground(q.p) + 0.5 * q.r.y); pc.g.RK.d[s * 12 + 7].w = pc.g.time + 0.6; both(s, q);   // the pieces start inside each other and push apart: that must not break them again, so none breaks before this time
     }
     grains(b, min(rest * volume(b) * 1000.0, 400.0), 4.0, go); return;
   }

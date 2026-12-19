@@ -23,9 +23,32 @@ float n3(vec3 p) {
   #define N3(a, b, c) (float(pcg(uvec3(i + ivec3(a, b, c))).x >> 8u) / 16777216.0)
   return mix(mix(mix(N3(0, 0, 0), N3(1, 0, 0), f.x), mix(N3(0, 1, 0), N3(1, 1, 0), f.x), f.y), mix(mix(N3(0, 0, 1), N3(1, 0, 1), f.x), mix(N3(0, 1, 1), N3(1, 1, 1), f.x), f.y), f.z);
 }
+// what a loose rock is made of
+const int LIMESTONE = 0, SANDSTONE = 1, BASALT = 2;
+int stoneOf(float seed) { float h = hash3(ivec2(int(seed), 5), 6).x; return h < 0.40 ? LIMESTONE : h < 0.70 ? SANDSTONE : BASALT; }
+float sameStone(float seed, int kind) { for (int k = 0; k < 24; k++) if (stoneOf(seed + float(k)) == kind) return seed + float(k); return seed; }   // a seed near this one that gives this kind: for the pieces of a broken rock
+vec3 bedAxis(float seed) { vec3 h = hash3(ivec2(int(seed), 8), 6) - 0.5; return normalize(vec3(0.9 * h.x, 1.0, 0.9 * h.z)); }
+vec3 cellHash(ivec3 c) { return vec3(pcg(uvec3(c + 4096))  >> 8u) / 16777216.0; }
+// round holes, at most one in a cell of size 1, in `many` of the cells. xyz: which way is out of the hole, times how steep; w: how deep, 0 to 1
+vec4 pitsAt(vec3 p, float many) {
+  vec4 best = vec4(0.0); ivec3 b = ivec3(floor(p - 0.5));
+  for (int k = 0; k < 8; k++) { ivec3 c = b + ivec3(k & 1, k >> 1 & 1, k >> 2); vec3 h = cellHash(c); if (h.x > many) continue; float r = mix(0.22, 0.50, h.y); vec3 d = p - vec3(c) - 0.5 - (vec3(h.y, h.z, fract(h.x * 57.0)) - 0.5) * 0.5; float l = length(d) / r; if (l < 1.0) { float w = (1.0 - l * l); if (w * r * 2.0 > best.w) best = vec4(d / r * 4.0 * w, w * r * 2.0); } }
+  return best;
+}
+// the space cut into cells. u: from the middle of the nearest cell, e: its random numbers; gives the distance to the cell's edge
+float cellsAt(vec3 p, out vec3 u, out vec3 e) {
+  ivec3 b = ivec3(floor(p - 0.5)); float d1 = 9.0, d2 = 9.0; u = vec3(0.0); e = vec3(0.5);
+  for (int k = 0; k < 8; k++) { ivec3 c = b + ivec3(k & 1, k >> 1 & 1, k >> 2); vec3 h = cellHash(c + 91), d = p - vec3(c) - 0.5 - (h - 0.5) * 0.7; float l = dot(d, d); if (l < d1) { d2 = d1; d1 = l; u = d; e = h; } else d2 = min(d2, l); }
+  return sqrt(d2) - sqrt(d1);
+}
 float crag(vec3 y, float size, float seed) {
-  vec3 q = y / size + vec3(1.7, 3.1, 0.9) * mod(seed, 97.0); float a = n3(q * 1.6), r = 1.0 - abs(2.0 * n3(q * 3.1 + 9.0) - 1.0), c = n3(q * 7.3 + 4.0);
-  return size * (0.24 * (a - 0.58) + 0.10 * (r * r - 0.62) + 0.045 * (c - 0.5));
+  vec3 q = y / size + vec3(1.7, 3.1, 0.9) * mod(seed, 97.0); float a = n3(q * 1.6), r = 1.0 - abs(2.0 * n3(q * 3.1 + 9.0) - 1.0), c = n3(q * 7.3 + 4.0), h = 0.24 * (a - 0.58) + 0.10 * (r * r - 0.62) + 0.045 * (c - 0.5); int kind = stoneOf(seed);
+  if (kind == SANDSTONE) {             // beds of harder and softer stone stand out and fall back in ledges
+    float k = dot(q, bedAxis(seed)) * 5.0 + 0.7 * n3(q * 1.1 + 21.0), id = floor(k), f = k - id; h = 0.75 * h + 0.125 * (mix(hash3(ivec2(int(id), 77), 5).x, hash3(ivec2(int(id) + 1, 77), 5).x, smoothstep(0.72, 1.0, f)) - 0.5);
+  } else if (kind == LIMESTONE) h -= 0.075 * pitsAt(q * 3.4, 0.45).w; else {   // basalt breaks along planes: every cell of it is cut off at its own slant
+    vec3 u, e; float edge = cellsAt(q * 1.25, u, e); h = 0.75 * h + 0.15 * dot(u, normalize(e - 0.5)) * smoothstep(0.0, 0.22, edge);
+  }
+  return size * h;
 }
 bool isShelf(int t) { return t == ROCK || t == CRATE; }   // earth stays lying on these
 
