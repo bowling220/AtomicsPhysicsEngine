@@ -27,6 +27,9 @@ std::string testTerrain(void (*pump)()) {
     if (v.ground) { G.fly = false; if (v.off > 0) G.lookAt(G.eye, { (float)x, float(planet::height(v.spot) - G.W.datum + 6), (float)z }); else G.pitch = -0.05f; } else G.lookAt(G.eye, { (float)x, float(planet::height(v.spot) - G.W.datum), (float)z });
     run(v.ground ? 200 : 120); G.shot = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)) + (now ? L"_after.png" : L"_before.png"); run(1);
   };
+  if (wcsstr(GetCommandLineW(), L" tone")) {   // only the light and the display curve: the old way (bit 256) and the new, at the same places
+    for (int bit : { 256, 0 }) { G.beach.old = (G.beach.old & ~256) | bit; G.beach.sunDone = { 9, 9, 9 }; for (const View& v : V) { take(v, true); if (bit) { const std::wstring n = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)); MoveFileExW((n + L"_after.png").c_str(), (n + L"_oldtone.png").c_str(), MOVEFILE_REPLACE_EXISTING); } } }
+    set_ = keep; G.give(); return "pictures only\n"; }
   for (const View& v : V) { snprintf(b, sizeof b, "  %-16s %7.1f m over the sea, slope %.2f\n", v.name, planet::height(v.spot), slope(v.spot)); log += b; take(v, false); take(v, true);
     const std::wstring n = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)); MoveFileExW((n + L"_after.png").c_str(), (n + L"_lit.png").c_str(), MOVEFILE_REPLACE_EXISTING); G.beach.old |= 128; take(v, true); G.beach.old &= ~128; MoveFileExW((n + L"_after.png").c_str(), (n + L"_unlit.png").c_str(), MOVEFILE_REPLACE_EXISTING); MoveFileExW((n + L"_lit.png").c_str(), (n + L"_after.png").c_str(), MOVEFILE_REPLACE_EXISTING); }   // and without the land's light on itself, to compare
   // the card's ground against the processor's: 1000 cells of a fresh window, where nobody dug and the sand lies still

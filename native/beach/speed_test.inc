@@ -13,10 +13,14 @@ std::string testSpeed(void (*pump)()) {
     log += "    ms (2 steps a frame):"; for (auto& x : sum) { const char* n = "other"; for (auto& q : N) if (q.first == x.first) n = q.second; snprintf(b, sizeof b, " %s %.2f", n, x.second); log += b; } const size_t m = B.names.size(); const char* D[] = { "draw bodies", "draw plants", "draw land and water", "draw sky", "draw particles" }; for (int i = 0; i < 5; i++) { snprintf(b, sizeof b, " | %s %.2f", D[i], ctx.ms[m + i]); log += b; } log += "\n"; G.beach.profile = false; run(5); };
   snprintf(b, sizeof b, "simulation queue: %s (family %u, drawing on family %u)\n", ctx.canAsync ? "its own" : "shared", ctx.simFamily, ctx.family); log += b;
   const planet::D3 start = G.home[1], sea = G.home[0], land = start - sea; G.placeOn(start, land, 1.7); G.fly = true; G.pitch = -0.12f; run(200);
+  const bool quick = wcsstr(GetCommandLineW(), L" light") != nullptr;   // only what the light costs, about a minute
+  const bool film = quick && wcsstr(GetCommandLineW(), L" film");   // only the display curve, on the beach, three times over
+  if (!quick) {
   for (int l : { 0, 1, 3, 4 }) { set_.preset(l); set_.v[S::WEATHER] = 1; G.give(); run(120); live(std::string(S::LEVEL[l]) + ", on the beach"); if (l == 3) passes(); }
   set_.preset(3); set_.v[S::WEATHER] = 1; G.give(); G.placeOn(start, sea, 1.7); G.fly = true; G.pitch = -0.12f; run(200); live("High, facing the sea"); passes();
   for (int u = 0; u < 4; u++) { set_.preset(3); set_.v[S::WEATHER] = 1; set_.v[S::SCALE] = 0.5f; set_.v[S::UPSCALER] = (float)u; G.give(); G.placeOn(start, land, 1.7); G.fly = true; G.pitch = -0.12f; run(120); live(std::string("50 %, ") + S::UPNAME[u]); }
   for (int m : { 120, 480 }) { set_.preset(3); set_.v[S::WEATHER] = 1; set_.v[S::MESH] = (float)m; G.give(); G.placeOn(start, land, 1.7); G.fly = true; G.pitch = -0.12f; run(120); live("High, land mesh " + std::to_string(m)); }
+  }
   // each change against the way before it, in turns at the same place, so that whatever else the card is doing falls on both alike
   auto timed = [&](int n) { vkDeviceWaitIdle(ctx.dev); double last = now(); const double a = last; for (int i = 0; i < n; i++) { pump(); const double t = now(), dt = std::min(t - last, 0.05); last = t; G.control((float)dt); G.frame(dt); } vkDeviceWaitIdle(ctx.dev); return (now() - a) * 1000 / n; };
   auto median = [](std::vector<double> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
@@ -25,9 +29,11 @@ std::string testSpeed(void (*pump)()) {
   planet::D3 peak = start; { bool found = false; planet::D3 cx, cz; planet::Chart::of(start).axes(start, cx, cz); for (int r = 1; r <= 160 && !found; r++) for (int i = 0; i < 8 * r; i++) { const double a = 2 * planet::PI * i / (8 * r); const planet::D3 p = planet::unit(start + cx * (std::cos(a) * r * 250.0 / planet::R) + cz * (std::sin(a) * r * 250.0 / planet::R)); if (planet::height(p, true) > 250) { peak = p; found = true; break; } } }
   const planet::D3 toPeak = planet::unit(peak - start), over = planet::unit(peak - toPeak * (1400 / planet::R));
   struct Scene { const char* n; int level; int at; } scenes[] = { { "Potato, on the beach", 0, 0 }, { "High, on the beach", 3, 0 }, { "High, facing the sea", 3, 1 }, { "High, over the mountains", 3, 2 } };
-  for (auto& sc : scenes) { set_.preset(sc.level); set_.v[S::WEATHER] = 1; G.give(); if (sc.at == 2) { G.placeOn(over, toPeak, std::max(0.0, planet::height(peak)) + 600 - std::max(0.0, planet::height(over))); } else G.placeOn(start, sc.at ? sea : land, 1.7); G.fly = true; G.pitch = sc.at == 2 ? -0.35f : -0.12f; run(200); log += std::string("A/B, ") + sc.n + ":\n";
+  for (auto& sc : scenes) { if (quick && (sc.level == 0 || film && sc.at)) continue; set_.preset(sc.level); set_.v[S::WEATHER] = 1; G.give(); if (sc.at == 2) { G.placeOn(over, toPeak, std::max(0.0, planet::height(peak)) + 600 - std::max(0.0, planet::height(over))); } else G.placeOn(start, sc.at ? sea : land, 1.7); G.fly = true; G.pitch = sc.at == 2 ? -0.35f : -0.12f; run(200); log += std::string("A/B, ") + sc.n + ":\n";
+    if (film) { for (int k = 0; k < 3; k++) { ab("nothing (the noise)", 512); ab("cloud light, film curve", 256); } continue; } if (quick) { ab("land light (cost)", 128); ab("cloud light, film curve", 256); continue; }
     { const std::wstring dir = docs + L"\\..\\native\\bin\\speed_shots"; CreateDirectoryW(dir.c_str(), nullptr); const std::wstring n = std::wstring(sc.n, sc.n + strlen(sc.n)); for (int k = 0; k < 2; k++) { G.beach.old = k ? 0 : 63; run(60); G.shot = dir + L"\\" + (k ? L"new " : L"old ") + n + L".png"; run(1); } G.beach.old = 0; }   // the picture both ways, to see they match
     ab("sky a quarter a frame", 1); ab("passes only on steps", 2); ab("thinner land mesh", 4); ab("shadow per cell", 8); ab("sun rays only if any", 16); ab("second queue", 32); ab("all of these", 63); ab("the land's light on itself (cost)", 128); }
+  if (quick) { set_ = keep; G.give(); return log; }
   set_.preset(3); set_.v[S::WEATHER] = 1; G.give(); G.placeOn(start, land, 1.7); G.fly = true; G.pitch = -0.12f; run(120); live("High, on the beach, again");
   set_.preset(3); set_.v[S::WEATHER] = 1; G.give(); G.placeOn(start, land, 60); G.fly = true; G.pitch = -0.15f; run(200); live("High, 60 m up"); passes();
   set_ = keep; G.give(); return log;

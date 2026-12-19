@@ -168,7 +168,7 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {   // s: from sandAt(); depth
     vec2 q = p / DX - 0.5; ivec2 i = ivec2(floor(q)); vec2 t = q - vec2(i); float o = 0.0;
     for (int k = 0; k < 4; k++) { ivec2 d = ivec2(k & 1, k >> 1); float top, bottom, w = (d.x == 1 ? t.x : 1.0 - t.x) * (d.y == 1 ? t.y : 1.0 - t.y); int id = bodyAt(idx(i + d), top, bottom); o += w * (id >= 0 ? clamp(0.25 + 5.0 * (bottom - s.x), 0.25, 1.0) : 1.0); } open *= o;
   }
-  vec3 sunC, amb; lightAt(p, depth, sunC, amb); vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) * open * landLight(p).y) + hotColour(cut.w);   // less sky in a valley
+  vec3 sunC, amb; lightAt(p, depth, sunC, amb); vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) * open * landLight(p).y + bounceOn(N.y, sunC * max(S.y, 0.0), amb) * open) + hotColour(cut.w);   // less sky in a valley
   if (depth < 0.004 && wet > 0.6 && earth < 0.9) {    // freshly wet sand mirrors the sky
     float sh = smoothstep(0.72, 0.99, wet); vec3 M = normalize(vec3(-s.y, 1.0, -s.z) + vec3(h2.x - 0.5, 0, h2.y - 0.5) * 0.05 * fine), R = reflect(-V, M); R.y = abs(R.y);
     col = mix(col, skyR(R), (0.02 + 0.6 * pow(1.0 - max(dot(M, V), 0.0), 5.0)) * (sh = sh * (1.0 - earth)) * open); col += sunlight() * pow(max(dot(normalize(S + V), M), 0.0), 260.0) * 0.2 * sh;

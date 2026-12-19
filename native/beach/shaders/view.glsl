@@ -66,7 +66,11 @@ vec3 airAlong(vec3 D, float dist, int n, out vec3 T) {
 // daylight and sunlight on level ground where the sun stands at height mu, from a table made once (sky.comp, k = 3)
 vec3 litTab(int at, float mu) { float x = clamp((mu + 0.3) / 1.3, 0.0, 1.0) * 31.0; int i = min(int(x), 30); return mix(pc.g.SKY.d[at + i].rgb, pc.g.SKY.d[at + i + 1].rgb, x - float(i)); }
 vec3 grey(vec3 c) { return mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))) * vec3(0.95, 1.0, 1.07), 0.85 * pc.g.weather.y); }   // light that has come through thick cloud has lost its colour
-vec3 litAmb(float mu) { return LUNA ? vec3(0.30, 0.33, 0.38) + 1.9 * max(mu, 0.0) : grey(litTab(SKW * SKH + 2, mu)) * (1.0 + 0.30 * pc.g.weather.y); }   // the moon: light of the planet and of the ground round about
+#define OLDTONE ((int(pc.g.res2.z) & 256) != 0)   // the picture before the clouds lit the land and before the softer display curve, to compare
+vec3 litAmb(float mu) {
+  if (LUNA) return vec3(0.30, 0.33, 0.38) + 1.9 * max(mu, 0.0); vec3 a = litTab(SKW * SKH + 2, mu);
+  if (!OLDTONE) a = 0.82 * a + 0.14 * litTab(SKW * SKH + 34, mu) * max(mu, 0.0) * (1.0 - pc.g.weather.y);   // the table knows a clear sky only: fair-weather clouds hide a fifth of the blue and send down white sunlight instead
+  return grey(a) * (1.0 + 0.30 * pc.g.weather.y); }   // the moon: light of the planet and of the ground round about
 vec3 litSun(float mu) { return LUNA ? vec3(20.0, 19.4, 18.4) * smoothstep(-0.02, 0.01, mu) : litTab(SKW * SKH + 34, mu); }
 // fair-weather clouds in a shell 1.8 km up, the same ones from below and from space
 const float CLOUDY = 1800.0;
@@ -126,5 +130,17 @@ float cloudCover(vec3 d, out float lit) {   // fair-weather clouds: layered nois
   lit = clamp(0.75 + (n - m) * 3.0, 0.35, 1.15); return smoothstep(0.50, 0.72, n) * smoothstep(0.02, 0.18, d.y);
 }
 vec3 skyFull(vec3 d) { float lit; if (MAP == 2) { vec4 k = clouds(d, 1e7, lit); return skyAt(d) * (1.0 - k.a) + k.rgb; } float c = cloudCover(d, lit); return mix(skyAt(d), sunlight() * 0.22 * lit + ambient() * 0.16, c * 0.85); }
-vec3 display(vec3 c, vec2 at) { c *= abs(pc.g.sea.w) * pc.g.SKY.d[SKW * SKH].w; c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14); c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+// light to screen, as film takes it: dark places keep their detail and bright ones pale towards white instead of burning out. This is AgX
+// (Troy Sobotka), with Benjamin Wrensch's polynomial for its curve (MIT), and more contrast and colour than its plain look
+vec3 film(vec3 c) {
+  const mat3 A = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+  const mat3 B = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+  float night = MAP == 2 ? smoothstep(0.06, -0.16, pc.g.day.y) * (1.0 - PL.dark) : 0.0;   // after dark the picture stays dark
+  vec3 x = clamp((log2(max(A * max(c, 0.0) * (4.0 - 2.2 * night), vec3(1e-10))) + 12.47393) / 16.5, 0.0, 1.0), x2 = x * x, x4 = x2 * x2;
+  vec3 v = pow(max(15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232, 0.0), vec3(1.6)); float l = dot(v, vec3(0.2126, 0.7152, 0.0722));
+  return clamp(B * (l + 1.4 * (v - l)), 0.0, 1.0);
+}
+// sunlit ground lights what leans towards it: n, how far a surface faces up; sun, the sunlight on level ground
+vec3 bounceOn(float n, vec3 sun, vec3 amb) { return MAP != 2 || LUNA || OLDTONE ? vec3(0.0) : vec3(0.22, 0.20, 0.14) * (0.5 - 0.5 * n) * (sun + amb); }
+vec3 display(vec3 c, vec2 at) { c *= abs(pc.g.sea.w) * pc.g.SKY.d[SKW * SKH].w; if (OLDTONE) { c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14); c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); } else c = film(c);
   vec4 q = pc.g.opt[7]; c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, q.y) * vec3(1.0 + 0.13 * q.z, 1.0 + 0.02 * q.z, 1.0 - 0.16 * q.z); c = clamp((c - 0.45) * q.x + 0.45, 0.0, 1.0); vec2 e = at / pc.g.res.xy - 0.5; c *= 1.0 - q.w * smoothstep(0.12, 0.62, dot(e, e) * 1.3); return c + (hash3(speckle(at), 5) - 0.5) / 255.0; }   // the last term hides colour steps
