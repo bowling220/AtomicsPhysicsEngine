@@ -93,5 +93,8 @@ void main() {
       k = c.x < 2 ? 1.0 : 1.0 - exp(-k * k * 6.0 * pc.dt); q = mix(q, vec3(H, H * v), k); q.x = whole(q.x);
     }
   }
+  if (MAP == 2 && (pc.k & 2u) != 0u && iceCell(pc.g.M[pc.s].d[idx(c)].w)) {   // on the ice water freezes; in a hole it comes up from below
+    if (pc.g.S[pc.s].d[idx(c)].x > SEA() - 0.2) { q *= q.x > 0.3 ? 0.0 : exp(-0.4 * pc.dt); if (q.x < 4e-4) q = vec3(0.0); } else { float was = q.x; q.x = mix(q.x, max(0.0, SEA() - o.b), 1.0 - exp(-2.5 * pc.dt)); if (was > 1e-3) q.yz *= q.x / was * exp(-0.6 * pc.dt); } q.x = whole(q.x);
+  }
   pc.g.U[1u - pc.u].d[idx(c)] = vec4(q, 0.0);
 }

@@ -59,21 +59,13 @@ inline void blur3(const float* in, float* out, float* ta, float* tb) {
 }
 
 // stride 1: chunk (cx,cy,cz). stride s > 1: a LOD cell covering s^3 chunks starting at chunk (cx,cy,cz), 32^3 samples
-inline float cubeness = 0;
-// voxel boxes [x0,y0,z0,x1,y1,z1) whose voxels of material hideMat are solid for physics but not meshed (window glass)
-inline std::vector<std::array<int, 6>> hideBoxes; inline uint8_t hideMat = 63;   // 0 smooth surface nets .. 1 blocky cubes
+inline float cubeness = 0;   // 0 smooth surface nets .. 1 blocky cubes
 inline bool meshChunk(const VoxelGrid& g, int cx, int cy, int cz, MeshData& out, int stride = 1) {
   thread_local std::vector<float> occ(P * P * P), ta(P * P * P), tb(P * P * P), nb(P * P * P), wb(P * P * P), fld(F * F * F), fwd(F * F * F);
   thread_local std::vector<int> vmap(VM * VM * VM);
   out.v.clear(); out.idx.clear(); out.nv = 0;
   int bx = cx * CS, by = cy * CS, bz = cz * CS;
   int cnt = stride == 1 ? fillPadded(g, cx, cy, cz, occ.data()) : fillPaddedLod(g, bx, by, bz, stride, occ.data());
-  if (stride == 1) for (auto& hb : hideBoxes) {
-    int x0 = std::max(hb[0], bx - AP), y0 = std::max(hb[1], by - AP), z0 = std::max(hb[2], bz - AP);
-    int x1 = std::min(hb[3], bx - AP + P), y1 = std::min(hb[4], by - AP + P), z1 = std::min(hb[5], bz - AP + P);
-    for (int z = z0; z < z1; z++) for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++)
-      if (g.getMat(x, y, z) == hideMat) { float& o = occ[((z - bz + AP) * P + (y - by + AP)) * P + (x - bx + AP)]; if (o > 0) { o = 0; cnt--; } }
-  }
   if (cnt == 0 || cnt == P * P * P) return false;
   blur3(occ.data(), nb.data(), ta.data(), tb.data());   // narrow: positions
   blur3(nb.data(), wb.data(), ta.data(), tb.data());    // wide: normals

@@ -46,7 +46,7 @@ void main() {
     footG = max(px, DX); farK = smoothstep(100.0, 190.0, length(vR) / pc.g.opt[4].x); if (!inWin(p)) farK = max(farK, smoothstep(0.07, 0.13, px / pc.g.opt[4].x));   // from high up too: grains and pebbles are smaller than a pixel there
     if (farK >= 1.0 && !isUnder()) { vec3 at; vec3 c = planetFar(p, at); o = vec4(finish(c, at), 1.0); return; } }
   vec4 s = sandAt(p), w = waterAt(p, s.x); float h = w.x; vec3 P = MAP == 2 ? placeAt(p, s.x + h) : vec3(p.x, s.x + h, p.y), V = normalize(pc.g.cam - P), S = pc.g.sun; float dist = length(pc.g.cam - P); cloudy = cloudLight(P);
-  if (UNDER && pc.k == 1u) { o = vec4(finish(sandLit(p, vec4(s.xyz, h > 0.001 ? 1.0 : s.w), h, V), vec3(p.x, s.x, p.y)), 1.0); return; }   // the sea floor, drawn on its own when you are under water
+  if (UNDER && pc.k == 1u) { lookAt(p, s, V); o = vec4(finish(sandLit(p, vec4(s.xyz, h > 0.001 ? 1.0 : s.w), h, V), vec3(p.x, s.x, p.y)), 1.0); return; }   // the sea floor, drawn on its own when you are under water
   if (isUnder() && h > 0.02) {         // the surface from below: the whole sky squeezed into a disc overhead, a mirror outside it
     vec2 rg; vec3 H; ripples(p, smoothstep(0.01, 0.15, h), rg, H); vec3 N = normalize(vec3(w.y + rg.x * 0.6, -1.0, w.z + rg.y * 0.6)), T = refract(-V, N, 1.333), R = reflect(-V, N); R.y = min(R.y, -0.02);
     float c = dot(T, T) > 0.0 ? max(dot(-T, N), 0.0) : 0.0, F = dot(T, T) > 0.0 ? 0.02 + 0.98 * pow(1.0 - c, 5.0) : 1.0, t = min(h / -R.y, 6.0); vec2 q = p + R.xz * t; vec4 b = sandAt(q);
@@ -65,18 +65,23 @@ void main() {
   float hs = h; vec2 dhs = w.yz - s.yz; if (h < 0.03 && s.w > 0.2 && inWin(p) && (MAP != 2 || edgeOf(p) > 1.6)) { const float e = 0.9 * DX; float a = bil(pc.g.DW, p + vec2(-e, -e)).x, b = bil(pc.g.DW, p + vec2(e, -e)).x, c = bil(pc.g.DW, p + vec2(-e, e)).x, d = bil(pc.g.DW, p + vec2(e, e)).x; hs = 0.25 * (a + b + c + d); if (hs > 0.0) dhs = vec2(b + d - a - c, c + d - a - b) / (4.0 * e); }
   float near = smoothstep(40.0, 20.0, dist), E = hs - 0.0015 - near * (0.005 * vnoise(p * 1.9 + 11.0) + 0.0015 * vnoise(p * 9.0));
   vec2 dh = dhs; float gl = max(length(dh), 0.015), rs = E / gl, soft = clamp(fwidth(rs) * 0.7, 0.7 * px, 4.0 * pxLong), inside = hs > 0.0 ? smoothstep(-soft, soft, rs) : 0.0; vec2 outw = -dh / gl;
+  // where there is water: its surface, and the place on the sand that shows through it
+  vec2 rg = vec2(0.0), sl = vec2(0.0), pb = p; vec3 N = vec3(0, 1, 0), T = -V; vec4 sb = s; float lip = 0.0, nv = 1.0, rough = 0.0, F = 0.0, t = h;
+  if (inside > 0.0) {
+    vec3 H; ripples(p, smoothstep(0.01, 0.15, h) * (0.7 + 0.5 * vnoise(p * 0.12 + pc.g.time * 0.05)), rg, H);
+    lip = near * clamp(1.0 - rs / 0.03, 0.0, 1.0); sl = w.yz * mix(1.0, 0.5, smoothstep(25.0, 120.0, dist)) + rg + outw * lip * lip * 1.5;
+    N = normalize(vec3(-sl.x, 1.0, -sl.y)); nv = dot(N, V); if (nv < 0.02) { N = normalize(N + V * (0.04 - nv)); nv = max(dot(N, V), 0.01); }
+    rough = clamp(px * 0.9, 0.0, 0.35); F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 5.0 * rough);
+    // refraction: follow the bent view ray to the sand (a few fixed-point steps on the height field)
+    T = refract(-V, N, 1.0 / 1.333);
+    for (int i = 0; i < (inWin(p) ? 3 : 1); i++) { t = clamp((P.y - sb.x) / max(-T.y, 0.15), 0.0, 8.0); pb = p + T.xz * t; sb = sandAt(pb); }
+  }
+  if (inside >= 1.0) lookAt(pb, vec4(sb.xyz, 1.0), V); else lookAt(p, s, V);
   vec3 dryCol = vec3(0.0), col;
   if (inside < 1.0) dryCol = sandLit(p, vec4(s.xyz, h > 0.0005 ? 1.0 : s.w), 0.0, V) * (1.0 - 0.55 * near * exp(min(rs, 0.0) / 0.015) * step(0.0002, h));
   col = dryCol;
 
   if (inside > 0.0) {
-    vec2 rg; vec3 H; ripples(p, smoothstep(0.01, 0.15, h) * (0.7 + 0.5 * vnoise(p * 0.12 + pc.g.time * 0.05)), rg, H);
-    float lip = near * clamp(1.0 - rs / 0.03, 0.0, 1.0); vec2 sl = w.yz * mix(1.0, 0.5, smoothstep(25.0, 120.0, dist)) + rg + outw * lip * lip * 1.5;
-    vec3 N = normalize(vec3(-sl.x, 1.0, -sl.y)); float nv = dot(N, V); if (nv < 0.02) { N = normalize(N + V * (0.04 - nv)); nv = max(dot(N, V), 0.01); }
-    float rough = clamp(px * 0.9, 0.0, 0.35), F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 5.0 * rough);
-    // refraction: follow the bent view ray to the sand (a few fixed-point steps on the height field)
-    vec3 T = refract(-V, N, 1.0 / 1.333); float t = h; vec4 sb = s; vec2 pb = p;
-    for (int i = 0; i < (inWin(p) ? 3 : 1); i++) { t = clamp((P.y - sb.x) / max(-T.y, 0.15), 0.0, 8.0); pb = p + T.xz * t; sb = sandAt(pb); }
     sb.w = 1.0; vec3 sunC = sunlight(), amb = ambient(); float silt = smoothstep(0.5, 2.0, w.w) * smoothstep(0.7, 0.05, h);   // silt: sand stirred up by fast shallow water
     vec3 scat = vec3(0.008, 0.044, 0.060) * (sunC * max(S.y, 0.0) * 0.30 + amb * 0.45) + vec3(0.10, 0.075, 0.045) * silt * (sunC * max(S.y, 0.0) + amb) * 0.35;
     Body bd; int id; float k; vec3 x; bool hit = h > 0.02 && bodyBelow(P, T, t, bd, id, k, x); if (hit) t = k;
@@ -108,5 +113,5 @@ void main() {
     col = mix(dryCol, col, inside);
   }
   if (MAP == 2 && farK > 0.0) { vec3 at; col = mix(col, planetFar(p, at), farK); }
-  o = vec4(finish(col, P), inside > 0.5 ? 0.8 : s.w <= 0.80 || length(s.yz) >= 0.25 ? 1.0 : 1.0 - 0.07 * smoothstep(0.80, 1.0, s.w) * smoothstep(0.25, 0.05, length(s.yz)) * wetSand(p));   // how wet the sand is, for what it mirrors (upscale.comp)
+  o = vec4(finish(col, P), inside > 0.5 ? 0.8 : iceClear > 0.0 ? 1.0 - 0.07 * iceClear : s.w <= 0.80 || length(s.yz) >= 0.25 ? 1.0 : 1.0 - 0.07 * smoothstep(0.80, 1.0, s.w) * smoothstep(0.25, 0.05, length(s.yz)) * wetSand(p));   // how wet the sand is, for what it mirrors (upscale.comp)
 }

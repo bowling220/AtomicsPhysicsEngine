@@ -19,7 +19,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
+#include <map>
 #include <memory>
+#include <semaphore>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -169,14 +171,15 @@ struct Game {
   float windy() const { return !onPlanet() ? 5.f : planet::body || bubble ? 0.f : sky.wind * set_[Settings::WIND]; }   // metres per second
   void skyNumbers(Globals& g) {
     g.wind[0] = 0.8f; g.wind[1] = 0.6f; if (onPlanet()) { const planet::D3 d{ -0.6, -0.35, -0.7 }; const float x = (float)planet::dot(d, W.chart.X), z = (float)planet::dot(d, W.chart.Z), l = std::max(1e-4f, std::hypot(x, z)); g.wind[0] = x / l; g.wind[1] = z / l; }   // the way the clouds go, level with the ground
-    g.wind[2] = windy(); g.wind[3] = blown; const float low = high(1200, 1700); g.weather[0] = sky.rain * low; g.weather[1] = sky.gloom * high(1500, 3500); g.weather[2] = onPlanet() && !planet::body ? damp : 0; g.weather[3] = set_.on(Settings::FLASHES) ? flash * high(1500, 4000) : 0;
+    g.wind[2] = windy(); g.wind[3] = blown; const float low = high(1200, 1700); const float frost = onPlanet() && !planet::body ? (float)planet::step(0.4, 0.7, planet::clime(under()).cold) : 0.f, flurry = frost * std::max(0.f, 0.22f + 0.30f * std::sin(blown * 0.006f)); g.weather[0] = std::max(sky.rain, flurry) * low;   // in the cold land it snows most of the time, now more, now less
+    g.weather[1] = sky.gloom * high(1500, 3500); g.weather[2] = onPlanet() && !planet::body ? damp : 0; g.weather[3] = set_.on(Settings::FLASHES) ? flash * high(1500, 4000) : 0;
     g.drift[0] = (float)W.drift.x; g.drift[1] = (float)W.drift.y; g.drift[2] = (float)W.drift.z; g.drift[3] = set_[Settings::RAINQ]; memcpy(g.bolt, bolt, 16);
     if (onPlanet() && !planet::body) g.sea[0] *= 0.75f + 0.05f * g.wind[2];
   }
   Vec3 blastAt; float blast = 0, jolt = 0, waveHigh = 1;
   // ---- blasts, and things that come one after another: towers are built and rocks fall one a frame
   struct Job { double at; int type; float size; Vec3 p, v; bool upright; }; std::deque<Job> jobs;   // type 0: a blast of strength size
-  void boom(Vec3 p, float power) { blastAt = p; blast = power; if (onPlanet()) blastSeen(p, power); const float d = std::hypot(p.x - eye.x, std::hypot(p.y - eye.y, p.z - eye.z)); jolt = std::min(1.5f, jolt + set_[Settings::SHAKE] * power * 2.2f / (1 + 0.5f * d)); if (!mute) sound.boom = std::min(1.f, set_[Settings::VOLUME] * power * 2.f / (1 + 0.25f * d)); }
+  void boom(Vec3 p, float power) { blastAt = p; blast = power; if (onPlanet()) { blastSeen(p, power); float* k = beach.pg.knock; k[0] = p.x; k[1] = p.y; k[2] = p.z; k[3] = (float)beach.simTime; } const float d = std::hypot(p.x - eye.x, std::hypot(p.y - eye.y, p.z - eye.z)); jolt = std::min(1.5f, jolt + set_[Settings::SHAKE] * power * 2.2f / (1 + 0.5f * d)); if (!mute) sound.boom = std::min(1.f, set_[Settings::VOLUME] * power * 2.f / (1 + 0.25f * d)); }
   void play() {
     if (!playable()) { jobs.clear(); return; } if (jobs.empty() || jobs.front().at > beach.simTime) return; const Job j = jobs.front(); if (j.type == 0) { if (blast == 0) { jobs.pop_front(); boom(j.p, j.size); } return; }
     if (spawn[3] != 0 || grab != 0) return; jobs.pop_front(); nextSlot(); spawn[0] = j.p.x; spawn[1] = j.p.y; spawn[2] = j.p.z; spawn[3] = j.type + (j.upright ? 0.25f : 0.f); spawnV[0] = j.v.x; spawnV[1] = j.v.y; spawnV[2] = j.v.z; spawnV[3] = j.size;
@@ -493,7 +496,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
     float f = float(in.key['W']) - float(in.key['S']), r = float(in.key['D']) - float(in.key['A']), sp = (crouching() ? 0.78f : in.key[VK_SHIFT] ? 5.5f : 1.8f) * (fly ? 2.f : 1.f), n = std::hypot(f, r); Vec3 d = fwd(); if (n > 0) { f /= n; r /= n; }
     float cx = std::sin(yaw), cz = std::cos(yaw); if (inSpace) spaceMove(dt, f, r); else if (onPlanet()) { planetMove(dt, f, r, sp); } else { if (fly) eye.y += (d.y * f + float(in.key[VK_SPACE]) - float(in.key[VK_CONTROL]) + (editing ? float(in.key['E']) - float(in.key['Q']) : 0.f)) * sp * dt;
     eye.x += (cx * f - cz * r) * sp * dt; eye.z += (cz * f + cx * r) * sp * dt; eye.x = std::clamp(eye.x, -60.f, 130.f); if (map == 1 && !fly) { const float* t = beach.stateAt(14); const float x = eye.x - t[0], z = eye.z - t[1], l = std::hypot(x, z), gap = t[2] + 0.30f - l; if (t[2] > 0 && gap > 0 && l > 1e-3f) { eye.x += x / l * gap; eye.z += z / l * gap; } } }   // a trunk is in the way
-    const bool low = crouching(); const float* gr = beach.stateAt(1); if (airborne && !fly) { const float g0 = onPlanet() && !(beach.live() && beach.liveFrames > 4) ? float(std::max(planet::height(under()), -1.4) - W.datum) : std::max(gr[0], gr[1] - 1.48f), floor_ = g0 + 1.6f; jump -= grav() * dt; eye.y += jump * dt; if (jump <= 0 && eye.y <= floor_) { eye.y = floor_; airborne = false; stride = 9; } }
+    const bool low = crouching(); const float* gr = beach.stateAt(1); if (airborne && !fly) { const float g0 = onPlanet() && !(beach.live() && beach.liveFrames > 4) ? float(std::max(planet::height(under()), -1.4) - W.datum) : std::max(gr[0], gr[1] - 1.48f), floor_ = g0 + 1.6f; jump -= grav() * dt; eye.y += jump * dt; if (jump <= 0 && eye.y <= floor_) { if (jump < -1.5f) iceBlow(eye.x, eye.z, 12 * jump * jump); eye.y = floor_; airborne = false; stride = 9; } }
     else if (onPlanet() && !(beach.live() && beach.liveFrames > 4)) { planetGround(dt, low); } else { float target = fly ? gr[0]+0.15f : low ? gr[0]+0.60f : std::max(gr[0]+1.60f,gr[1]+0.12f);
     if (fly) eye.y = std::max(eye.y,target); else eye.y += (target-eye.y)*(1.0f-std::exp(-dt*(low?12.0f:9.0f))); }
     stride += fly || airborne ? 0 : std::min(n,1.0f)*sp*dt; stamp = false; if (stride > (low?0.47f:0.72f)) { stride = 0; sound.stepWet = gr[2] > 0.75f; sound.step = low?0.24f:0.5f; leftFoot = !leftFoot; stamp = true; }
@@ -546,7 +549,8 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
     const Vec3 d = fwd(); const float h = std::hypot(d.x, d.z), cx = std::sin(yaw), cz = std::cos(yaw); Vec3 want{ (cx * f * (fly ? h : 1) - cz * r), 0, (cz * f * (fly ? h : 1) + cx * r) };
     if (fly) { const double alt = eye.y + W.datum, agl = std::max(0.0, alt - std::max(0.0, planet::height(under(), true))); sp = float(std::clamp(3.6 + agl * 0.8, 3.6, 60000.0)) * (in.key[VK_SHIFT] ? 3.f : 1.f) * (beach.live() ? 1.f : pace); if (editing) sp = std::min(sp, 8.f); want.y = d.y * f + float(in.key[VK_SPACE]) - float(in.key[VK_CONTROL]) + (editing ? float(in.key['E']) - float(in.key['Q']) : 0.f); }
     if (!fly && beach.live() && beach.liveFrames > 4) { const float* w = beach.stateAt(13); const float l = std::hypot(w[0], w[1]); if (l > 0.01f) { const float nx = w[0] / l, nz = w[1] / l, into = std::min(0.f, want.x * nx + want.z * nz); want.x -= nx * into; want.z -= nz * into; if (sp > 0) { want.x += nx * 0.4f / sp; want.z += nz * 0.4f / sp; } } }   // a boulder: slide along it
-    const float k = fly ? 1 - std::exp(-dt * 3.5f) : 1.f; vel = { vel.x + (want.x * sp - vel.x) * k, vel.y + (want.y * sp - vel.y) * k, vel.z + (want.z * sp - vel.z) * k }; const float over = float(planet::R / (planet::R + std::max(0.0, eye.y + W.datum))); eye.x += vel.x * over * dt; eye.z += vel.z * over * dt; if (fly) eye.y += vel.y * dt; else vel.y = 0; if (!fly && beach.live() && beach.liveFrames > 4) { const float* t = beach.stateAt(14); const float x = eye.x - t[0], z = eye.z - t[1], l = std::hypot(x, z), gap = t[2] + 0.30f - l; if (t[2] > 0 && gap > 0 && l > 1e-3f) { eye.x += x / l * gap; eye.z += z / l * gap; } }   // a trunk is in the way
+    const bool ice = !fly && beach.live() && beach.liveFrames > 4 && std::fabs(beach.stateAt(1)[0] + W.datum - planet::ICE) < 0.004 && planet::clime(under()).cold > 0.5;   // on ice you get going slowly and slide on
+    const float k = fly ? 1 - std::exp(-dt * 3.5f) : ice ? 1 - std::exp(-dt * 2.0f) : 1.f; vel = { vel.x + (want.x * sp - vel.x) * k, vel.y + (want.y * sp - vel.y) * k, vel.z + (want.z * sp - vel.z) * k }; const float over = float(planet::R / (planet::R + std::max(0.0, eye.y + W.datum))); eye.x += vel.x * over * dt; eye.z += vel.z * over * dt; if (fly) eye.y += vel.y * dt; else vel.y = 0; if (!fly && beach.live() && beach.liveFrames > 4) { const float* t = beach.stateAt(14); const float x = eye.x - t[0], z = eye.z - t[1], l = std::hypot(x, z), gap = t[2] + 0.30f - l; if (t[2] > 0 && gap > 0 && l > 1e-3f) { eye.x += x / l * gap; eye.z += z / l * gap; } }   // a trunk is in the way
   }
   void planetGround(float dt, bool low) {   // nothing is simulated here yet: the formula says where the ground is
     const float g = float(std::max(planet::height(under()), fly ? 0.0 : -1.4) - W.datum); if (fly) { if (eye.y < g + 0.4f) { eye.y = g + 0.4f; vel.y = std::max(vel.y, 0.f); } return; }
@@ -662,7 +666,7 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::strin
   if (map < 0 || map > 2) { err = "There is no such map"; return false; }
   if (!startContext(engineWindow, docsDir, test, err)) return false;
   if (!maps[map]) {
-    try { Game* g = new Game; g->map = map; if (map == 1) { g->eye = { 33.0f, 3.2f, 22.0f }; g->yaw = 1.2f; g->pitch = -0.08f; } if (map == 2) { g->startPlanet(); g->beach.world = &g->W; const std::wstring saves = docs + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); if (!test) g->W.load(saves + L"\\planet_4_5f3759df.bin"); } if (map == 2 && !test) g->beach.cells = Settings::cellsFor(set_[Settings::AREA]); g->beach.init(ctx, map); /* the tests keep 768 */ HDC dc = GetDC(hwnd); g->beach.assets(docs + L"\\..\\assets\\beach\\", ui.raster(dc)); ReleaseDC(hwnd, dc); g->beach.loadTrees(docs + L"\\..\\assets\\beach\\trees.bin"); maps[map] = g; }
+    try { Game* g = new Game; g->map = map; if (map == 1) { g->eye = { 33.0f, 3.2f, 22.0f }; g->yaw = 1.2f; g->pitch = -0.08f; } if (map == 2) { g->startPlanet(); g->beach.world = &g->W; const std::wstring saves = docs + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); if (!test) g->W.load(saves + L"\\planet_5_5f3759df.bin" /* the number goes up when the land changes its shape: what was dug in the old land does not fit the new one */); } if (map == 2 && !test) g->beach.cells = Settings::cellsFor(set_[Settings::AREA]); g->beach.init(ctx, map); /* the tests keep 768 */ HDC dc = GetDC(hwnd); g->beach.assets(docs + L"\\..\\assets\\beach\\", ui.raster(dc)); ReleaseDC(hwnd, dc); g->beach.loadTrees(docs + L"\\..\\assets\\beach\\trees.bin"); maps[map] = g; }
     catch (const std::exception& e) { err = std::string(map == 2 ? "The planet" : map == 1 ? "Mossbrook" : "Day at the Beach") + " could not start: " + e.what(); return false; }
   }
   showGame(maps[map]); return true;
@@ -957,6 +961,14 @@ std::string testGround(void (*pump)()) {
 #include "powers_test.inc"
 #include "speed_test.inc"
 #include "palms_test.inc"
+#include "ground_test.inc"
+#include "chop_test.inc"
+#include "field_test.inc"
+#include "grass_test.inc"
+#include "clime_test.inc"
+#include "fire_test.inc"
+#include "ice_test.inc"
+#include "moon_test.inc"
 #include "terrain_test.inc"
 
 }  // namespace beachmap

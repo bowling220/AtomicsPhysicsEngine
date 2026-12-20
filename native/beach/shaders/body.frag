@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define SOIL_PIECES true   // the pieces that earth is made of, also where it lies on things
 #include "shade.glsl"
 layout(location = 0) in vec3 vX; layout(location = 1) in vec3 vP; layout(location = 2) in flat int vI; layout(location = 3) in vec3 vN; layout(location = 4) in vec2 vT; layout(location = 5) in flat int vM; layout(location = 0) out vec4 o;
 void main() {

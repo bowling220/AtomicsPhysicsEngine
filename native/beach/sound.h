@@ -21,8 +21,8 @@ struct Sound {
   // levels, 0 to about 1, set by the game once a frame
   std::atomic<float> crashL{ 0 }, crashR{ 0 }, fizzL{ 0 }, fizzR{ 0 }, hissL{ 0 }, hissR{ 0 }, under{ 0 }, dig{ 0 };
   // events: strength, taken by the sound thread
-  std::atomic<float> wind{ 0 }, rain{ 0 }, thunder{ 0 };   // the first two are levels, thunder is an event
-  std::atomic<float> boom{ 0 }, rock{ 0 }, thud{ 0 }, splash{ 0 }, step{ 0 }; std::atomic<bool> stepWet{ false };
+  std::atomic<float> wind{ 0 }, rain{ 0 }, thunder{ 0 }, fire{ 0 }, firePan{ 0.5f };   // the first two are levels, thunder is an event
+  std::atomic<float> boom{ 0 }, rock{ 0 }, ice{ 0 }, thud{ 0 }, splash{ 0 }, step{ 0 }; std::atomic<bool> stepWet{ false };
 
   // reads assets/sound: splash_01.wav to splash_15.wav and flow_01.wav to flow_03.wav, 16 bit mono at 44100 Hz.
   // A missing file only leaves that sound out.
@@ -47,12 +47,13 @@ struct Sound {
   void fill(float* o, int n) {           // n stereo samples
     const float want[8] = { crashL, crashR, fizzL, fizzR, hissL, hissR, under, dig }; const float dt = 1.0f / RATE;
     if (float e = rock.exchange(0); e > 0) for (int m = 0; m < 5; m++) { static const float ratio[5] = { 1, 1.58f, 2.24f, 2.92f, 4.1f }; const float f0 = 420 + 500 * rnd(); ring(f0 * ratio[m], e * 0.16f / (1 + m), 0.035f / (1 + 0.4f * m), 0, 0.5f); burst = std::max(burst, e * 0.5f); }
+    if (float e = ice.exchange(0); e > 0) { burst = std::max(burst, e * 0.9f); pingE = e; pingT = 0; pingP = 0; for (int m = 0; m < 4; m++) ring((700 + 900 * rnd()) * (1 + 0.7f * m), e * 0.10f / (1 + m), 0.02f, -0.4f, 0.3f + 0.4f * rnd()); }
     if (float e = boom.exchange(0); e > 0) { ring(34, e, 0.40f, -0.6f, 0.5f); ring(52, e * 0.8f, 0.22f, -1.2f, 0.4f); ring(83, e * 0.5f, 0.10f, -2.f, 0.6f); burst = std::max(burst, e * 1.5f); spl = std::min(1.2f, spl + 0.8f * e); }
     if (float e = thud.exchange(0); e > 0) { ring(70 + 40 * rnd(), e * 0.5f, 0.06f, -0.3f, 0.5f); burst = std::max(burst, e * 0.3f); }
     if (float e = splash.exchange(0); e > 0) { spl = std::min(1.2f, spl + 0.3f * e); play(&splashes[pick(15)], std::min(2.6f, 1.0f + 2.0f * e), 1.12f - 0.3f * e + 0.12f * rnd(), 0.35f + 0.3f * rnd()); plop = std::min(12.f, plop + e * 8); }
     if (float e = step.exchange(0); e > 0) { foot = e; footWet = stepWet; footT = 0; if (footWet) plop += 4; }
     if (float e = thunder.exchange(0); e > 0) { roll = e; rollT = 0; for (auto& c : clap) c = rnd(); }
-    const float windTo = wind, rainTo = rain;
+    const float windTo = wind, rainTo = rain, fireTo = fire, fp = firePan;
     for (int i = 0; i < n; i++) {
       for (int k = 0; k < 8; k++) lv[k] += (want[k] - lv[k]) * dt * 9;
       const float wl = noise(), wr = noise(), u = lv[6]; float l = 0, r = 0;
@@ -73,6 +74,12 @@ struct Sound {
       // rain: a dull patter out of many small soft drops, and a low bed under it
       if (rainLv > 0.004f) {
         for (int s = 0; s < 2; s++) { if (rnd() < (40 + 500 * rainLv) * dt) pat[s] += (0.25f + rnd() * rnd()) * 0.9f; pat[s] *= 1 - dt * 190; float* p = wetN[s]; p[0] += ((s ? wr : wl) - p[0]) * cut(1500); p[1] += (p[0] - p[1]) * cut(1100); p[2] += (p[1] - p[2]) * cut(160); (s ? r : l) += (p[1] - p[2]) * rainLv * (0.30f + 2.2f * pat[s]); } }
+      // ice: a sheet of it carries high notes faster than low ones, so a crack far off arrives as a tone that falls
+      if (pingE > 0.002f) { pingT += dt; const float f = 190 + 3600 / (1 + 70 * pingT); pingP += f * dt; pingP -= std::floor(pingP); const float a = std::sin(6.2831853f * pingP) * pingE * 0.22f * std::min(1.f, pingT * 400); pingE *= 1 - dt * 5.5f; l += a * (0.8f + 0.2f * std::sin(pingT * 31)); r += a * (0.8f - 0.2f * std::sin(pingT * 31)); }
+      // fire: a soft fluttering roar, and sap that cracks in the wood: short dry snaps, now and then a loud one
+      fireLv += (fireTo - fireLv) * dt * 2.5f; if (fireLv > 0.003f) {
+        flut[0] += (wl - flut[0]) * cut(9); flut[1] += (wr - flut[1]) * cut(420); flut[2] += (flut[1] - flut[2]) * cut(90); const float roar = (flut[1] - flut[2]) * (0.6f + 14.f * std::fabs(flut[0])) * 1.1f * fireLv;
+        if (rnd() < (5 + 26 * fireLv) * dt) { snap = std::max(snap, (rnd() < 0.12f ? 0.9f : 0.12f + 0.3f * rnd()) * std::sqrt(fireLv)); snapCut = 1800 + 5200 * rnd(); snapPan = std::clamp(fp + 0.3f * (rnd() - 0.5f), 0.f, 1.f); } snap *= 1 - dt * 420; flut[3] += (wr - flut[3]) * cut(snapCut); const float c = (flut[3] - flut[1]) * snap * 1.5f; l += roar * (1 - fp) * 1.4f + c * (1 - snapPan); r += roar * fp * 1.4f + c * snapPan; }
       // thunder: a crack if it is near, then claps that roll on, each from another part of the stroke
       if (roll > 0) {
         rollT += dt; float e = 0; for (int k = 0; k < 6; k++) { const float t = rollT - clap[k] * (1.2f + 2.4f * (1 - roll)) * (k > 0); if (t > 0) e += std::min(1.f, t * 25) * std::exp(-t * (1.1f + 0.8f * clap[(k + 1) % 6])) * (k ? 0.45f : 0.8f); }
@@ -99,7 +106,7 @@ private:
       return (a + (b - a) * f) * amp;
     }
   } plays[16], stream[2];
-  Clip splashes[15], flows[3]; bool loaded = false; int nextPlay = 0; float flowLv = 0;
+  Clip splashes[15], flows[3]; bool loaded = false; int nextPlay = 0; float pingE = 0, pingT = 0, pingP = 0, flowLv = 0, fireLv = 0, flut[4] = {}, snap = 0, snapCut = 3000, snapPan = 0.5f;
   int pick(int n) { return std::min(n - 1, int(rnd() * n)); }
   void play(const Clip* c, float amp, float rate, float pan) { if (c->d.empty()) return; plays[nextPlay] = { c, 0, rate, amp, pan, false }; nextPlay = (nextPlay + 1) % 16; }
   static void wav(const std::wstring& path, Clip& c) {   // 16 bit PCM; the first channel if there are more

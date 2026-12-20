@@ -75,7 +75,7 @@ in vec2 vUv; out float oAO; uniform sampler2D uAO; uniform vec2 uTexel;
 void main(){ float s = 0.0; for (int x = -2; x < 2; x++) for (int y = -2; y < 2; y++) s += texture(uAO, vUv + (vec2(float(x), float(y))+0.5)*uTexel).r; oAO = s/16.0; })";
 static const char* LIGHT_FS = "#version 450\nin vec2 vUv; out vec4 oCol;\n" AVE_COMMON R"(
 uniform sampler2D uAlb, uNrm, uAO; uniform mat4 uProj; uniform mat3 uInvViewRot; uniform vec3 uLPos[3]; uniform vec3 uLCol[3]; uniform float uAOOn, uCSOn;
-uniform vec3 uSunDir, uSunCol, uSkyZen, uSkyHor; uniform float uFogK, uScenery, uSkyBox; uniform sampler2D uSkyTex;
+uniform vec3 uSunDir, uSunCol, uSkyZen, uSkyHor; uniform float uFogK, uSkyBox; uniform sampler2D uSkyTex;
 uniform sampler2D uShadow; uniform mat4 uLVP; uniform float uShadowOn, uShadowTexel, uShadowNormal;
 float sunShadow(vec3 Pw, vec3 Nw){
   if (uShadowOn < 0.5) return 1.0;
@@ -91,36 +91,11 @@ vec3 tonemap(vec3 c){ return c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14); }
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(hash12(i), hash12(i+vec2(1,0)), f.x), mix(hash12(i+vec2(0,1)), hash12(i+vec2(1,1)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a*vnoise(p); p = p*2.03 + 17.1; a *= 0.5; } return s; }
-// the fake outside seen through the room's windows: a summer afternoon over rolling farmland
-vec3 scenery(vec3 D){
-  float az = atan(D.z, D.x), el = D.y;
-  vec3 skyTop = vec3(0.16, 0.36, 0.78), skyHz = vec3(0.68, 0.80, 0.92);
-  vec3 c = mix(skyHz, skyTop, pow(clamp(el, 0.0, 1.0), 0.5));
-  vec3 sd = normalize(vec3(0.5, 0.35, 0.8)); float s = max(dot(D, sd), 0.0);
-  c += vec3(1.0, 0.85, 0.6)*(pow(s, 900.0)*12.0 + pow(s, 12.0)*0.18);
-  if (el > 0.0) { vec2 q = D.xz/(el + 0.12)*1.6; float cl = smoothstep(0.5, 0.78, fbm(q + vec2(3.0, 1.0)));
-    c = mix(c, mix(vec3(1.0), vec3(0.72, 0.76, 0.84), smoothstep(0.6, 0.95, fbm(q*1.7))), cl*smoothstep(0.0, 0.08, el)*0.9); }
-  float far = 0.035 + 0.05*fbm(vec2(az*3.0, 1.3)) + 0.02*fbm(vec2(az*11.0, 4.0));          // blue distant ridge
-  float mid = 0.012 + 0.035*fbm(vec2(az*5.0 + 9.0, 2.0));                                   // green hills
-  float trees = mid + 0.016*smoothstep(0.45, 0.75, fbm(vec2(az*38.0, 7.0)))*step(0.42, fbm(vec2(az*6.0, 3.0)));
-  if (el < far) c = mix(vec3(0.42, 0.52, 0.62), skyHz, 0.45 - (far - el)*3.0);
-  if (el < trees) { float tn = fbm(vec2(az*90.0, el*90.0)); c = mix(vec3(0.10, 0.20, 0.08), vec3(0.18, 0.32, 0.12), tn); }
-  if (el < mid) { float g = fbm(vec2(az*24.0, el*160.0)); c = mix(vec3(0.30, 0.46, 0.16), vec3(0.46, 0.58, 0.22), g);
-    c = mix(c, vec3(0.58, 0.66, 0.70), 0.12); }
-  if (el < 0.0) { vec2 q = D.xz/max(-el, 0.004); float f1 = fbm(q*0.05);
-    vec3 field = mix(vec3(0.34, 0.52, 0.16), vec3(0.62, 0.60, 0.26), step(0.55, fbm(floor(q*0.012)*3.1)));
-    field *= 0.85 + 0.3*f1; field *= 0.92 + 0.08*step(0.5, fract(q.x*0.25));                 // crop rows
-    float hedge = step(0.985, fract(q.x*0.012 + 0.3)) + step(0.985, fract(q.y*0.012));
-    field = mix(field, vec3(0.12, 0.22, 0.08), clamp(hedge, 0.0, 1.0));
-    c = mix(field, vec3(0.55, 0.64, 0.70), exp(-(-el)*30.0)*0.35); }
-  return c*0.62;
-}
 vec3 skyColor(vec3 D){
   if (uSkyBox > 0.5) {   // equirectangular panorama; its sun (image centre) sits downrange (-z)
     float u = 0.5 + atan(D.x, -D.z) * 0.15915494, v = acos(clamp(D.y, -1.0, 1.0)) * 0.31830989;
     return textureGrad(uSkyTex, vec2(u, v), vec2(0.0), vec2(0.0)).rgb;
   }
-  if (uScenery > 0.5) return scenery(D);
   float h = clamp(D.y, -1.0, 1.0);
   vec3 c = mix(uSkyHor, uSkyZen, pow(clamp(h, 0.0, 1.0), 0.55));
   c = mix(uSkyHor*0.62, c, smoothstep(-0.10, 0.04, h));
@@ -301,13 +276,6 @@ void main(){
   else { ivec2 s = k == 2 ? ivec2(0, int(q.x)) : k == 3 ? ivec2(1, int(q.x)) : k == 4 ? ivec2(int(q.x), 0) : ivec2(int(q.x), 1);
     p = vec3(s.x, q.y > 0.5 ? (open ? top(c, s.x, s.y) : 1.0) : 0.0, s.y); n = k == 2 ? vec3(-1,0,0) : k == 3 ? vec3(1,0,0) : k == 4 ? vec3(0,0,-1) : vec3(0,0,1); }
   vec3 wp = uHFO + (vec3(c) + p)*uCell; vW = wp; vec4 v = uView*vec4(wp - uOrigin, 1.0); vP = v.xyz; vN = mat3(uView)*n; gl_Position = uProj*v; })";
-static const char* GLASS_FS = R"(#version 450
-in vec3 vP, vN, vW; out vec4 oCol;
-void main(){ vec3 V = normalize(-vP), N = normalize(vN); if (dot(N, V) < 0.0) N = -N;
-  float fr = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-  float streak = smoothstep(0.92, 1.0, sin((vW.x + vW.z)*5.0 + vW.y*9.0)*0.5 + 0.5)*0.10;   // faint diagonal reflections
-  float smudge = fract(sin(dot(floor(vW*40.0), vec3(12.9, 78.2, 37.7)))*43758.5)*0.015;
-  oCol = vec4(vec3(0.86, 0.94, 0.97), clamp(0.035 + fr*0.5 + streak + smudge, 0.0, 0.85)); })";
 static const char* FLUIDP_VS = R"(#version 450
 layout(std430, binding = 20) readonly buffer FP { vec4 fp[]; };
 uniform mat4 uView, uProj; uniform vec3 uOrigin; uniform float uR, uViewH; out vec3 vC;
@@ -442,7 +410,7 @@ struct Renderer {
   GLuint texArr = 0, skyTex = 0; int texLayer[64]; float texInfo[32] = {}; float texOrg[3] = { 0, 0, 0 };   // material textures, sky panorama
   GLuint pShadow = 0, tShadow = 0, fbShadow = 0; M4 lvp; int shadowDraws = 0;
   GLuint pWHF = 0, pWFace = 0;
-  GLuint pGlass = 0, pWMesh = 0, pFluidD = 0, pFluidB = 0, pFluidC = 0, wmVAO = 0, wmVBO = 0, glVAO = 0, glVBO = 0, fbFD = 0, fbFD2 = 0, fbFT = 0, tFD = 0, tFD2 = 0, tFT = 0, tFZ = 0;
+  GLuint pWMesh = 0, pFluidD = 0, pFluidB = 0, pFluidC = 0, wmVAO = 0, wmVBO = 0, fbFD = 0, fbFD2 = 0, fbFT = 0, tFD = 0, tFD2 = 0, tFT = 0, tFZ = 0;
   GLuint pGB, pInst, pSSAO, pBlur, pLight, pLine, pWater = 0, emptyVAO, lineVAO, lineBuf, waterVAO = 0, waterVBO = 0;
   GLuint fbG = 0, fbAO = 0, fbAO2 = 0, fbOut = 0, tAlb = 0, tNrm = 0, tDepth = 0, tAO = 0, tAO2 = 0, tOut = 0, tOutDepth = 0;
   int w = 0, h = 0;
@@ -455,11 +423,9 @@ struct Renderer {
     pGB = compileProgram(GB_VS, GB_FS, err); pInst = compileProgram(INST_VS, GB_FS, err); pSSAO = compileProgram(FS_VS, SSAO_FS, err);
     pBlur = compileProgram(FS_VS, BLUR_FS, err); pLight = compileProgram(FS_VS, LIGHT_FS, err); pLine = compileProgram(LINE_VS, LINE_FS, err);
     pWater = compileProgram(WATER_VS, WATER_FS, err);
-    pWMesh = compileProgram(WMESH_VS, WMESH_FS, err); pWHF = compileProgram(WHF_VS, WMESH_FS, err); pWFace = compileProgram(WFACE_VS, WMESH_FS, err); pGlass = compileProgram(WMESH_VS, GLASS_FS, err); pFluidD = compileProgram(FLUIDP_VS, FLUIDD_FS, err);
+    pWMesh = compileProgram(WMESH_VS, WMESH_FS, err); pWHF = compileProgram(WHF_VS, WMESH_FS, err); pWFace = compileProgram(WFACE_VS, WMESH_FS, err); pFluidD = compileProgram(FLUIDP_VS, FLUIDD_FS, err);
     pFluidB = compileProgram(FS_VS, FLUIDB_FS, err); pFluidC = compileProgram(FS_VS, FLUIDC_FS, err);
     glGenVertexArrays(1, &wmVAO); glGenBuffers(1, &wmVBO); glBindVertexArray(wmVAO); glBindBuffer(GL_ARRAY_BUFFER, wmVBO);
-    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 24, nullptr); glEnableVertexAttribArray(1); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 24, (void*)12); glBindVertexArray(0);
-    glGenVertexArrays(1, &glVAO); glGenBuffers(1, &glVBO); glBindVertexArray(glVAO); glBindBuffer(GL_ARRAY_BUFFER, glVBO);   // glass panes: own buffer, the water one is cached
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 24, nullptr); glEnableVertexAttribArray(1); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 24, (void*)12); glBindVertexArray(0);
     pShadow = compileProgram(SH_VS, SH_FS, err); pFol = compileProgram(FOL_VS, FOL_FS, err); pFolSh = compileProgram(FOLSH_VS, FOLSH_FS, err); pSb = compileProgram(SB_VS, SB_FS, err); pBright = compileProgram(FS_VS, BRIGHT_FS, err); pBlur9 = compileProgram(FS_VS, BLUR9_FS, err); pPost = compileProgram(FS_VS, POST_FS, err);
     tShadow = tex(SHADOW_RES, SHADOW_RES, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST);
@@ -597,7 +563,6 @@ struct Renderer {
     float origin[3] = { 0, 0, 0 }; float thickScale = 1.0f; float voxM = 0.01f;
     float shadowR = 0.0f; double camWorld[3] = { 0, 0, 0 };   // half-size of the sun shadow map around the camera (m); 0 = off
     float waterDeep[3] = { 0.010f, 0.065f, 0.090f }, waterShallow[3] = { 0.05f, 0.26f, 0.26f };
-    const std::vector<float>* glass = nullptr; float scenery = 0;   // window panes (pos3 + normal3 per vertex), painted outside view
     // voxel water, all in GPU buffers (voxelwater.h): cells, solid bits, surface per column, faces of falling water + draw command
     struct VoxWater { GLuint cells = 0, solid = 0, surf = 0, faces = 0, cmd = 0; int n[3] = { 0, 0, 0 }; float org[3] = { 0, 0, 0 }, cell = 0.02f; } vw;
     const std::vector<FoliageDraw>* foliage = nullptr; const std::vector<FoliageDraw>* meshes = nullptr; float eyeY = 0;   // textured static meshes
@@ -728,7 +693,6 @@ struct Renderer {
     for (int i = 0; i < 3; i++) { const float* L = f.lights[i]; lp[i * 3] = v[0] * L[0] + v[4] * L[1] + v[8] * L[2] + v[12]; lp[i * 3 + 1] = v[1] * L[0] + v[5] * L[1] + v[9] * L[2] + v[13]; lp[i * 3 + 2] = v[2] * L[0] + v[6] * L[1] + v[10] * L[2] + v[14]; memcpy(lc + i * 3, L + 3, 12); }
     glUniform3fv(glGetUniformLocation(pLight, "uLPos"), 3, lp); glUniform3fv(glGetUniformLocation(pLight, "uLCol"), 3, lc);
     glUniform3fv(glGetUniformLocation(pLight, "uSunDir"), 1, f.sun); glUniform3fv(glGetUniformLocation(pLight, "uSunCol"), 1, f.sunCol);
-    glUniform1f(glGetUniformLocation(pLight, "uScenery"), f.scenery);
     glUniform1f(glGetUniformLocation(pLight, "uSkyBox"), f.skybox && skyTex ? 1.f : 0.f); bindTex(7, skyTex, glGetUniformLocation(pLight, "uSkyTex"));
     glUniform3fv(glGetUniformLocation(pLight, "uSkyZen"), 1, f.skyZen); glUniform3fv(glGetUniformLocation(pLight, "uSkyHor"), 1, f.skyHor);
     glUniform1f(glGetUniformLocation(pLight, "uFogK"), f.fogK);
@@ -823,15 +787,6 @@ struct Renderer {
         glDisable(GL_BLEND); glClearColor(0, 0, 0, 0);
       }
       glBindFramebuffer(GL_FRAMEBUFFER, fbOut); glViewport(0, 0, w, h);
-    }
-    if (f.glass && !f.glass->empty()) {   // window glass, over everything lit (depth-tested, no depth write)
-      glBindFramebuffer(GL_FRAMEBUFFER, fbOut); glUseProgram(pGlass);
-      glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_FALSE); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_CULL_FACE);
-      glUniformMatrix4fv(glGetUniformLocation(pGlass, "uView"), 1, GL_FALSE, f.view.m); glUniformMatrix4fv(glGetUniformLocation(pGlass, "uProj"), 1, GL_FALSE, f.proj.m);
-      glUniform3fv(glGetUniformLocation(pGlass, "uOrigin"), 1, f.origin);
-      glBindVertexArray(glVAO); glBindBuffer(GL_ARRAY_BUFFER, glVBO); glBufferData(GL_ARRAY_BUFFER, f.glass->size() * 4, f.glass->data(), GL_STREAM_DRAW);
-      glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(f.glass->size() / 6)); draws++;
-      glDisable(GL_BLEND); glDepthMask(GL_TRUE); glBindVertexArray(emptyVAO);
     }
     gpuprof::mark(gpuprof::P_LIGHT);
     if (f.postScene) { f.postScene(fbOut, tOutDepth, w, h); glBindFramebuffer(GL_FRAMEBUFFER, fbOut); glViewport(0, 0, w, h); glEnable(GL_DEPTH_TEST); }

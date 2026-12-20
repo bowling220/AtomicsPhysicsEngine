@@ -59,12 +59,10 @@ static std::string msg; static double msgT = 0;
 static std::string sayLog; static void say(const std::string& s) { msg = s; msgT = 3; sayLog += s; sayLog += '\n'; }
 static int brushMat = 17; static double fovDeg = 70, renderScale = 1.0, timeScale = 1.0;
 static bool showParticles = false, showHud = true;
-static RigidBody* lamp = nullptr;
 static int gheld = -1; static double gheldDist = 1.2;
 static double fps = 0, frameMs = 0;
-static const double ROOM_SUN[3] = { -0.34, 0.74, 0.26 };   // room daylight direction
 static double waterTime = 0; static bool soundOn = true;
-enum MapKind { MAP_NONE, MAP_WORLD, MAP_ROOM };
+enum MapKind { MAP_NONE, MAP_WORLD };
 static MapKind mapKind = MAP_NONE; static bool inMenu = true, enterPlanet = false;
 static terrain::System terr;   // the world you see: mesh terrain (the voxel grid is hidden, physics only)
 static bool voxShow = false;
@@ -120,45 +118,6 @@ static void spawnScene();
 static V3 prevEye;
 static bool kinDirty = true;
 // ======================================================================= island + village
-// the original 8 x 8 m room (1 cm voxels): 26 x 10 x 26 chunks, 16 cm walls
-struct RoomPane { bool xWall; double n, c0, c1, y0, y1; int probe[3]; };
-static std::vector<RoomPane> roomPanes;
-static void buildRoomGrid() {
-  grid = std::make_unique<VoxelGrid>(26, 10, 26, true);
-  grid->beginEdit();
-  grid->fillBox(0, 0, 0, grid->nx, grid->ny, grid->nz, 1);
-  grid->fillBox(16, 16, 16, 816, 304, 816, 0);
-  grid->fillBoxFn(16, 8, 16, 816, 16, 816, [](int x, int, int z) -> uint8_t { int row = (z - 16) >> 4, seg = ((x - 16) + ((row * 53) % 128)) >> 7; return ((row * 7 + seg * 3) % 5) < 2 ? 2 : 3; });
-  grid->fillBox(16, 304, 16, 816, 312, 816, 4);
-  grid->fillBox(16, 16, 16, 816, 26, 18, 5); grid->fillBox(16, 16, 814, 816, 26, 816, 5); grid->fillBox(16, 16, 16, 18, 26, 816, 5); grid->fillBox(814, 16, 16, 816, 26, 816, 5);
-  grid->fillBoxFn(300, 16, 300, 540, 18, 520, [](int x, int, int z) -> uint8_t { return (x < 308 || x >= 532 || z < 308 || z >= 512) ? 22 : 18; });
-  // windows: an opening through the 16 cm wall, white casing, deep sill, a cross mullion and a 1 cm glass layer (solid
-  // for physics, hidden from the mesher, drawn as a translucent pane); through it the renderer paints the outside view
-  roomPanes.clear(); sn::hideBoxes.clear();
-  auto win = [&](bool xWall, int n0, int inward, int c0, int c1, int y0, int y1) {
-    // n: wall-normal voxel coord, local depth d = 0 (outside) .. 15 (room side); t: along the wall
-    auto box = [&](int d0, int d1, int t0, int t1, int ya, int yb, uint8_t m) {
-      int na = inward > 0 ? n0 + d0 : n0 + 15 - d1 + 1, nb = inward > 0 ? n0 + d1 : n0 + 16 - d0;
-      if (xWall) grid->fillBox(na, ya, t0, nb, yb, t1, m); else grid->fillBox(t0, ya, na, t1, yb, nb, m);
-    };
-    box(16, 18, c0 - 6, c1 + 6, y0 - 6, y1 + 6, 5);        // casing proud of the wall
-    box(0, 16, c0, c1, y0, y1, 5);                         // lining
-    box(0, 18, c0 + 1, c1 - 1, y0 + 1, y1 - 1, 0);         // opening
-    box(10, 22, c0 - 9, c1 + 9, y0 - 3, y0 + 1, 5);        // sill
-    int cm = (c0 + c1) / 2, ym = y0 + (y1 - y0) * 62 / 100;
-    box(6, 10, cm - 2, cm + 2, y0, y1, 5); box(6, 10, c0, c1, ym - 2, ym + 2, 5);   // mullions
-    box(7, 8, c0 + 1, c1 - 1, y0 + 1, y1 - 1, 63);         // glass (fillBox overwrites the mullion: redo it)
-    box(6, 10, cm - 2, cm + 2, y0, y1, 5); box(6, 10, c0, c1, ym - 2, ym + 2, 5);
-    int gn = inward > 0 ? n0 + 7 : n0 + 8;
-    if (xWall) sn::hideBoxes.push_back({ gn, y0, c0, gn + 1, y1, c1 }); else sn::hideBoxes.push_back({ c0, y0, gn, c1, y1, gn + 1 });
-    RoomPane p; p.xWall = xWall; p.n = (gn + 0.5) * 0.01; p.c0 = (c0 + 1) * 0.01; p.c1 = (c1 - 1) * 0.01; p.y0 = (y0 + 1) * 0.01; p.y1 = (y1 - 1) * 0.01;
-    p.probe[0] = xWall ? gn : (c0 + 6); p.probe[1] = y0 + 6; p.probe[2] = xWall ? (c0 + 6) : gn; roomPanes.push_back(p);
-  };
-  win(false, 0, 1, 336, 496, 100, 250);      // north wall, over the table
-  win(true, 816, -1, 230, 370, 100, 250);    // east wall
-  win(true, 816, -1, 470, 610, 100, 250);
-  grid->endEdit();
-}
 static bool needsMesh(int cx, int cy, int cz) {
   uint8_t s = grid->chunkState(cx, cy, cz); if (s == EMPTY) return false;
   if (s == MIXED) return true;
@@ -210,48 +169,11 @@ static void placeCenter(RigidBody* b, V3 W, Q q) { b->q = q; b->R = qmat(q); V3 
 static V3 worldOfCm(RigidBody* b, V3 cm) { return b->toWorld(v3((cm.x - b->s->origin[0]) * 0.01, (cm.y - b->s->origin[1]) * 0.01, (cm.z - b->s->origin[2]) * 0.01) - b->s->com); }
 static RigidBody* add(std::shared_ptr<BodyShape> s) { return world->add(std::make_unique<RigidBody>(s)); }
 
-// the original room's furniture: detailed props from the catalogue atlas (assets/props/props.atri)
 static std::shared_ptr<BodyShape> propShape(int i);
 static RigidBody* addProp(const std::string& name) { int i = props::find(name); if (i < 0) return nullptr; RigidBody* b = add(propShape(i)); b->armT = 1.0; return b; }
-static V3 worldOfMesh(RigidBody* b, V3 p) { return b->toWorld(p + b->s->meshLocal); }
-static void spawnRoomScene() {
-  world->clear(); lamp = nullptr;
-  const double FLOOR = 0.16, RUG = 0.18;
-  if (!props::cat().ok) { say("assets/props/props.atri missing"); return; }
-  auto table = addProp("table"); placeBottom(table, 4.2, RUG, 4.16, qy(0));
-  double cp[4][3] = { {3.88, 3.37, 3.14159}, {4.52, 3.37, 3.14159}, {3.88, 4.95, 0}, {4.52, 4.95, 0} };
-  for (auto& c : cp) { auto b = addProp("chair"); placeBottom(b, c[0], RUG, c[1], qy(c[2])); }
-  auto shelf = addProp("bookshelf"); placeBottom(shelf, 0.315, FLOOR, 2.0, qy(3.14159265 / 2));
-  const char* bk[4] = { "hardcover (blue)", "hardcover (red)", "hardcover (green)", "hardcover (yellow)" };
-  for (double top : { 0.46, 0.86, 1.26 }) for (int k = 0; k < 7; k++) {
-    auto b = addProp(bk[(k + (int)(top * 10)) % 4]); placeCenter(b, worldOfMesh(shelf, v3(-0.33 + k * 0.047, top + 0.132, 0.035)), shelf->q);
-  }
-  for (int i = 0; i < 3; i++) { auto b = addProp("cardboard box 40"); placeBottom(b, 6.6, FLOOR + i * 0.405, 6.6, qy(0)); b->tag = "stack" + std::to_string(i); }
-  auto b30 = addProp("cardboard box 30"); placeBottom(b30, 5.85, FLOOR, 6.75, qy(0.35));
-  auto b20 = addProp("cardboard box 20"); placeBottom(b20, 5.85, FLOOR + 0.305, 6.75, qy(0.1));
-  auto b20b = addProp("cardboard box 20"); placeBottom(b20b, 6.3, FLOOR, 7.45, qy(-0.4));
-  lamp = addProp("floor lamp"); placeBottom(lamp, 7.55, FLOOR, 0.95, qy(0));
-  if (auto pp = addProp("potted plant")) placeBottom(pp, 7.75, FLOOR, 4.2, qy(0.4));
-  if (auto pp = addProp("potted plant")) placeBottom(pp, 3.0, FLOOR, 0.45, qy(2.0));
-  auto ball = addProp("beach ball"); placeBottom(ball, 2.4, FLOOR, 2.7, qy(0));
-  double top = RUG + 0.76;
-  auto m1 = addProp("mug"); placeBottom(m1, 3.85, top, 4.0, qy(0.4));
-  auto m2 = addProp("teacup"); placeBottom(m2, 4.6, top, 4.35, qy(2.2));
-  auto sc = addProp("saucer"); placeBottom(sc, 4.62, top, 4.0, qy(0));
-  auto pl = addProp("plate"); placeBottom(pl, 4.25, top, 4.45, qy(0));
-  auto fk = addProp("fork"); placeBottom(fk, 4.25, top, 4.62, qy(0.1));
-  auto bt = addProp("bottle"); placeBottom(bt, 4.0, top, 3.9, qy(0));
-  auto ob = addProp("open book"); placeBottom(ob, 4.45, top, 3.85, qy(0.3));
-  auto kt = addProp("kettle"); placeBottom(kt, 3.7, top, 4.35, qy(1.0));
-  auto td = addProp("teddy bear"); placeBottom(td, 2.9, FLOOR, 3.2, qy(0.6));
-  auto dk = addProp("toy car"); placeBottom(dk, 3.1, FLOOR, 2.7, qy(-0.4));
-  auto ab = addProp("ABC block"); placeBottom(ab, 5.1, FLOOR, 2.3, qy(0.3));
-  auto ab2 = addProp("ABC block"); placeBottom(ab2, 5.2, FLOOR, 2.42, qy(1.1));
-  auto ab3 = addProp("ABC block"); placeBottom(ab3, 5.15, FLOOR + 0.052, 2.35, qy(0.7));
-}
 // a few crates beside the spawn point of a generated world
 static void spawnWorldScene() {
-  world->clear(); lamp = nullptr;
+  world->clear();
   V3 p = player.pos; double a = player.yaw;
   V3 fw = v3(-std::sin(a), 0, -std::cos(a)), rt = v3(std::cos(a), 0, -std::sin(a));
   auto putAt = [&](const std::string& key, const std::function<Def()>& mk, double f, double r, double yOff, double yaw) {
@@ -263,7 +185,7 @@ static void spawnWorldScene() {
   putAt("box20", [] { return defs::box(20); }, 2.6, 0.9, 0, -0.3);
   putAt("ball", [] { return defs::ball(); }, 2.4, -0.2, 0.05, 0);
 }
-static void spawnMapScene() { if (mapKind == MAP_ROOM) spawnRoomScene(); else if (mapKind == MAP_WORLD) spawnWorldScene(); }
+static void spawnMapScene() { if (mapKind == MAP_WORLD) spawnWorldScene(); }
 
 // ======================================================================= streaming (procedural world)
 static double streamMsLast = 0, swapMsLast = 0, crossMsLast = 0, preMsLast = 0, selMsLast = 0, terrMsLast = 0, renderMsLast = 0, uiMsLast = 0;
@@ -573,15 +495,14 @@ static void teardownMap() {
   world.reset();
   for (auto& [k, sh] : shapeCache) for (auto* m : sh->meshes) R.destroy(m);
   shapeCache.clear();
-  grid.reset(); lamp = nullptr;
+  grid.reset();
 }
 static double lastLoadMs = 0, libMs = 0;
 static void ensureVoxelWater(); static void wfieldReset(); static bool ensureFluid();
 static void loadMap(MapKind k) {
   teardownMap();
   mapKind = k; double t0 = now();
-  if (k == MAP_ROOM) { setVoxelSize(0.01); buildRoomGrid(); }
-  else {
+  {
     setVoxelSize(worldVS);
     wgp = wg::Params(); wgp.seed = nextSeed; wgp.trees = TREE_LEVELS[treeChoice]; wgp.heightM = std::min(96.0, VS * CS * 96); wgp.derive(); loadEdits();
     { double tl = now(); ft::buildLibrary(exeDir() + L"\\..\\..\\assets\\prefabs", wgp.seed); libMs = (now() - tl) * 1000; }
@@ -601,13 +522,7 @@ static void loadMap(MapKind k) {
     { float all[6][4] = {}; for (auto& p : all) p[3] = 1; V3 e = player.eye(); double t0 = now();   // terrain around the spawn before the first frame
       do { terr.update(e.x, e.y, e.z, all); std::this_thread::sleep_for(std::chrono::milliseconds(2)); } while ((terr.pendingTiles > 0 || terr.drawnTiles == 0) && now() - t0 < 6); }
     spawnWorldScene();
-  } else {
-    std::vector<int> all; for (int c = 0; c < grid->nchunks; c++) all.push_back(c);
-    grid->dirty.clear(); remeshStatic(all);
-    player.pos = v3(2.0, 0.17, 6.9); player.yaw = 0.75; player.pitch = -0.18; spawnRoomScene();
-    rebuildGPU(propPS);
   }
-  if (k == MAP_ROOM) ensureVoxelWater();   // allocate the water grid at load, not on the first pour
   if (k == MAP_WORLD) {                     // both waters ready round the spawn at load, so the first pour never hitches
     V3 c = player.pos; int W = 256, H = 96;
     vwater.initWindow(*grid, W, H, W, (int)std::floor(c.x / PS) - W / 2, (int)std::floor(c.y / PS) - H / 3, (int)std::floor(c.z / PS) - W / 2); vwaterInit = true;
@@ -618,7 +533,6 @@ static void loadMap(MapKind k) {
   lastLoadMs = (now() - t0) * 1000;
   char buf[200];
   if (k == MAP_WORLD) snprintf(buf, sizeof buf, "world seed %u, %.1f cm voxels, %.0f m view: generated + meshed in %.0f ms", wgp.seed, VS * 100, viewDist, lastLoadMs);
-  else snprintf(buf, sizeof buf, "%s loaded in %.0f ms", "room", lastLoadMs);
   say(buf);
 }
 
@@ -948,8 +862,7 @@ static bool ensureFluid() {
 static void pourWater(V3 at, double size, int mode) {
   if (mapKind == MAP_NONE) return;
   V3 lo = v3(at.x - size / 2, at.y + 0.04, at.z - size / 2), hi = lo + v3(size, size, size);
-  if (mapKind == MAP_ROOM) { lo.x = std::max(lo.x, 0.18); lo.z = std::max(lo.z, 0.18); hi.x = std::min(hi.x, 8.14); hi.z = std::min(hi.z, 8.14); hi.y = std::min(hi.y, 3.0); lo.y = std::max(lo.y, 0.17); }
-  else {   // streamed world: voxel water lives in a window round the pour (256 x 96 x 256 cells); pouring outside it moves the window
+  {   // voxel water lives in a window round the pour (256 x 96 x 256 cells); pouring outside it moves the window
     V3 c = (lo + hi) * 0.5;
     if (mode == 1) {   // GPU water: make sure the fine collision box and the height grid cover this pour
       if (!ensureFluid()) return;
@@ -1115,7 +1028,7 @@ static void pump(); static void frame(); static void screenshot(const std::wstri
 // --range-shot : load the shooting range, shoot targets at 25, 50 and 100 m, report and photograph it
 // --sandbox-shot : load the mesh sandbox, check collisions and water, photograph it, measure fps
 // --model-shot path\to\file.mdl : build one model, report it (docs/model_<name>.txt) and photograph it from four
-// sides in the room (docs/model_<name>_front|side|back|top.png). The loop an agent uses to check its own work.
+// sides on open ground (docs/model_<name>_front|side|back|top.png). The loop an agent uses to check its own work.
 static void runModelShot(const wchar_t* cmd) {
   std::wstring c = cmd; size_t k = c.find(L"--model-shot"); std::wstring path = c.substr(k + 12);
   while (!path.empty() && (path[0] == L' ' || path[0] == L'"')) path.erase(0, 1);
@@ -1123,7 +1036,7 @@ static void runModelShot(const wchar_t* cmd) {
   while (!path.empty() && path.back() == L' ') path.pop_back();
   std::string log; char b[512];
   ModelFile mf; mf.path = path; mf.file = std::string(path.begin(), path.end());
-  loadMap(MAP_ROOM); compileModel(mf);
+  nextSeed = 1234; loadMap(MAP_WORLD); compileModel(mf);
   std::string nm = mf.m.name.empty() ? "unnamed" : mf.m.name; for (auto& ch : nm) if (!isalnum((unsigned char)ch)) ch = '_';
   std::wstring wn(nm.begin(), nm.end());
   if (!mf.m.err.empty()) log += "ERROR " + mf.m.err + "\n";
@@ -1131,9 +1044,11 @@ static void runModelShot(const wchar_t* cmd) {
     auto run = [&](int frames) { for (int i = 0; i < frames && running; i++) { pump(); frame(); } };
     double ex[3]; mdl::extent(mf.m, ex);
     for (auto& up : world->bodies) world->selected = nullptr;
-    world->clear(); lamp = nullptr;
+    world->clear();
     auto s = propShape(mf.entry); RigidBody* body = add(s); body->armT = 1.0;
-    const double X = 5.6, Z = 2.2, FL = 0.16; placeBottom(body, X, FL, Z, qy(0)); world->wake(body); kinDirty = true;
+    const V3 at = player.pos; const double X = at.x, Z = at.z, G = wg::heightAt(wgp, X, Z);
+    for (int i = 0; i < 24; i++) worldDab(groundedit::LEVEL, v3(X, G, Z), 2.5, 1, G);   // a level place to stand on; a test run keeps no digging
+    const double FL = std::ceil(wg::heightAt(wgp, X, Z) / VS) * VS; placeBottom(body, X, FL, Z, qy(0)); world->wake(body); kinDirty = true;
     showHud = false; editor = false; run(90);
     snprintf(b, sizeof b, "model %s\ncategory %s\ntriangles %zu\nsize %.3f x %.3f x %.3f m (x y z)\nmass %.2f kg\nparticles %zu\n", mf.m.name.c_str(), mf.m.cat.c_str(), mf.m.tris(), ex[0], ex[1], ex[2], s->mass, s->particles.size() / 3); log += b;
     for (auto& p : mf.m.params) { snprintf(b, sizeof b, "param %s = %.4g (%.4g .. %.4g)\n", p.name.c_str(), p.value, p.mn, p.mx); log += b; }
@@ -1142,7 +1057,7 @@ static void runModelShot(const wchar_t* cmd) {
     struct Vw { const wchar_t* n; double ax, ay, az; } vws[4] = { { L"front", 0.35, 0.45, 1 }, { L"side", 1, 0.35, 0.15 }, { L"back", -0.4, 0.5, -1 }, { L"top", 0.2, 1.6, 0.35 } };
     for (auto& v : vws) { V3 dir = v3(v.ax, v.ay, v.az); dir = dir * (1 / len(dir)); lookAt(tg + dir * d, tg); run(4); screenshot(L"model_" + wn + L"_" + v.n); }
     double upY = 1 - 2 * (body->q.x * body->q.x + body->q.z * body->q.z), tilt = std::acos(std::clamp(upY, -1.0, 1.0)) * 180 / 3.14159265;
-    snprintf(b, sizeof b, "after 1.5 s of physics on the floor: tilted %.0f degrees (%s)\nshots docs/model_%s_front|side|back|top.png\n", tilt, tilt < 10 ? "stands upright" : "fell over or rests on its side", nm.c_str()); log += b;
+    snprintf(b, sizeof b, "after 1.5 s of physics on the ground: tilted %.0f degrees (%s)\nshots docs/model_%s_front|side|back|top.png\n", tilt, tilt < 10 ? "stands upright" : "fell over or rests on its side", nm.c_str()); log += b;
   }
   FILE* f = _wfopen((docsDir() + L"\\model_" + wn + L".txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); }
 }
@@ -1315,10 +1230,9 @@ static void drawUI(int vpX, int vpY, int vpW, int vpH) {
     const int under=m.cardY()+m.ph;
     ui.text(m.cardX(),under+14,beachmap::loaded(2)?"Return to the Planet":"The Planet",T.r,T.g,T.b,1,2);
     ui.text(m.cardX(),under+51,"Beaches, dunes, fields, storms and waterfalls:\nwalk, dig, build, or fly to the moon",S.r,S.g,S.b);
-    const bool open=mapKind!=MAP_NONE; const int bw=(m.pw-(open?2:1)*14)/(open?3:2); ui.cx=m.cardX(); ui.cy=under+106;
+    const bool open=mapKind!=MAP_NONE; const int bw=open?(m.pw-14)/2:m.pw; ui.cx=m.cardX(); ui.cy=under+106;
     if (open) { if (ui.button("Resume",true,bw,54,UI::BACK)) inMenu=false; ui.cx+=8; }
-    if (ui.button(bw<166?"Room":"Original Room",!open,bw,54,UI::CUBE)) { hushWorld(); loadMap(MAP_ROOM); }
-    ui.cx+=8; if (ui.button("Quit",false,bw,54,UI::DOOR)) running=false;
+    if (ui.button("Quit",false,bw,54,UI::DOOR)) running=false;
     const char* tip = planetHover ? "Hold LMB pick up sand   Space twice take off, F land   K weather   U picture quality   Delete editor" : "Enter or click the picture to play   WASD move   M menu   Delete editor";
     { const char* t=msgT > 0 ? msg.c_str() : tip; const char* credit = "NVIDIA DLSS by NVIDIA"; const float fy=winH-ui.lineH-8.f;   // the credit NVIDIA's DLSS licence asks for in a game's credits
       if (fy>m.y+m.h) ui.text(14,fy,t,S.r,S.g,S.b);
@@ -1335,7 +1249,7 @@ static void drawUI(int vpX, int vpY, int vpW, int vpH) {
   }
   // ---- editor layout: toolbar, right panel, bottom stats
   const UI::Workbench pane{winW,winH}; static int page=0, offsets[4]={};
-  ui.editorShell(pane,mapKind==MAP_WORLD?"WORLD EDITOR":"ROOM EDITOR","Viewport tools  /  RMB-drag to look",page);
+  ui.editorShell(pane,"WORLD EDITOR","Viewport tools  /  RMB-drag to look",page);
   ui.cy=9; ui.cx=winW-244;
   if(ui.button("Screenshot",false,94)) screenshot(L"native_editor");
   if(ui.button("Play (Delete)",true,134)) editor=false;
@@ -1647,23 +1561,20 @@ static void frame() {
   }
   float L0[6] = { 0, -1000, 0, 0, 0, 0 }, L1[6] = { 0, -1000, 0, 0, 0, 0 }, L2[6] = { 0, -1000, 0, 0, 0, 0 };
   auto rel = [&](float* L, V3 p) { L[0] = float(p.x - E.x); L[1] = float(p.y - E.y); L[2] = float(p.z - E.z); };
-  if (mapKind == MAP_ROOM) { float a[6] = { 0, 0, 0, 2.4f, 2.25f, 2.0f }, b2[6] = { 0, 0, 0, 0.5f, 0.55f, 0.7f }; memcpy(L0, a, 24); memcpy(L1, b2, 24); rel(L0, v3(4.16, 2.75, 4.16)); rel(L1, v3(1.2, 2.6, 7.2)); }
-  if (lamp) { float l2[6] = { 0, 0, 0, 1.6f, 1.3f, 0.85f }; memcpy(L2, l2, 24); rel(L2, lamp->s->triMesh ? worldOfMesh(lamp, v3(0, 1.40, 0)) : worldOfCm(lamp, v3(18, 140, 18))); }
   if (flashT > 0) { float k = float(flashT / 0.4); k *= k; float fl[6] = { 0, 0, 0, 14 * k, 8 * k, 3 * k }; memcpy(L1, fl, 24); rel(L1, flashP + v3(0, 0.15, 0)); }
   memcpy(f.lights[0], L0, 24); memcpy(f.lights[1], L1, 24); memcpy(f.lights[2], L2, 24);
   static const double WSUN[3] = { -0.42, 0.62, 0.34 };
   static const double RSUN[3] = { 0.12, 0.32, -0.94 };   // matches the sky panorama: low sun downrange
-  const double* sun = mapKind == MAP_WORLD ? WSUN : ROOM_SUN;
+  const double* sun = WSUN;
   double sl = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
   for (int i = 0; i < 3; i++) f.sun[i] = float(sun[i] / sl);
   memcpy(f.sunCol, SUN_COL, sizeof f.sunCol);
-  if (mapKind == MAP_ROOM) { f.sunCol[0] = f.sunCol[1] = f.sunCol[2] = 0; }
   memcpy(f.skyZen, SKY_ZEN, sizeof f.skyZen); memcpy(f.skyHor, SKY_HOR, sizeof f.skyHor);
-  f.fogK = mapKind == MAP_WORLD ? float(1.25 / 1400.0) : mapKind == MAP_ROOM ? 0.0f : FOG_K;
-  f.water = mapKind != MAP_ROOM;
+  f.fogK = mapKind == MAP_WORLD ? float(1.25 / 1400.0) : FOG_K;
+  f.water = true;
   f.waterY = float((mapKind == MAP_WORLD ? wgp.seaY : -100.0) - E.y); f.waterTime = (float)waterTime;
   f.thickScale = mapKind == MAP_WORLD ? 0.35f / 3.0f : 1.0f; f.voxM = (float)VS;
-  f.shadowR = !sunShadows || mapKind == MAP_ROOM ? 0.0f : mapKind == MAP_WORLD ? (float)std::min(48.0, viewDist * 0.85) : 5.5f;
+  f.shadowR = !sunShadows ? 0.0f : mapKind == MAP_WORLD ? (float)std::min(48.0, viewDist * 0.85) : 5.5f;
   f.camWorld[0] = E.x; f.camWorld[1] = E.y; f.camWorld[2] = E.z;
   f.origin[0] = (float)E.x; f.origin[1] = (float)E.y; f.origin[2] = (float)E.z;
   f.camPos[0] = f.camPos[1] = f.camPos[2] = 0;
@@ -1682,15 +1593,6 @@ static void frame() {
     auto& W = f.vw; W.cells = vwater.buf[0]; W.solid = vwater.buf[1]; W.surf = vwater.buf[7]; W.faces = vwater.buf[9]; W.cmd = vwater.buf[10]; W.n[0] = vwater.NX; W.n[1] = vwater.NY; W.n[2] = vwater.NZ;
     W.org[0] = (float)vwater.O.x; W.org[1] = (float)vwater.O.y; W.org[2] = (float)vwater.O.z; W.cell = (float)PS;
   }
-  static std::vector<float> glassV; glassV.clear();
-  f.scenery = mapKind == MAP_ROOM ? 1.0f : 0.0f;
-  if (mapKind == MAP_ROOM) for (auto& p : roomPanes) {
-    if (grid->getMat(p.probe[0], p.probe[1], p.probe[2]) != 63) continue;   // blown out
-    auto P = [&](double c, double y) { return p.xWall ? v3(p.n, y, c) : v3(c, y, p.n); };
-    V3 q[6] = { P(p.c0, p.y0), P(p.c1, p.y0), P(p.c1, p.y1), P(p.c0, p.y0), P(p.c1, p.y1), P(p.c0, p.y1) };
-    for (auto& v : q) { float a[6] = { (float)v.x, (float)v.y, (float)v.z, p.xWall ? 1.f : 0.f, 0, p.xWall ? 0.f : 1.f }; glassV.insert(glassV.end(), a, a + 6); }
-  }
-  if (!glassV.empty()) f.glass = &glassV;
   if (fluid && fluid->n) { f.fluidBuf = fluid->buf[0]; f.fluidN = fluid->n; f.fluidR = float(fluid->d * 0.75); }
   if (!sparks.empty()) {
     LineSet g[4]; float cols[4][4] = { { 1.0f, 0.95f, 0.6f, 1 }, { 1.0f, 0.55f, 0.12f, 1 }, { 0.85f, 0.25f, 0.05f, 0.9f }, { 0.25f, 0.24f, 0.23f, 0.55f } };
@@ -1831,92 +1733,6 @@ static void runWorldShots(const wchar_t* cmd) {
 }
 
 
-// ======================================================================= room test loop (--room-shot): props, both waters, an explosion
-static void runRoomShots(const wchar_t* cmd) {
-  loadMap(MAP_ROOM); captured = true; showHud = true; player.fly = true;
-  const double FLOOR = 0.16;
-  std::string log; char b[512];
-  auto run = [&](int frames) { for (int i = 0; i < frames && running; i++) { pump(); frame(); } };
-  auto lookAt = [&](V3 eye, V3 tgt) { player.pos = eye - v3(0, player.eyeH, 0); V3 d = tgt - eye; player.yaw = std::atan2(-d.x, -d.z); player.pitch = std::atan2(d.y, std::hypot(d.x, d.z)); };
-  auto timed = [&](int frames, const char* what) {
-    double t0 = now(), mx = 0, phys = 0; for (int i = 0; i < frames && running; i++) { double a = now(); pump(); frame(); mx = std::max(mx, now() - a); phys += world->stats.stepMs; }
-    double avg = (now() - t0) / frames * 1000;
-    snprintf(b, sizeof b, "%-34s %6.2f ms/frame (%5.1f fps), worst %.1f ms | bodies %zu, CPU step %.2f ms | voxel water %zu cells %.2f ms | fluid %d p, GPU %.2f ms, %d boundary\n",
-      what, avg, 1000 / avg, mx * 1000, world->bodies.size(), phys / std::max(1, frames), vwaterInit ? vwater.cells() : 0, vwaterMs, fluid ? fluid->n : 0, fluid ? fluid->gpuMs : 0, fluid ? fluid->nb : 0);
-    log += b;
-  };
-  double tl = now(); auto& C = props::cat(); size_t nprops = C.e.size();
-  // 1. the remodelled room
-  lookAt(v3(1.6, 1.55, 6.6), v3(4.2, 0.6, 3.4)); run(40); timed(60, "room idle"); screenshot(L"native_room_overview");
-  lookAt(v3(5.6, 1.35, 4.6), v3(8.2, 1.6, 3.2)); run(3); screenshot(L"native_room_window");
-  lookAt(v3(4.0, 1.5, 2.2), v3(4.2, 1.5, 0.0)); run(3); screenshot(L"native_room_window_n");
-  lookAt(v3(2.6, 1.35, 4.9), v3(4.2, 0.85, 4.1)); run(5); screenshot(L"native_room_table");
-  lookAt(v3(1.55, 1.3, 2.0), v3(0.3, 0.9, 2.0)); run(5); screenshot(L"native_room_shelf");
-  // 2. every catalogue prop on a grid on the floor (furniture excluded)
-  int k = 0; double t0 = now();
-  for (size_t i = 0; i < nprops; i++) {
-    if (C.e[i].cat == "furniture") continue;
-    RigidBody* p = add(propShape((int)i)); int col = k % 8, row = k / 8; k++;
-    placeBottom(p, 1.3 + col * 0.42, FLOOR + 0.01, 4.9 + row * 0.42, qy(0.4 + k * 0.7)); p->armT = 1e9;   // explosives stay safe for the photo
-    world->wake(p);
-  }
-  snprintf(b, sizeof b, "catalogue: %zu props, %d spawned (built + voxelized + uploaded in %.0f ms)\n", nprops, k, (now() - t0) * 1000); log += b;
-  run(120); timed(60, "catalogue props settled");
-  lookAt(v3(2.9, 1.25, 8.0), v3(2.75, 0.2, 5.7)); run(5); screenshot(L"native_room_props");
-  lookAt(v3(2.2, 0.7, 6.85), v3(2.0, 0.2, 5.6)); run(5); screenshot(L"native_room_props_close");
-  // 3. voxel water poured over a duck, a ball and a box near the north wall
-  auto put = [&](const char* n, double x, double z, double yoff = 0) { RigidBody* p = addProp(n); if (p) { placeBottom(p, x, FLOOR + yoff, z, qy(0.3)); world->wake(p); } return p; };
-  put("rubber duck", 6.0, 1.3); put("beach ball", 6.6, 1.0); put("cardboard box 30", 7.2, 1.4); put("plate", 6.3, 1.7);
-  for (int i = 0; i < 3; i++) pourWater(v3(6.6, FLOOR + 0.25 + i * 0.32, 1.25), 0.6, 0);
-  run(60); lookAt(v3(5.4, 1.2, 2.9), v3(6.6, 0.2, 1.25)); run(5); screenshot(L"native_room_voxelwater_pour");
-  run(1800); timed(60, "voxel water settled"); screenshot(L"native_room_voxelwater");
-  // 4. real water: a 0.5 m block dropped next to the box stack, with props to float
-  put("rubber duck", 1.4, 1.3); put("toy car", 1.9, 1.0); put("bottle", 1.2, 1.8); put("teddy bear", 2.2, 1.7);
-  pourWater(v3(1.6, FLOOR + 0.3, 1.4), 0.5, 1);
-  log += fluid ? "fluid ok\n" : "fluid FAILED (see room_fluid_error.txt)\n";
-  run(25); lookAt(v3(2.9, 1.15, 2.95), v3(1.6, 0.25, 1.35)); run(5); screenshot(L"native_room_fluid_splash");
-  run(240); timed(90, "fluid + voxel water running"); screenshot(L"native_room_fluid");
-  // 5. explosion: a TNT crate in front of the box stack
-  RigidBody* tnt = put("TNT crate", 6.05, 6.2); run(30);
-  lookAt(v3(4.4, 1.35, 7.7), v3(6.3, 0.4, 6.4)); run(3); screenshot(L"native_room_before_blast");
-  if (tnt) detonate(tnt);
-  run(4); screenshot(L"native_room_explosion");
-  run(150); timed(60, "after the explosion"); screenshot(L"native_room_crater");
-  snprintf(b, sizeof b, "total test %.1f s\n", now() - tl); log += b; snprintf(b, sizeof b, "voxel water totals ms: couple %.0f step %.0f mesh %.0f (%.0f builds)\n", vwT[0], vwT[1], vwT[2], vwT[3]); log += b; log += "--- messages\n" + sayLog;
-  FILE* f = _wfopen((docsDir() + L"\\native_room.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); }
-  (void)cmd;
-}
-
-// ======================================================================= flood test (--flood-shot): keep pouring both waters into the room, log frame spikes
-static void runFloodShots(const wchar_t* cmd) {
-  (void)cmd; loadMap(MAP_ROOM); captured = true; showHud = true; player.fly = true;
-  std::string log; char b[256];
-  auto lookAt = [&](V3 eye, V3 tgt) { player.pos = eye - v3(0, player.eyeH, 0); V3 d = tgt - eye; player.yaw = std::atan2(-d.x, -d.z); player.pitch = std::atan2(d.y, std::hypot(d.x, d.z)); };
-  lookAt(v3(1.2, 2.2, 7.4), v3(4.2, 0.3, 3.6));
-  for (int i = 0; i < 30; i++) { pump(); frame(); }
-  auto phase = [&](const char* name, double seconds, int mode, double every) {
-    std::vector<double> ft; double t0 = now(), last = t0, nextPour = t0; int pours = 0, spikes = 0; double vw0[4]; memcpy(vw0, vwT, sizeof vw0);
-    uint32_t r = 12345;
-    while (now() - t0 < seconds && running) {
-      if (every > 0 && now() >= nextPour) { r = r * 1664525u + 1013904223u; double x = 1.0 + (r >> 8) % 6200 / 1000.0; r = r * 1664525u + 1013904223u; double z = 1.0 + (r >> 8) % 6200 / 1000.0;
-        double tp = now(); pourWater(v3(x, 1.6, z), 0.5, mode); double pms = (now() - tp) * 1000; pours++; nextPour += every;
-        if (pms > 4) { snprintf(b, sizeof b, "  pour itself %.1f ms\n", pms); log += b; } }
-      double a = now(); pump(); frame(); double t = now(); ft.push_back((t - last) * 1000); last = t;
-      if (ft.back() > 16.7 && spikes++ < 12) { snprintf(b, sizeof b, "  spike %.1f ms (frame body %.1f) vwater %.2f, fluid GPU %.2f, phys %.2f\n", ft.back(), (t - a) * 1000, vwaterMs, fluid ? fluid->gpuMs : 0, world->stats.stepMs); log += b; }
-    }
-    std::vector<double> s2 = ft; std::sort(s2.begin(), s2.end()); double sum = 0; for (double x : ft) sum += x; int o16 = 0; for (double x : ft) o16 += x > 16.7;
-    snprintf(b, sizeof b, "%-26s %d pours, %zu frames, avg %.2f ms, p99 %.2f, max %.2f, >16.7ms %d | voxel cells %zu, fluid %d | couple %.0f step %.0f mesh %.0f ms / %.0f builds | GPU %.2f ms\n", name, pours, ft.size(), sum / ft.size(), s2[(size_t)(s2.size() * 0.99)], s2.back(), o16,
-      vwaterInit ? vwater.cells() : 0, fluid ? fluid->n : 0, vwT[0] - vw0[0], vwT[1] - vw0[1], vwT[2] - vw0[2], vwT[3] - vw0[3], vwaterInit ? vwater.gpuMs : 0.0);
-    log += b;
-  };
-  phase("voxel water flood", 15, 0, 0.2);
-  screenshot(L"native_flood_voxel");
-  phase("voxel water settling", 5, 0, 0);
-  phase("real water flood", 10, 1, 0.5);
-  screenshot(L"native_flood_real");
-  phase("both settling", 5, 0, 0);
-  FILE* f = _wfopen((docsDir() + L"\\native_flood.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); }
-}
 // world water test (--wwater-shot): pour GPU water and voxel water on the mesh terrain, screenshots + frame times
 static void runWorldWaterShots(const wchar_t* cmd) {
   (void)cmd; std::string log; char b[256];
@@ -2026,33 +1842,6 @@ static void runFoamShots(const wchar_t* cmd) {
   seaSys.on = false; sec(3); log += std::string("plane:  ") + b;
   FILE* f = _wfopen((docsDir() + L"\\native_foam.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); }
 }
-// voxel water test (--vwater-shot): is water conserved to the last unit, does it come to rest, do props float, how fast is it
-static void runVoxelWaterShots(const wchar_t* cmd) {
-  (void)cmd; std::string log; char b[512]; loadMap(MAP_ROOM); captured = false; showHud = true; player.fly = true;
-  auto lookAt = [&](V3 eye, V3 tgt) { player.pos = eye - v3(0, player.eyeH, 0); V3 d = tgt - eye; player.yaw = std::atan2(-d.x, -d.z); player.pitch = std::atan2(d.y, std::hypot(d.x, d.z)); };
-  auto sec = [&](double q) { double t0 = now(); int k = 0; while (now() - t0 < q && running) { pump(); frame(); k++; } return (now() - t0) * 1000 / std::max(1, k); };
-  auto state = [&](const char* name, double ms) { size_t wet = 0; long long t = vwater.N ? vwater.countNow(&wet) : 0; snprintf(b, sizeof b, "%-30s %.2f ms/frame, GPU %.2f ms, physics %.2f ms/step, %d awake | %lld units in %zu cells (%.2f L), read-back says %lld\n", name, ms, vwater.gpuMs, world->stats.stepMs, world->stats.awake, t, wet, t / 255.0 * PS * PS * PS * 1000, vwater.total); log += b; return t; };
-  if (!vwater.ok) { log += "FAILED: " + vwater.error + "\n"; }
-  sec(1); lookAt(v3(4.6, 1.5, 3.6), v3(6.6, 0.2, 1.25));
-  std::vector<RigidBody*> P; for (auto* n : { "rubber duck", "beach ball", "cardboard box 30", "bucket", "TNT crate" }) { RigidBody* p = addProp(n); if (!p) continue; placeBottom(p, 5.4 + 0.5 * P.size(), 0.17, 1.2, qy(0.3)); p->armT = 1e9; world->wake(p); P.push_back(p); }
-  sec(1);
-  pourWater(v3(6.6, 0.5, 1.4), 0.6, 0); pourWater(v3(6.0, 0.5, 2.2), 0.6, 0); pourWater(v3(4.0, 1.2, 4.2), 0.6, 0);
-  long long start = state("poured", 0);
-  sec(0.25); screenshot(L"native_vwater_fall"); state("0.25 s", 0);
-  double ms = sec(3); state("3 s", ms); screenshot(L"native_vwater_3s"); ms = sec(12); long long e = state("15 s", ms); screenshot(L"native_vwater_rest");
-  snprintf(b, sizeof b, "conservation: %lld of %lld units left (%+lld)\n", e, start, e - start); log += b;
-  for (int i = 0; i < 12; i++) pourWater(v3(1.5 + (i % 4) * 1.6, 1.0, 1.5 + (i / 4) * 2.2), 0.8, 0);
-  sec(0.3); screenshot(L"native_vwater_flood_fall"); ms = sec(20); long long s0 = state("flood, 20 s", ms); ms = sec(5); long long s1 = state("flood, 25 s", ms); screenshot(L"native_vwater_flood");
-  snprintf(b, sizeof b, "conservation over the last 5 s with floating props: %+lld units\n", s1 - s0); log += b;
-  { double lo = 1e9, hi = -1e9, mean = 0; int k = 0; for (int z = 60; z < vwater.NZ - 60; z += 8) for (int x = 60; x < vwater.NX - 60; x += 8) { uint32_t q = vwater.top[x + (size_t)vwater.NX * z] & 0xFFFF; if (q == 0xFFFF || ((vwater.top[x + (size_t)vwater.NX * z] >> 16) & 255) > 12) continue; double h = q / 256.0 * PS; lo = std::min(lo, h); hi = std::max(hi, h); mean += h; k++; }
-    snprintf(b, sizeof b, "surface over the floor: %.3f .. %.3f m, mean %.3f (%d columns)\n", lo, hi, k ? mean / k : 0.0, k); log += b; }
-  for (auto* p : P) { snprintf(b, sizeof b, "  %-18s mass %5.1f kg, density %5.0f, bottom %.2f centre %.2f speed %.3f, water %.2f\n", p->s->name.c_str(), p->s->mass, p->s->mass / p->s->volume, p->aabb[1], p->pos.y, len(p->v), [&] { uint32_t q = vwater.top[std::clamp((int)(p->pos.x / PS), 0, vwater.NX - 1) + (size_t)vwater.NX * std::clamp((int)(p->pos.z / PS), 0, vwater.NZ - 1)] & 0xFFFF; return q == 0xFFFF ? 0.0 : q / 256.0 * PS; }()); log += b; }
-  ms = sec(45); state("flood, 70 s", ms); screenshot(L"native_vwater_settled");
-  { double lo = 1e9, hi = -1e9; for (int z = 60; z < vwater.NZ - 60; z += 8) for (int x = 60; x < vwater.NX - 60; x += 8) { uint32_t q = vwater.top[x + (size_t)vwater.NX * z]; if ((q & 0xFFFF) == 0xFFFF || ((q >> 16) & 255) > 12) continue; double h = (q & 0xFFFF) / 256.0 * PS; lo = std::min(lo, h); hi = std::max(hi, h); } snprintf(b, sizeof b, "surface after 70 s: %.3f .. %.3f m\n", lo, hi); log += b; }
-  vwater.traceLog.clear(); vwater.trace = true; frame(); for (int q = 0; q < 20 && vwater.traceLog.empty(); q++) frame(); vwater.trace = false; log += vwater.traceLog.substr(0, 8000);
-  clearWater(); ms = sec(1); state("cleared", ms);
-  FILE* f = _wfopen((docsDir() + L"\\native_vwater.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); }
-}
 // terrain occlusion: the same still views with and without it must give the same depth buffer (--occl-shot)
 static void runOcclShots(const wchar_t* cmd) {
   (void)cmd; std::string log; char b[400];
@@ -2078,17 +1867,6 @@ static void runTerraShots(const wchar_t* cmd) {
   auto run = [&](int frames) { for (int i = 0; i < frames && running; i++) { pump(); frame(); } };
   auto lookAt = [&](V3 eye, V3 tgt) { player.pos = eye - v3(0, player.eyeH, 0); V3 d = tgt - eye; player.yaw = std::atan2(-d.x, -d.z); player.pitch = std::atan2(d.y, std::hypot(d.x, d.z)); };
   auto avg = [&](int n) { double t = now(); run(n); return (now() - t) * 1000 / n; };
-  loadMap(MAP_ROOM); captured = true; showHud = true; player.fly = true; terraform = true; tfRadius = 0.2;
-  lookAt(v3(4.2, 1.2, 6.0), v3(4.2, 0.1, 5.0)); run(10); screenshot(L"native_terra_0_before");
-  tfMode = 0; for (int i = 0; i < 6; i++) { terraformApply(false); run(2); }          // dig a hole
-  pourWater(v3(4.2, 0.4, 4.6), 0.3, 0); run(240);
-  snprintf(b, sizeof b, "dig + voxel water: %.2f ms/frame\n", avg(60)); log += b; screenshot(L"native_terra_1_dug");
-  lookAt(v3(3.0, 1.0, 6.2), v3(2.4, 0.1, 5.0)); run(5); tfRadius = 0.3; brushMat = 17;
-  for (int i = 0; i < 6; i++) { terraformApply(true); run(2); }                        // raise a mound
-  run(10); screenshot(L"native_terra_2_raised");
-  tfMode = 1; for (int i = 0; i < 6; i++) { terraformApply(false); run(2); } run(10); screenshot(L"native_terra_3_smoothed");
-  tfMode = 2; for (int i = 0; i < 3; i++) { terraformApply(false); run(2); } run(10); screenshot(L"native_terra_4_flat");
-  snprintf(b, sizeof b, "room after terraform: %.2f ms/frame, %zu bodies\n", avg(60), world->bodies.size()); log += b;
   // streamed world: dig, leave, come back, edit must persist
   nextSeed = 777; worldVS = 0.04; viewDist = 56; treeChoice = 1; loadMap(MAP_WORLD); captured = true; terraform = true; tfMode = 0; tfRadius = 0.6; tfStrength = 1;
   V3 sp = findSpawn(); player.fly = true; player.pos = v3(sp.x, sp.y + 1.2, sp.z); player.pitch = -1.0; player.yaw = 0.3; run(60); screenshot(L"native_terra_5_world_before");
@@ -2141,34 +1919,6 @@ static void runWorldPlayShots(const wchar_t* cmd) {
   FILE* f = _wfopen((docsDir() + L"\\native_worldplay.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); }
 }
 
-static void runEditorGrabShot() {
-  auto run = [&](int frames) { for (int i = 0; i < frames && running; i++) { pump(); frame(); } };
-  loadMap(MAP_ROOM); editor = true; run(30);
-  // Put the camera on a clear sightline to the test ball, then use the real editor pointer path.
-  RigidBody* t = nullptr; for (auto& up : world->bodies) if (up->s->name == "beach ball") { t = up.get(); break; }
-  std::string log;
-  if (t) {
-    for(V3 offset : {v3(0.5,0.95,1.4),v3(0.0,1.3,-1.1),v3(1.2,1.2,0.0)}) {
-      V3 E0=t->pos+offset, toward=t->pos-E0; Pick q=pick(E0,toward*(1/len(toward)),5); if(q.body!=t)continue;
-      player.pos=E0-v3(0,player.eyeH,0); player.yaw=atan2(-toward.x,-toward.z)+0.08; player.pitch=atan2(toward.y,hypot(toward.x,toward.z)); break;
-    }
-    run(5);
-    V3 E = player.eye(); Basis B = camBasis(player.yaw, player.pitch); V3 c = t->pos - E;
-    UI::Workbench pane{winW,winH}; int vpW=pane.viewW(), vpH=pane.viewH();
-    double th = std::tan(fovDeg * 3.14159265 / 360), asp = vpW / (double)vpH, z = dot(c, B.f);
-    int mx = pane.rail + (int)((dot(c, B.r) / z / (th * asp) + 1) * 0.5 * vpW), my = pane.top + (int)((1 - dot(c, B.u) / z / th) * 0.5 * vpH);
-    V3 p0 = t->pos; screenshot(L"native_editgrab_0");
-    ui.mx = mx; ui.my = my; ui.mDown = true; ui.mPressed = true; run(2);
-    bool heldBall = edGrab && world->held.body==t;
-    for (int i = 0; i < 30; i++) { ui.mx = mx + i * 5; ui.my = my - i * 2; run(1); }
-    run(20); screenshot(L"native_editgrab_1_held");
-    ui.mDown = false; run(60);
-    const double move=len(t->pos-p0); bool released=world->held.body==nullptr;
-    char b[200]; snprintf(b, sizeof b, "Room editor selects and drags the ball: %s (moved %.2f m; released=%d)\n", heldBall && released && move>0.10 ? "ok" : "FAILED",move,released); log += b;
-  } else log += "Room editor test ball missing FAILED\n";
-  FILE* f = _wfopen((docsDir() + L"\\native_editgrab.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); }
-}
-
 // --beach-shot: the beach out of the menu, back to the menu, into it again, and then the world, all in one run
 static void runBeachShots() {
   std::string log; char b[200]; auto put = [&](const char* n, double ms) { snprintf(b, sizeof b, "%-22s %.2f ms/frame (%.0f fps)\n", n, ms, 1000 / ms); log += b; };
@@ -2191,7 +1941,7 @@ static void runBeachShots() {
   if (wcsstr(GetCommandLineW(), L" picture")) { clickScene(2); log = beachOn ? beachmap::testPicture(pump) : "The planet FAILED: " + msg; if (beachOn) closeBeach(); FILE* f = _wfopen((docsDir() + L"\\picture.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
   if (wcsstr(GetCommandLineW(), L" screens")) {   // a picture of every screen
     auto look = [&](const wchar_t* n) { frames(2); screenshot(n); }; frames(3); look(L"screen_main"); { LaunchLayout m(winW,winH); ui.mx = m.cardX() + 40; ui.my = m.cardY() + m.ph + 130; } look(L"screen_main_over_button"); ui.mx = ui.my = 0;
-    clickScene(2); log = beachOn ? beachmap::testWeather(pump, L" art") : "The planet FAILED: " + msg; if (beachOn) closeBeach(); hushWorld(); loadMap(MAP_ROOM); inMenu = false; frames(30); look(L"screen_room"); editor = true; for (int p = 0; p < 4; p++) { const UI::Workbench pane{winW,winH}; ui.mx = 40; ui.my = pane.top + 12 + p * 38 + 8; ui.mDown = ui.mPressed = true; frames(1); ui.mDown = false; ui.mReleased = true; frames(1); look((L"screen_room_editor" + std::to_wstring(p)).c_str()); } editor = false; inMenu = true; ui.mx = ui.my = 0; look(L"screen_main_resume");
+    clickScene(2); log = beachOn ? beachmap::testWeather(pump, L" art") : "The planet FAILED: " + msg; if (beachOn) closeBeach();
     FILE* f = _wfopen((docsDir() + L"\\screens.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
   if (wcsstr(GetCommandLineW(), L" weather")) { clickScene(2); log = beachOn ? beachmap::testWeather(pump, wcsstr(GetCommandLineW(), L" weather") + 8) : "The planet FAILED: " + msg; if (beachOn) closeBeach(); FILE* f = _wfopen((docsDir() + L"\\weather.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
   if (const wchar_t* w = wcsstr(GetCommandLineW(), L" powers")) { clickScene(2); log = beachOn ? beachmap::testPowers(pump, w + 7) : "The planet FAILED: " + msg; if (beachOn) closeBeach(); FILE* f = _wfopen((docsDir() + L"\\powers.txt").c_str(), L"wb"); if (f) { fwrite(log.data(), 1, log.size(), f); fclose(f); } return; }
@@ -2247,16 +1997,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
   lastT = now(); prevEye = player.eye();
   if (worldShot) { runWorldShots(cmd); return 0; }
   if (cmd && wcsstr(cmd, L"--beach-shot")) { runBeachShots(); return 0; }
-  if (cmd && wcsstr(cmd, L"--room-shot")) { runRoomShots(cmd); return 0; }
   if (cmd && wcsstr(cmd, L"--terra-shot")) { runTerraShots(cmd); return 0; }
-  if (cmd && wcsstr(cmd, L"--flood-shot")) { runFloodShots(cmd); return 0; }
   if (cmd && wcsstr(cmd, L"--wwater-shot")) { runWorldWaterShots(cmd); return 0; }
   if (cmd && wcsstr(cmd, L"--foam-shot")) { runFoamShots(cmd); return 0; }
-  if (cmd && wcsstr(cmd, L"--vwater-shot")) { runVoxelWaterShots(cmd); return 0; }
   if (cmd && wcsstr(cmd, L"--occl-shot")) { runOcclShots(cmd); return 0; }
   if (cmd && wcsstr(cmd, L"--sea-shot")) { runSeaShots(cmd); return 0; }
   if (cmd && wcsstr(cmd, L"--world-play-shot")) { runWorldPlayShots(cmd); return 0; }
-  if (cmd && wcsstr(cmd, L"--editgrab-shot")) { runEditorGrabShot(); return 0; }
   if (cmd && wcsstr(cmd, L"--model-shot")) { runModelShot(cmd); return 0; }
   if (cmd && wcsstr(cmd, L"--menu-shot")) { for (int i = 0; i < 5; i++) { pump(); frame(); } screenshot(L"native_menu"); return 0; }
   while (running) { pump(); if (!running) break; if (!beachOn) frame(); else if (!beachmap::frame()) closeBeach(); }

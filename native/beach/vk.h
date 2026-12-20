@@ -97,7 +97,7 @@ struct Context {
     { uint32_t n = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, nullptr); std::vector<VkExtensionProperties> e(n); vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, e.data()); for (auto& x : e) if (!strcmp(x.extensionName, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME)) { VkPhysicalDeviceFeatures2 q{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 }; q.pNext = &fsr; vkGetPhysicalDeviceFeatures2(gpu, &q); coarse = fsr.primitiveFragmentShadingRate && fsr.pipelineFragmentShadingRate; } }
     fsr.attachmentFragmentShadingRate = VK_FALSE; fsr.pNext = nullptr; if (coarse) f13.pNext = &fsr;   // two pixels shaded at once, where the card can
     std::vector<const char*> de = { VK_KHR_SWAPCHAIN_EXTENSION_NAME }; if (coarse) de.push_back(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME); { uint32_t n = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, nullptr); std::vector<VkExtensionProperties> e(n); vkEnumerateDeviceExtensionProperties(gpu, nullptr, &n, e.data()); add(de, dlssDev, e); } VkDeviceCreateInfo dc{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO }; dc.pNext = &f12; dc.queueCreateInfoCount = nq; dc.pQueueCreateInfos = qs; VkPhysicalDeviceFeatures f10{}; f10.shaderStorageImageExtendedFormats = f10.multiDrawIndirect = f10.drawIndirectFirstInstance = VK_TRUE; dc.pEnabledFeatures = &f10; dc.enabledExtensionCount = (uint32_t)de.size(); dc.ppEnabledExtensionNames = de.data();
-    ok(vkCreateDevice(gpu, &dc, nullptr, &dev), "vkCreateDevice"); vkGetDeviceQueue(dev, family, 0, &queue); if (canAsync) vkGetDeviceQueue(dev, simFamily, simFamily == family ? 1 : 0, &simQueue);
+    ok(vkCreateDevice(gpu, &dc, nullptr, &dev), "vkCreateDevice"); loadMade(); vkGetDeviceQueue(dev, family, 0, &queue); if (canAsync) vkGetDeviceQueue(dev, simFamily, simFamily == family ? 1 : 0, &simQueue);
     if (const char* e = getenv("ATOMICS_SERIAL"); e && *e == '1') canAsync = false;   // to rule the second queue out
     { wchar_t t[MAX_PATH] = {}; GetTempPathW(MAX_PATH - 16, t); wcscat(t, L"AtomicsDLSS"); CreateDirectoryW(t, nullptr); dlss.start(inst, gpu, dev, t); }
 
@@ -168,11 +168,25 @@ struct Context {
   }
 
   VkShaderModule module(std::span<const uint32_t> code) { VkShaderModuleCreateInfo c{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO }; c.codeSize = code.size_bytes(); c.pCode = code.data(); VkShaderModule m; ok(vkCreateShaderModule(dev, &c, nullptr, &m), "shader"); return m; }
+  // what the driver made of the shaders, kept in a file beside the program: the first start takes a minute or two, the others seconds. The driver
+  // checks by itself whether it still fits the card and the shaders
+  std::counting_semaphore<64> turns{ std::clamp((int)std::thread::hardware_concurrency() / 2, 2, 8) };   // half as many shaders at a time as there are processors: eight at once took 16 GB of memory
+  struct Turn { std::counting_semaphore<64>& s; Turn(std::counting_semaphore<64>& s_) : s(s_) { s.acquire(); } ~Turn() { s.release(); } };
+  VkPipelineCache made = VK_NULL_HANDLE; size_t madeSize = 0;
+  static std::wstring madeFile() { wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); std::wstring s = p; return s.substr(0, s.find_last_of(L'\\') + 1) + L"shaders.cache"; }
+  void loadMade() {
+    std::vector<char> d; if (FILE* h = _wfopen(madeFile().c_str(), L"rb")) { _fseeki64(h, 0, SEEK_END); const long long n = _ftelli64(h); fseek(h, 0, SEEK_SET); if (n > 32 && n < (512ll << 20)) { d.resize((size_t)n); if (fread(d.data(), 1, d.size(), h) != d.size()) d.clear(); } fclose(h); }
+    VkPipelineCacheCreateInfo c{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO }; c.initialDataSize = d.size(); c.pInitialData = d.data(); if (vkCreatePipelineCache(dev, &c, nullptr, &made) != VK_SUCCESS) { c.initialDataSize = 0; c.pInitialData = nullptr; if (vkCreatePipelineCache(dev, &c, nullptr, &made) != VK_SUCCESS) made = VK_NULL_HANDLE; } madeSize = d.size();
+  }
+  void saveMade() {                    // beside the old one first, so a power cut cannot spoil it
+    if (!made) return; size_t n = 0; if (vkGetPipelineCacheData(dev, made, &n, nullptr) != VK_SUCCESS || n == madeSize || !n) return; std::vector<char> d(n); if (vkGetPipelineCacheData(dev, made, &n, d.data()) != VK_SUCCESS) return; const std::wstring f = madeFile(), t = f + L".new";
+    if (FILE* h = _wfopen(t.c_str(), L"wb")) { bool good = fwrite(d.data(), 1, n, h) == n; good = fclose(h) == 0 && good; if (good && MoveFileExW(t.c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING)) madeSize = n; }
+  }
   int32_t width = 768, map = 0;               // constants 0 and 2 in every shader: cells along the shore, and which map
   const VkSpecializationMapEntry specMap[2] = { { 0, 0, 4 }, { 2, 4, 4 } }; VkSpecializationInfo spec() { return { 2, specMap, 8, &width }; }
   VkPipeline compute(std::span<const uint32_t> code, bool pictures = false) {
     VkShaderModule m = module(code); const VkSpecializationInfo sp = spec(); VkComputePipelineCreateInfo c{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO }; c.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, m, "main", &sp }; c.layout = pictures ? layoutPic : layout;
-    VkPipeline p; ok(vkCreateComputePipelines(dev, nullptr, 1, &c, nullptr, &p), "compute pipeline"); vkDestroyShaderModule(dev, m, nullptr); return p;
+    const Turn turn(turns); VkPipeline p; ok(vkCreateComputePipelines(dev, made, 1, &c, nullptr, &p), "compute pipeline"); vkDestroyShaderModule(dev, m, nullptr); return p;
   }
   bool coarse = false;                 // can the card shade two pixels at once?
   // no vertex buffers: vertex shaders make their own points. Depth is reversed (1 near, 0 at infinity).
@@ -186,7 +200,7 @@ struct Context {
     VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR }; VkPipelineDynamicStateCreateInfo dy{ VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO }; dy.dynamicStateCount = 2; dy.pDynamicStates = dyn;
     VkPipelineRenderingCreateInfo rc{ VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO }; rc.colorAttachmentCount = 1; rc.pColorAttachmentFormats = &COLOR; rc.depthAttachmentFormat = flat ? VK_FORMAT_UNDEFINED : DEPTH;
     VkGraphicsPipelineCreateInfo c{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO }; VkPipelineFragmentShadingRateStateCreateInfoKHR sr{ VK_STRUCTURE_TYPE_PIPELINE_FRAGMENT_SHADING_RATE_STATE_CREATE_INFO_KHR }; sr.fragmentSize = { 1, 1 }; sr.combinerOps[0] = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_REPLACE_KHR; sr.combinerOps[1] = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR; if (two) rc.pNext = &sr; c.pNext = &rc; c.stageCount = 2; c.pStages = st; c.pVertexInputState = &vi; c.pInputAssemblyState = &ia; c.pViewportState = &vp; c.pRasterizationState = &rs; c.pMultisampleState = &ms_; c.pDepthStencilState = &ds; c.pColorBlendState = &cb; c.pDynamicState = &dy; c.layout = layout;
-    VkPipeline p; ok(vkCreateGraphicsPipelines(dev, nullptr, 1, &c, nullptr, &p), "graphics pipeline"); vkDestroyShaderModule(dev, v, nullptr); vkDestroyShaderModule(dev, f, nullptr); return p;
+    const Turn turn(turns); VkPipeline p; ok(vkCreateGraphicsPipelines(dev, made, 1, &c, nullptr, &p), "graphics pipeline"); vkDestroyShaderModule(dev, v, nullptr); vkDestroyShaderModule(dev, f, nullptr); return p;
   }
 
   // everything a compute pass wrote is visible to whatever follows

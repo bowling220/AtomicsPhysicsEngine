@@ -74,6 +74,7 @@ layout(buffer_reference, scalar) buffer Globals {
   vec4 act;                    // on what you point at: 1 hammer, 2 grow, 3 shrink, 5 a floating ball; its strength or size, its place in the body list, what the ball is made of
   U1 SHD;                      // the ground's own shadow, one number per cell, sun visible 0..1 (shadow.comp)
   vec4 gone;                   // the other body in the sky has been blown up: seconds since then (0: it is whole), a random number, light of the flash
+  U1 GRS, FIR;                 // how the grass leans, four numbers per cell (grass.comp); what burns (fire.glsl)
 };
 layout(push_constant, scalar) uniform PC { Globals g; uint u, s, f, k, b; float t, dt; } pc;
 
@@ -149,10 +150,17 @@ float pondOff(vec2 p) { vec2 d = vec2(p.x - POND.x, alongZ(p.y - POND.y)); float
 
 // gusts: patches of faster and slower air that travel over the land with the wind. About 0.3 to 1.6, 0.9 on average
 float gustAt(vec2 p) { vec2 q = p - pc.g.wind.xy * pc.g.wind.w; return 0.35 + 0.85 * vnoise(q / 23.0 + 40.0) + 0.35 * vnoise(q / 6.5); }
+// how far the grass at p leans over (radians, along x and z): from the solver in the window, outside it from the wind alone
+vec2 grassAt(vec2 p) {
+  vec2 far = pc.g.wind.xy * pc.g.wind.z * gustAt(p); float l = length(far); far *= 0.055 * l / (1.0 + 0.16 * l); far *= min(1.0, 1.2 / max(length(far), 0.01)); if (!inWinBy(p, DX, DX)) return far;
+  vec2 u = p / DX - 0.5; ivec2 c = ivec2(floor(u)); vec2 t = u - vec2(c), a = unpackHalf2x16(pc.g.GRS.d[4 * idx(c)]), b = unpackHalf2x16(pc.g.GRS.d[4 * idx(c + ivec2(1, 0))]), d = unpackHalf2x16(pc.g.GRS.d[4 * idx(c + ivec2(0, 1))]), e = unpackHalf2x16(pc.g.GRS.d[4 * idx(c + 1)]);
+  return mix(far, mix(mix(a, b, t.x), mix(d, e, t.x), t.y), smoothstep(0.1, 1.5, edgeOf(p)));
+}
 vec2 windAt(vec2 p) { return pc.g.wind.xy * pc.g.wind.z * gustAt(p); }
 
 #include "planetground.glsl"
 float SEA() { return MAP == 2 ? PL.sea : 0.0; }   // height of the still sea
+bool iceCell(float made) { return MAP == 2 && !LUNA && PL.clime.w > 0.2 && abs(made - PL.sea - ICE) < 1e-3; }   // made: the height this cell had at first (M.w). Ice, or the hole somebody made in it
 
 // the untouched land. Sea level is y = 0, on the planet SEA().
 float sand0(vec2 p) {

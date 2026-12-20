@@ -3,7 +3,7 @@
 The owner's call: the engine keeps two maps only, and the open world stops looking like voxels.
 
 ## Maps
-- **Original room**: unchanged. 1 cm voxels, voxel water, GPU (PBF) water, props, explosions.
+- **Original room**: deleted on 2026-12-20, with its tests (`--room-shot`, `--flood-shot`, `--vwater-shot`, `--editgrab-shot`). It is in git up to b9c3435.
 - **Day at the Beach** (main map) and **Mossbrook** (new, see the last section) run on the beach engine in `native/beach`.
 - **The Planet** (last section): a whole globe, also on the beach engine.
 - **Procedural world**: off the menu since 2026-12-15; its code and tests are kept. Smooth, mesh-rendered, streamed in chunks.
@@ -30,7 +30,7 @@ The owner's call: the engine keeps two maps only, and the open world stops looki
 ## Rules we hold to
 - No hitching: generation, meshing and rebuilds run on background threads; the frame thread only commits and uploads
   under fixed time budgets.
-- Test with the built-in flags (`--world-shot`, `--room-shot`, `--flood-shot`, `--terra-shot`, `--menu-shot`), which
+- Test with the built-in flags (`--world-shot`, `--terra-shot`, `--menu-shot`), which
   write reports and screenshots to `docs/`. Close Unreal Editor before trusting frame times.
 - No backups or git: the owner edits this engine in place.
 
@@ -143,7 +143,7 @@ Third card on the menu. A whole globe of 120 km radius on the beach engine: walk
 Backup from before this change: `backups/2026-12-16_before_planet`.
 
 ## State on 2026-12-16, evening: the planet is the one map
-The menu has one card, The Planet, and the Original Room. Day at the Beach and Mossbrook are off the menu; the planet uses their code, and the tests still open them.
+The menu has one card, The Planet. Day at the Beach and Mossbrook are off the menu; the planet uses their code, and the tests still open them.
 
 **New on the planet**
 - **Sand on rocks** (`cover.comp`): a clump you drop crumbles on the way down and bursts into grains and dust. What lands on a boulder lies there as a layer of its own (`TP`: thickness, dirt, gravel, moss), slides off steep sides and piles up at the foot. Water washes it off. Nothing is lost: what leaves the rock is added to the ground.
@@ -226,7 +226,37 @@ Pieces of a broken rock start inside each other, and the push that parts them us
 
 The owner's reference is Olivier St-Laurent's engine (C++, Vulkan, GLSL, no files loaded). Anything loaded from a file may be deleted once a version made by code looks better. Order: palms, chopping them, fire, beach plants and litter, props and splash sounds. Branching gullies and rock formations come after that.
 
-- **Palms** are grown in the shaders. `palm.glsl` has the shape: `palmOf` (measures from the plant's random numbers), `palmAxis` and `palmThick` (the trunk, a line with a thickness), `palmLeaf`, `leafRib` and `leaflet`, `palmShadow` (trunk and leaves on the ground). `palmCorner` in `tree.vert` draws it, `palmlook.glsl` colours it. Within 17 m every leaflet is geometry; further off each side of a leaf is a sheet whose gaps are worked out per pixel. Chopping should cut the same trunk line.
+- **Palms** are grown in the shaders. `palm.glsl` has the shape: `palmOf` (measures from the plant's random numbers), `palmAxis` and `palmThick` (the trunk, a line with a thickness), `palmLeaf`, `leafRib` and `leaflet`, `palmShadow` (trunk and leaves on the ground). `palmCorner` in `tree.vert` draws it, `palmlook.glsl` colours it. Within 17 m every leaflet is geometry; further off each side of a leaf is a sheet whose gaps are worked out per pixel. Chopping cuts the same trunk line.
 - **Loose rocks** are limestone with holes, sandstone in beds or basalt (`stoneOf` in `bodies.glsl`). `crag` gives the shape, `bodyLit` the surface. Collisions still use the plain convex shape. Pieces of a broken rock keep its kind (`sameStone`).
 - `trees.bin` no longer holds palms (72 meshes). An older build runs with this file but draws no palms.
 - `--beach-shot terrain palm [trees|stones] [before]` takes the pictures, `docs/palm_*.png`.
+
+## Status (2026-12-19, night): climates, plants from code, snow and ice
+
+- **Climates**: `climeOf` in `planetground.glsl` and `clime` in `planet.h` (the same sums) give desert, jungle, cherry hills and cold land, 0 to 1 each, from latitude and two broad noises; all 0 is green fields. The deserts have tablelands, canyons, dunes and oases, wet land has creeks. `PL.clime` is the climate where you are, `eClime` the one `earthAt` looked at last.
+- **Plants**: `broad.glsl` grows cherry (26), maple, broadleaf, jungle giant, birch, bush, fir, bamboo, cactus and the icy ledge (35). `broadCorner` in `tree.vert` draws them, `broadlook.glsl` colours them. A felled palm is its kind + 40 in the table of trees.
+- **Ice** is part of the land formula: where the cold land lies lower than the sea, the ground is `ICE` (6 cm) over the sea, and `eIce` says how deep the water under it was. So everything walks, slides and lies on it without special cases. `iceCell` knows a cell of it by its first height. A cell cut lower than 10 cm under the sea becomes a hole, `water.comp` fills it, and `sand.comp` freezes it over again from the edge.
+- **Snow** is the loose ground of the cold land: it sticks, packs under weight and feet, and falling snow fills the dents. `ice.glsl` has the look of both.
+- **Icicles** hang on the trees of the cold land and on steep rock. They are worked out in the vertex shader alone: they grow, snap, fall and break by the clock, and `PL.knock` (the last blast) shakes them down. Nothing collides with them.
+- The world file is now `saves/planet_5_...`, since the land has another shape; it keeps chopped palms too. The older files are left alone.
+- `bin/shaders.cache` keeps what the driver made of the shaders. The first start after a shader change takes minutes, the others seconds. It can be deleted at any time.
+- `trees.bin` is still needed: Mossbrook's trees, and ferns, seedlings and meadow flowers everywhere.
+- Checks: `--beach-shot terrain clime [cherry jungle dunes oasis canyon fields cold creek icelake ledge]`, `terrain chop`, `terrain grass`.
+
+## Status (2026-12-20): fire, ice that breaks, floating balls, the moon, driftwood and fields
+
+- **Fire** is worked out, nothing is loaded. `fire.comp` burns the ground on the grid of the window (heat and how much is burnt, two half floats per cell in `FIR`), loose wood (`RK[8]` to `RK[10]` of a body: heat, burnt, seconds it lasts, how far the flames have got, where it caught) and finds trees that catch. It also fills the list of flames and smoke (`flame.vert`, `flame.frag`, drawn indirectly) and gathers them into six lights (`ST[26]` to `ST[31]`, read by `fireLit` in `shade.glsl`).
+- **Standing trees** burn in the program (`burn` in `powers.inc`), because only it knows them outside the window: `Wood::burns`, sent to the card as `PL.burn`, saved in the world file as section `BURN`. Fire jumps to trees near by, rain and water put it out, a burnt palm falls.
+- **The laser** sets fire to grass, wood and trees. The power **Campfire** lays stones and five pieces of wood that burn for about five minutes.
+- **Ice breaks**: `icecrack.glsl` divides the ice round a blow into shards by rays and straight ring cracks, from a seed. The same sums draw the cracks (`blowCracks` in `ice.glsl`), cut the hole (`sand.comp`) and make the slabs (`slabs` in `power.comp`), so the pieces fit the hole. The program keeps the blows (`iceBlow` in `powers.inc`, energy in joule): under 300 J cracks, above it a hole. Hammer, axe, blasts, the laser, falling bodies (`ST[256]`) and jumping cause blows.
+- A slab is a body of type ROCK with `RK[4].w == ICE_MARK`: 880 kg per cubic metre, so it floats, and it breaks when hit.
+- **Floating balls**: `clod` and `neck` in `bodies.glsl` give the shape, `moonOf` the drops and crumbs that go round it. Lumps are worked out in metres, so they do not stretch with the ball.
+- The state the card hands back (`stateAt`) has 512 places now.
+- **The moon** (`moonAt` in `planetground.glsl`, the same sums in `planet.h`) has 14 great craters at fixed places (`GREATS`): flat floors, walls in steps, a peak. The first seven threw bright streaks over the land (`eRay`). Dark plains differ in colour, and dust shines the way moon dust does (`dustShine`): bright with the sun behind you, as bright at the edge of a full moon as in the middle. The night side is lit by the planet.
+- **The moon or the planet blown up** is drawn by `shaders/doom.glsl`, worked out from the seconds since: cracks run over it, then a ball of fire, a ring of gas, streaks of melt, 22 pieces with crust, mantle and melt inside, a glowing core, and later a ring of rubble.
+- Check: `--beach-shot terrain moon [far near bang earth]`.
+- Checks: `--beach-shot terrain fire [camp field palm_ fir_]`, `terrain ice x`, `terrain blobs`.
+- **Driftwood, hedges, bales and beach litter** are kinds 36 to 39 of the table of plants; `field.glsl` gives their shape and `fieldlook.glsl` their look. The table packs the direction a thing lies in and its size into the fraction of the fourth number (`Wood::table`, `woodAt`).
+- **Driftwood** (36) is a LOG that sleeps: the same trunk as a palm's (`logCorner` in `palm.glsl`), with its own thickness and skin (`Palm::drift`, size + 10 in `RK[1].w`). The first blow of the axe, the laser, a blast, a hand or a step against it makes it a body (`touchDrift` in `powers.inc`, `wakeDrift` in `power.comp`, deed 12); `Wood::cuts` remembers that it is gone. From then on `chop()` cuts it anywhere, it floats and it burns.
+- **Farmland** lies 10 to 70 m up on gentle green land without woods (`farm` in `planet.h`, `farmOf` in `planetground.glsl`: change both). A plot is 12 by 16 squares of the table of trees. Wheat, lavender, young green, ploughed soil or stubble with bales; hedges stand on the edges, with a gap to get in. The crops are the blades of the grass, sown in rows by `tree.comp`; far off `cropAlb` gives their colour.
+- Check: `--beach-shot terrain drift [beach] [fields]`.

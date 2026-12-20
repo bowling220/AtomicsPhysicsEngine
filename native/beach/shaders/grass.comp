@@ -1,0 +1,33 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// How the grass stands on each 5 cm of ground: one springy blade per cell that stands for all that grow there. Wind, blasts, water and what
+// lies or walks on it push it over; it swings back, and where it was pressed flat it stays a little bent for a minute. The drawing (tree.vert) bends
+// the real blades by it. Four numbers a cell: how far it leans over (radians, along x and z), how fast that changes, its new rest after being
+// trodden on, and which place of the planet this is, so that ground which has just come into the window starts fresh.
+#include "common.glsl"
+#include "bodies.glsl"
+#include "powers.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+const float LONG = 0.30, SWING = 6.2832 * 1.7, FADE = 0.20;   // a blade's length (m), how fast it swings (radians a second), how soon that dies down
+vec2 lean, rate; float pressed = 0.0;
+// something solid that leaves `clear` metres over the ground: the blade has to bend under it, away from its middle or the way it is moving
+void press(float clear, vec2 away, vec2 v) {
+  float need = acos(clamp(clear / LONG, 0.06, 1.0)); vec2 d = normalize(away + v * 0.25 + 1e-5); float now = dot(lean, d); if (now >= need) return;
+  lean += d * (need - now); float into = dot(rate, d), push = clamp(length(v) / LONG, 0.0, 14.0); if (into < push) rate += d * (push - into) * 0.5; rate -= rate * 0.30; pressed = max(pressed, need);
+}
+void main() {
+  ivec2 c = cellOf(gl_GlobalInvocationID.xy); int i = idx(c); uvec4 q = uvec4(pc.g.GRS.d[4 * i], pc.g.GRS.d[4 * i + 1], pc.g.GRS.d[4 * i + 2], pc.g.GRS.d[4 * i + 3]);
+  uint here = uint(c.x * 73856093 ^ c.y * 19349663) | 1u; if (q.w != here) q = uvec4(0u, 0u, 0u, here); lean = unpackHalf2x16(q.x); rate = unpackHalf2x16(q.y); vec2 rest = unpackHalf2x16(q.z); float dt = pc.dt;
+  vec2 p = (vec2(c) + 0.5) * DX; float y = pc.g.S[pc.s].d[i].x; vec3 h = hash3(c & 1023, 881); vec4 w = pc.g.U[pc.u].d[i];
+  // wind: gusts that travel over the land, and the small eddies in them
+  vec2 air = windAt(p) * (0.75 + 0.5 * vnoise(p / 0.7 - pc.g.wind.xy * pc.g.wind.w * 1.7 + 9.0)); float fall = 1.0; vec3 a = anyPower() ? powers(vec3(p.x, y + 0.12, p.y), vec3(0.0), 1.0, fall) : vec3(0.0); float speed = length(air);
+  vec2 force = air * 0.055 * speed / (1.0 + 0.16 * speed) + clamp(a.xz * 0.05, vec2(-3.0), vec2(3.0)); if (w.x > 0.02) force = w.yz / max(w.x, 0.05) * min(w.x / LONG, 1.0) * 1.6;
+  float k = SWING * (0.8 + 0.4 * h.x), l = length(lean); rate += (k * k * (rest + force * cos(min(l, 1.4)) - lean) - 2.0 * (w.x > 0.02 ? 0.8 : FADE) * k * rate) * dt;
+  vec4 x = pc.g.opt[6]; if (x.w > 0.0) { vec2 d = p - x.xz; float m = length(d), R = 6.0 * sqrt(x.w); rate += d / max(m, 0.2) * 30.0 * smoothstep(R, 0.0, m); }
+  lean += rate * dt;
+  uint t = pc.g.MT.d[i]; if (t != 0u) { float top = float(t >> 8) / 65536.0 - 8.0, low = uintBitsToFloat(pc.g.MB.d[i]); Body b = getBody(pc.g.B[pc.b], int(t & 255u) - 1); if (top > y && low < y + LONG) press(max(low - y, 0.0), p - b.p.xz, b.v.xz); }
+  if (pc.g.ctl.z > 0.5) { vec2 d = p - pc.g.cam.xz; float m = length(d); if (m < 0.30 && pc.g.cam.y - y < 2.4) press(max(m - 0.16, 0.0) * 1.6, d, vec2(0.0)); }   // your feet and legs
+  l = length(lean); if (l > 1.5) { vec2 d = lean / l; lean = d * 1.5; rate -= d * max(dot(rate, d), 0.0); }   // it lies on the ground
+  if (pressed > 0.8) { vec2 d = lean * 0.62; rest = mix(rest, d, 1.0 - exp(-dt * 9.0)); } else rest *= exp(-dt / 45.0);
+  pc.g.GRS.d[4 * i] = packHalf2x16(lean); pc.g.GRS.d[4 * i + 1] = packHalf2x16(rate); pc.g.GRS.d[4 * i + 2] = packHalf2x16(rest); pc.g.GRS.d[4 * i + 3] = here;
+}
