@@ -3,6 +3,7 @@
 // The land's light on itself (landlight.glsl), one thread per cell, the grid in gl_WorkGroupID.z.
 // k = 0: the height of every cell whose place has changed (all of them after a jump, a row as you walk). Its light starts as full.
 // k = 1..4: a quarter of the rows each frame: the sun past the land towards it, and the sky past the land round it.
+// k = 5: what grows where (landstore.glsl).
 #include "view.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "landlight.glsl"
@@ -11,7 +12,11 @@ float litH(int c, vec2 q) {   // the height at q, in cells of grid c, blended fr
   return mix(mix(uintBitsToFloat(b.d[litSlot(c, i)]), uintBitsToFloat(b.d[litSlot(c, i + ivec2(1, 0))]), t.x), mix(uintBitsToFloat(b.d[litSlot(c, i + ivec2(0, 1))]), uintBitsToFloat(b.d[litSlot(c, i + ivec2(1, 1))]), t.x), t.y);
 }
 void main() {
-  if (MAP != 2) return; int c = int(gl_WorkGroupID.z); uvec2 at = gl_GlobalInvocationID.xy; if (pc.k > 0u) at.y = at.y * 4u + (pc.k - 1u); if (at.x >= uint(LITN) || at.y >= uint(LITN)) return;
+  if (MAP != 2) return;
+  if (pc.k == 5u) {                    // landstore.glsl: the cells whose place has changed
+    ivec2 o = storeOrigin(), w = o + ((ivec2(gl_GlobalInvocationID.xy) - o) & (STOREN - 1)); if (pc.g.TSH.d[storeSlot(w)] == storeKey(w)) return; earthHere((vec2(w) + 0.5) * STORECELL); storeEarth(w, eHere); return;
+  }
+  int c = int(gl_WorkGroupID.z); uvec2 at = gl_GlobalInvocationID.xy; if (pc.k > 0u) at.y = at.y * 4u + (pc.k - 1u); if (at.x >= uint(LITN) || at.y >= uint(LITN)) return;
   ivec2 o = litOrigin(c), w = o + ((ivec2(at) - o) % LITN + LITN) % LITN;   // the place this slot holds now
   float cs = LITCELL[c]; int s = litSlot(c, w); uint key = litKey(c, w); U1 b = pc.g.TSH;
   if (pc.k == 0u) { if (b.d[s + 1] == key) return; footG = cs; earthHere((vec2(w) + 0.5) * cs); b.d[s] = floatBitsToUint(max(eHere.y, 0.0)); b.d[s + 1] = key; b.d[s + 2] = packUnorm2x16(vec2(1.0)); return; }   // the sea is flat at 0

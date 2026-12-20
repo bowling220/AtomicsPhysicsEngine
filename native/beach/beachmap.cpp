@@ -8,6 +8,12 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <mmsystem.h>
+#include <psapi.h>
+#include <shellapi.h>
+#include <shobjidl.h>
+#include <shlobj.h>
+#include <condition_variable>
+#include <mutex>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -44,6 +50,7 @@ namespace beachgame {
 
 #include "settings.h"
 
+static double filmClock = -1;   // the time in a film that is being recorded, for what shakes by the clock
 static double now() { using C = std::chrono::steady_clock; static const auto t0 = C::now(); return std::chrono::duration<double>(C::now() - t0).count(); }
 struct Input { bool key[256] = {}, hit[256] = {}, left = false, right = false, look = false, turn = false, loose = false, use = false; float dx = 0, dy = 0, wheel = 0; } in;
 static bool testing = false, wantMenu = false, ready = false; static vk::Context ctx; static HWND hwnd, parent; static std::wstring docs; static UI ui; static bool editing = false, menuOpen = false; static int menuPage = 0;   // menuOpen: the Esc menu (settings.h). editing: Delete frees the mouse and opens the panels, as in the room
@@ -62,8 +69,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   case WM_KEYUP: if (w < 256) in.key[w] = false; return 0;
   case WM_SYSKEYDOWN: if (w == VK_MENU) { if (!in.key[w]) in.hit[w] = true; in.key[w] = true; return 0; } break;   // Alt is a key of the game
   case WM_SYSKEYUP: if (w == VK_MENU) { in.key[w] = false; return 0; } break;
-  case WM_MOUSEMOVE: ui.mx = GET_X_LPARAM(l); ui.my = GET_Y_LPARAM(l); return 0;
-  case WM_LBUTTONDOWN: SetFocus(h); if (editing || menuOpen || in.loose) { ui.mx = GET_X_LPARAM(l); ui.my = GET_Y_LPARAM(l); ui.mDown = ui.mPressed = true; SetCapture(h); return 0; } if (in.look) in.left = true; else capture(true); return 0;
+  case WM_MOUSEMOVE: ui.mx = GET_X_LPARAM(l) - ctx.boxX; ui.my = GET_Y_LPARAM(l) - ctx.boxY; return 0;
+  case WM_LBUTTONDOWN: SetFocus(h); if (editing || menuOpen || in.loose) { ui.mx = GET_X_LPARAM(l) - ctx.boxX; ui.my = GET_Y_LPARAM(l) - ctx.boxY; ui.mDown = ui.mPressed = true; SetCapture(h); return 0; } if (in.look) in.left = true; else capture(true); return 0;
   case WM_RBUTTONDOWN: if (menuOpen) return 0; if (editing) { in.turn = true; SetCapture(h); return 0; } if (in.look) in.right = true; return 0;
   case WM_MBUTTONDOWN: if (in.look && !editing && !menuOpen) in.use = true; return 0;
   case WM_MBUTTONUP: in.use = false; return 0;
@@ -99,9 +106,11 @@ struct Picture {
   }
 };
 static Picture picture;
+#include "recorder.h"
+static Recorder filmer; static FilmPlace filmPlace; static bool filmAsked = false;   // the button was pressed: the next frame starts the film
 
 struct Game {
-  Beach beach; int map = 0, clump = 0, stuff = 0; bool clickHold = false, prevL = false, prevR = false; float loadMat[4] = {}; Vec3 eye{ 29.5f, 2.2f, 12 }; float yaw = -1.35f, pitch = -0.22f, brush = 0.35f, sunAngle = 0.75f, waves = 1, bigWave = -100, exposure = 1, stride = 0; bool fly = false, leftFoot = false, soak = true, walls = false;
+  Beach beach; float eyeWide = 0; int map = 0, clump = 0, stuff = 0; bool clickHold = false, prevL = false, prevR = false; float loadMat[4] = {}; Vec3 eye{ 29.5f, 2.2f, 12 }; float yaw = -1.35f, pitch = -0.22f, brush = 0.35f, sunAngle = 0.75f, waves = 1, bigWave = -100, exposure = 1, stride = 0; bool fly = false, leftFoot = false, soak = true, walls = false;
   double last = 0, fps = 0; float tool[2] = {}; bool stamp = false, held = false, mute = false; std::wstring shot; vk::Buffer* film = nullptr; bool cine = false; Sound sound; int slot = 97; float spawn[4] = {}, spawnV[4] = {}, grab = 0; float seen[3] = {}; float discBest = -1.f; int discStatus = 0;
   // ---- the editor: the Delete key frees the mouse and opens the panels
   int place = 0, editorPage = 0, editorOffsets[4] = {}; float tip = 0, sizes[11] = { 0, 0.16f, 0.19f, 0.24f, 0.0785f, 0.30f, 0.135f, 0, 0.15f, 0.048f, 0.36f }, aim[3] = {}, speedOfTime = 1, hint = 15; bool wasFly = false, painting = false, dragging = false, reset = false, openAdd = true, openSea = true, openLook = true, openPicture = true, openInsp = true, openScene = true;
@@ -126,7 +135,7 @@ struct Game {
     editing = on; in.turn = in.loose = keepOrb = strand = pulling = false; in.left = in.right = false; ui.mDown = ui.mPressed = ui.mReleased = false;
     if (!editorBlob && (held || haveBlob)) grab = 4;
     dragging = painting = false;
-    if (on) { capture(false); POINT p; GetCursorPos(&p); ScreenToClient(hwnd, &p); ui.mx = p.x; ui.my = p.y; wasFly = fly; fly = true; } else { fly = wasFly; if (!testing) capture(true); }
+    if (on) { capture(false); POINT p; GetCursorPos(&p); ScreenToClient(hwnd, &p); ui.mx = p.x - ctx.boxX; ui.my = p.y - ctx.boxY; wasFly = fly; fly = true; } else { fly = wasFly; if (!testing) capture(true); }
   }
   void nextSlot() { slot = slot == 119 ? 128 : slot >= 223 ? 98 : slot + 1; }   // 120 to 127 are the clumps
   void put(int type, Vec3 p) { spawn[0] = p.x; spawn[1] = p.y; spawn[2] = p.z; spawn[3] = (float)type; spawnV[0] = spawnV[1] = spawnV[2] = 0; spawnV[3] = sizes[type]; nextSlot(); }
@@ -141,7 +150,7 @@ struct Game {
   }
   void setMenu(bool on) {
     if (on == menuOpen) return; menuOpen = on; in.loose = endHeld = false; ui.mDown = ui.mPressed = ui.mReleased = false; in.left = in.right = in.turn = false;
-    if (on) { take(); capture(false); POINT p; GetCursorPos(&p); ScreenToClient(hwnd, &p); ui.mx = p.x; ui.my = p.y; } else { give(); set_.save(); if (!editing && !testing) capture(true); }
+    if (on) { take(); capture(false); POINT p; GetCursorPos(&p); ScreenToClient(hwnd, &p); ui.mx = p.x - ctx.boxX; ui.my = p.y - ctx.boxY; } else { give(); set_.save(); if (!editing && !testing) capture(true); }
   }
   float tan_() const { return std::tan(0.5f * set_[Settings::FOV] * 0.017453293f); }
   void options(Globals& g) {
@@ -204,9 +213,9 @@ struct Game {
     const bool orb = held && beach.stateAt(2)[3] == 7 && !editing && !shovel; if (in.loose && (!orb || menuOpen || editing)) { in.loose = endHeld = false; if (!menuOpen && !editing && !testing) capture(true); } if (!orb) { if (strand || keepOrb) { keepOrb = strand = false; } return; }
     if (in.hit[VK_MENU]) {
       in.hit[VK_MENU] = false; in.loose = !in.loose; endHeld = false; ui.mDown = ui.mPressed = false;
-      if (in.loose) { keepOrb = true; capture(false); POINT q; GetCursorPos(&q); ScreenToClient(hwnd, &q); ui.mx = q.x; ui.my = q.y; if (!strand) { orbBase = std::cbrt(std::max(0.01f, beach.stateAt(12)[0]) * 0.001f / 4.19f); const float z = 0.85f + 2 * orbBase; strand = true; morphPickup = false; endA = { 0, -0.16f - orbBase, z }; endB = { 0, -0.16f + orbBase, z }; } } else if (!testing) capture(true);
+      if (in.loose) { keepOrb = true; capture(false); POINT q; GetCursorPos(&q); ScreenToClient(hwnd, &q); ui.mx = q.x - ctx.boxX; ui.my = q.y - ctx.boxY; if (!strand) { orbBase = std::cbrt(std::max(0.01f, beach.stateAt(12)[0]) * 0.001f / 4.19f); const float z = 0.85f + 2 * orbBase; strand = true; morphPickup = false; endA = { 0, -0.16f - orbBase, z }; endB = { 0, -0.16f + orbBase, z }; } } else if (!testing) capture(true);
     }
-    if (!in.loose) return; if (!ui.mDown) endHeld = false; auto under = [&](float z) { const float t = tan_(), w = (float)std::max(1u, ctx.size.width), h = (float)std::max(1u, ctx.size.height); return Vec3{ (2 * ui.mx / w - 1) * t * w / h * z, (1 - 2 * ui.my / h) * t * z, z }; };
+    if (!in.loose) return; if (!ui.mDown) endHeld = false; auto under = [&](float z) { const float t = tan_(), w = (float)std::max(1u, ctx.box.width), h = (float)std::max(1u, ctx.box.height); return Vec3{ (2 * ui.mx / w - 1) * t * w / h * z, (1 - 2 * ui.my / h) * t * z, z }; };
     if (ui.mPressed) {
       const Vec3 C = add(endA, add(endB, endA, -1), 0.5f), ax = add(endB, endA, -1); const float L = std::sqrt(ax.x * ax.x + ax.y * ax.y + ax.z * ax.z); Vec3 m = under(C.z); const float k = std::clamp(((m.x - endA.x) * ax.x + (m.y - endA.y) * ax.y) / std::max(1e-5f, ax.x * ax.x + ax.y * ax.y), 0.f, 1.f), gap = std::hypot(m.x - endA.x - ax.x * k, m.y - endA.y - ax.y * k);
       if (gap < 1.5f * orbBase + 0.03f) { endHeld = true; if (L < 2.6f * orbBase) { Vec3 q{ m.x - C.x, m.y - C.y, 0 }; const float l = std::hypot(q.x, q.y); q = l > 0.1f * orbBase ? Vec3{ q.x / l, q.y / l, 0 } : Vec3{ 1, 0, 0 }; endA = add(C, q, -orbBase); endB = add(C, q, orbBase); } else if (k < 0.5f) std::swap(endA, endB); m = under(endB.z); endOff = add(endB, m, -1); }
@@ -250,11 +259,17 @@ struct Game {
       for (int k = 0; k < S::MODES; k++) { if (k == 4) ui.newline(); const bool is = !s.on(S::AUTO) && std::fabs(s[S::SCALE] - S::MODESCALE[k]) < 0.004f; if (ui.button(S::MODE[k], is, 118)) { s.v[S::SCALE] = S::MODESCALE[k]; s.v[S::AUTO] = 0; changed = true; } } ui.newline(); ui.cy += 2; }
     if (menuPage == S::WEATHERPAGE) { for (int k = 0; k < 5; k++) { if (ui.button(S::SKIES[k], (int)s[S::WEATHER] == k, k ? 84 : 150)) { s.v[S::WEATHER] = (float)k; changed = true; } } ui.newline(); ui.cy += 4; }
     if (menuPage == S::DISTANCE) { if (ui.button("ULTRA RENDER DISTANCE", false, 230)) { for (int i = 0; i < S::COUNT; i++) if (S::D[i].page == S::DISTANCE) s.v[i] = S::D[i].level[5]; changed = true; } if (ui.button("Back to usual", false, 130)) { s.normal(S::DISTANCE); changed = true; } ui.newline(); }
-    for (int i = 0; i < S::COUNT; i++) { const S::Def& d = S::D[i]; if (d.page != menuPage || i == S::UPSCALER || i == S::WEATHER) continue; float& v = s.v[i];
+    for (int i = 0; i < S::COUNT; i++) { const S::Def& d = S::D[i]; if (d.page != menuPage || d.kind == S::CHOICE) continue; float& v = s.v[i];
       if (d.kind == S::CHECK) { bool b = v > 0.5f; if (ui.checkbox(d.name, b)) changed = true; v = b; ui.cy += 3; }
       else if (d.kind == S::PERCENT) { float p = v * 100; ui.keyFor = &v; if (ui.sliderF(d.name, p, d.lo * 100, d.hi * 100, "%.0f %%")) { v = std::round(p) / 100; changed = true; if (i == S::SCALE) s.v[S::AUTO] = 0; } ui.keyFor = nullptr; }
       else { float p = v; ui.keyFor = &v; if (ui.sliderF(d.name, p, d.lo, d.hi, d.kind == S::WHOLE ? "%.0f" : "%.2f")) { v = d.kind == S::WHOLE ? std::round(p) : p; changed = true; } ui.keyFor = nullptr; }
       if (i == S::AREA) { const int n = S::cellsFor(v); ui.labelf(n == (onPlanet() ? beach.N : 768) ? "  %.1f m: %d x %d cells, about %.0f MB on the card" : "  %.1f m from the next start: %d x %d cells, about %.0f MB on the card, frames cost more", n * 0.05f, n, n, n * (double)n * 16 * 15 / 1e6 + 25.0 * n * n * 4 / 1e6); } }
+    if (menuPage == S::RECORDPAGE) {
+      int q = (int)s[S::RECRATE], z = (int)s[S::RECSIZE]; static const std::vector<std::string> rates{ "24", "30", "60", "120" }, sizes(Recorder::SIZE, Recorder::SIZE + Recorder::SIZES);
+      if (ui.choice("Frames a second", q, rates)) { s.v[S::RECRATE] = (float)q; changed = true; } if (ui.choice("Size of the film", z, sizes)) { s.v[S::RECSIZE] = (float)z; changed = true; }
+      { int at = filmPlace.now_(); if (ui.dropdown("Save to", at, filmPlace.names, filmPlace.open) && !testing) { filmPlace.pick(hwnd, at); ui.mDown = ui.mPressed = ui.mReleased = false; } ui.labelf("  %s   %.0f GB free", FilmPlace::shown(filmPlace.at).c_str(), filmPlace.freeGB); } ui.cy += 6;
+      if (ui.button(filmer.busy ? "Finishing the last film..." : "RECORD (F9)", true, 230) && !filmer.busy) { setMenu(false); filmAsked = true; return; } if (ui.button("Open the folder", false, 150)) { const std::wstring& d = filmPlace.at; CreateDirectoryW(d.c_str(), nullptr); ShellExecuteW(nullptr, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL); } ui.newline();
+      ui.label("The game slows down while it records, and waits for every picture."); ui.label("The film plays at full speed and never stutters. F9 or Esc stops."); ui.label("You hear nothing meanwhile: the sound is in the film."); if (const std::string t = filmer.said(); !t.empty()) { ui.cy += 4; ui.label(t.c_str()); } }
     if (menuPage == S::LOOK) changed |= ui.sliderF("Time of day", sunAngle, onPlanet() ? 0.f : -0.05f, onPlanet() ? 6.28f : 3.19f);
     if (menuPage == S::PHYSICS) { const struct { const char* n; float g; } P[] = { { "Earth", 9.81f }, { "Moon", 1.62f }, { "Mars", 3.71f }, { "Jupiter", 24.8f }, { "None", 0 } }; for (auto& p : P) if (ui.button(p.n, std::fabs(s[S::GRAVITY] - p.g) < 0.02f, 76)) { s.v[S::GRAVITY] = p.g; changed = true; } ui.newline(); }
     if (menuPage == S::WEATHERPAGE) { ui.labelf("Now: %s, wind %.0f m/s", S::SKIES[kind], windy()); ui.label("K goes to the next kind of weather while you play."); }
@@ -269,11 +284,14 @@ struct Game {
     ui.sliderF("Blast strength", s.v[Settings::BLAST], 0.2f, 3); ui.label("H blast   B ball   C crate   R rock   G wave"); ui.label("Alt with a clump in your hand: pull it out long"); if (c) { s.dirty = true; give(); }
   }
 
+  float saidFilm = 0;   // seconds the news of a finished film stays
   bool plain = false;   // nothing over the picture, for taking one
   void panels() {
-    const int W = ctx.size.width, H = ctx.size.height; ui.begin(W, H); if (plain) return;
+    const int W = ctx.box.width, H = ctx.box.height; ui.begin(W, H); if (plain) return;
     if (set_.on(Settings::SHOWFPS) || menuOpen) { char t[64]; snprintf(t, sizeof t, "%.0f fps", fps); const float x = W - ui.textW(t) - 20.f, y = float(editing ? 60 : 8); ui.chip(x, y, ui.textW(t) + 14.f, ui.lineH + 6.f, 0.6f); ui.text(x + 7, y + 3, t, 0.75f, 1.0f, 0.85f); }
     if (menuOpen) { menu(W, H); return; }
+    if (filmer.on && !set_.on(Settings::RECWORDS) || saidFilm > 0) {   // only on your screen, not in the film
+      char t[200]; if (filmer.on) snprintf(t, sizeof t, "REC  %.1f s of film   F9 = stop", filmer.seconds()); else snprintf(t, sizeof t, "%s", filmer.said().c_str()); const float x = (W - ui.textW(t)) / 2.f, y = ui.lineH + 22.f; ui.chip(x - 22, y, ui.textW(t) + 32.f, ui.lineH + 8.f, 0.7f); if (filmer.on) ui.rect(x - 14, y + ui.lineH / 2.f, 8, 8, 0.95f, 0.15f, 0.12f, 1); ui.text(x, y + 4, t, 1, 0.95f, 0.92f); }
     if (!editing && (in.look || testing)) {   // a small crosshair, brighter over something you can take
       const float *t = beach.stateAt(10), *w = beach.stateAt(9); const bool can = !shovel && !held && t[3] < 3.6f, wet = can && w[3] > 0; const float x = std::floor(W / 2.f), y = std::floor(H / 2.f), a = can ? 0.95f : 0.50f, r = wet ? 0.55f : 1.f, g = wet ? 0.88f : 1.f;
       if (!held) { const float L[5][4] = { { -1, -1, 2, 2 }, { -8, -1, 4, 2 }, { 4, -1, 4, 2 }, { -1, -8, 2, 4 }, { -1, 4, 2, 4 } }; for (int k = 0; k < (can ? 5 : 1); k++) ui.rect(x + L[k][0] - 1, y + L[k][1] - 1, L[k][2] + 2, L[k][3] + 2, 0, 0, 0, 0.35f * a); for (int k = 0; k < (can ? 5 : 1); k++) ui.rect(x + L[k][0], y + L[k][1], L[k][2], L[k][3], r, g, 1, a); }
@@ -373,7 +391,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
   }
   // what the mouse does outside the panels
   void editWorld() {
-    const float x = 2.f * ui.mx / std::max(1u, ctx.size.width) - 1, y = 1 - 2.f * ui.my / std::max(1u, ctx.size.height), tanV = tan_(), asp = (float)ctx.size.width / std::max(1u, ctx.size.height);
+    const float x = 2.f * ui.mx / std::max(1u, ctx.box.width) - 1, y = 1 - 2.f * ui.my / std::max(1u, ctx.box.height), tanV = tan_(), asp = (float)ctx.box.width / std::max(1u, ctx.box.height);
     Vec3 d = fwd(), r{ -std::cos(yaw), 0, std::sin(yaw) }, u{ r.y * d.z - r.z * d.y, r.z * d.x - r.x * d.z, r.x * d.y - r.y * d.x }; float a[3] = { d.x + r.x * x * tanV * asp + u.x * y * tanV, d.y + r.y * x * tanV * asp + u.y * y * tanV, d.z + r.z * x * tanV * asp + u.z * y * tanV }, n = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
     for (int i = 0; i < 3; i++) aim[i] = a[i] / n;
     tool[0] = 0;
@@ -386,7 +404,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
         if (blobDrag) order(13);
       }
       if (blobRotate && grab==0 && (ui.mx!=blobMouseX || ui.my!=blobMouseY)) {
-        const float k=4.5f/std::max(1u,ctx.size.height);
+        const float k=4.5f/std::max(1u,ctx.box.height);
         blobRoll=std::clamp((ui.mx-blobMouseX)*k,-0.8f,0.8f);
         blobPitch=std::clamp((ui.my-blobMouseY)*k,-0.8f,0.8f);
         blobMouseX=ui.mx; blobMouseY=ui.my; order(14);
@@ -604,7 +622,7 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
     { float* o = (float*)beach.UIV[ctx.frame % vk::Context::FRAMES].map; beach.uiN = (uint32_t)std::min<size_t>(ui.verts.size() / 8, beach.UIMAX); for (uint32_t i = 0; i < beach.uiN; i++) { const float* v = &ui.verts[i * 8]; o[0] = v[0] / ui.screenW * 2 - 1; o[1] = v[1] / ui.screenH * 2 - 1; memcpy(o + 2, v + 2, 24); o += 8; } }
     if (cine) beach.uiN = 0;   // a film without writing on it
     if (onPlanet()) planetFrame();
-    const float yaw0 = yaw, pitch0 = pitch; if (jolt > 0.002f) { const float t = (float)now(); yaw += 0.016f * jolt * (std::sin(61 * t) + 0.6f * std::sin(97 * t + 1)); pitch += 0.020f * jolt * (std::sin(73 * t + 2) + 0.6f * std::sin(113 * t)); }   // a blast shakes you
+    const float yaw0 = yaw, pitch0 = pitch; if (jolt > 0.002f) { const float t = (float)(filmClock >= 0 ? filmClock : now()); yaw += 0.016f * jolt * (std::sin(61 * t) + 0.6f * std::sin(97 * t + 1)); pitch += 0.020f * jolt * (std::sin(73 * t + 2) + 0.6f * std::sin(113 * t)); }   // a blast shakes you
     Globals g{}; g.cam = eye; g.time = (float)beach.simTime; Vec3 d = fwd(); g.fwd = d; g.right = right(); g.up = { g.right.y * d.z - g.right.z * d.y, g.right.z * d.x - g.right.x * d.z, g.right.x * d.y - g.right.y * d.x };
     const float aspect = (float)ctx.size.width / ctx.size.height, tanV = tan_(); g.fy = 1 / tanV; g.fx = g.fy / aspect;
     // the fan of the mesh covers the directions on screen; looking steeply down or up it goes all the way round
@@ -622,7 +640,10 @@ const char* at = planet::body ? "Moon   " : ""; char how[32]; if (alt > 2000) sn
     g.tool[3] = traceMode;
     if (grab==14) { g.holdQ[0]=blobRoll; g.holdQ[1]=blobPitch; }
     pour[3] = 0; spawn[3] = grab = 0; hear();
-    g.sea[0] = waves; g.sea[1] = bigWave; g.sea[2] = soak ? 1.f : 0.f; g.sea[3] = walls ? -exposure : exposure;
+    float shade = 0;                   // under trees the eye opens wider, and closes again in the open or looking up at the sky
+    if (onPlanet() && planet::body == 0) { const planet::D3 n = under(); const double y = planet::height(n, true), up = eye.y + W.datum - y; if (up < 12) shade = float(std::min(1.0, planet::Wood::density(n, y) / 0.24) * planet::step(12, 5, up)) * (1 - 0.8f * std::clamp(d.y, 0.f, 1.f)); }
+    eyeWide += (shade - eyeWide) * float(1 - std::exp(-std::min(dt, 0.1) / 0.8));
+    const float light = exposure * (1 + 0.45f * eyeWide); g.sea[0] = waves; g.sea[1] = bigWave; g.sea[2] = soak ? 1.f : 0.f; g.sea[3] = walls ? -light : light;
     options(g); picturePart(g, dt); yaw = yaw0; pitch = pitch0; beach.record(c, g, dt * timeRate()); vk::Buffer s; if (!shot.empty()) s = ctx.buffer((VkDeviceSize)ctx.size.width * ctx.size.height * 4, false); auto sz = ctx.size; ctx.end(c, film ? film : shot.empty() ? nullptr : &s);
     if (!shot.empty()) { vkDeviceWaitIdle(ctx.dev); writePng(shot, (uint8_t*)s.map, sz.width, sz.height); ctx.destroy(s); shot.clear(); }
   }
@@ -650,7 +671,7 @@ static bool startContext(HWND engineWindow, const std::wstring& docsDir, bool te
     if (!hwnd) { err = "Could not create the shared terrain window"; return false; }
     try { ctx.init(hi, hwnd, false, false); }
     catch (const std::exception& e) { err = std::string("Day at the Beach could not start: ") + e.what(); DestroyWindow(hwnd); hwnd = nullptr; return false; }
-    started = true; if (test) picture.mode = 3; else { const std::wstring saves = docsDir + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); picture.load(saves + L"\\picture.txt"); HDC dc = GetDC(hwnd); set_.v[Settings::TARGET] = (float)std::clamp(GetDeviceCaps(dc, VREFRESH), 60, 165); ReleaseDC(hwnd, dc); set_.v[Settings::AUTO] = picture.mode == 0; if (picture.mode) set_.v[Settings::SCALE] = Picture::SIZE[picture.mode]; set_.load(saves + L"\\settings.txt"); }
+    started = true; filmPlace.load(docsDir + L"\\..", docsDir + L"\\..\\saves"); if (test) picture.mode = 3; else { const std::wstring saves = docsDir + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); picture.load(saves + L"\\picture.txt"); HDC dc = GetDC(hwnd); set_.v[Settings::TARGET] = (float)std::clamp(GetDeviceCaps(dc, VREFRESH), 60, 165); ReleaseDC(hwnd, dc); set_.v[Settings::AUTO] = picture.mode == 0; if (picture.mode) set_.v[Settings::SCALE] = Picture::SIZE[picture.mode]; set_.load(saves + L"\\settings.txt"); }
   }
   return true;
 }
@@ -662,23 +683,59 @@ static void showGame(Game* g) {
   game->last = now();
 }
 
+// While the shaders are made: the window answers, and says how far it is
+static bool quit = false; void closing() { quit = true; }
+static void loading(int done, int all) {
+  static ULONGLONG shown = 0; MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { if (m.message == WM_QUIT) quit = true; TranslateMessage(&m); DispatchMessageW(&m); }
+  if (quit) { ctx.saveMade(); ExitProcess(0); } if (GetTickCount64() - shown < 250) return; shown = GetTickCount64();
+  wchar_t s[120]; swprintf(s, 120, L"Preparing the world: %d of %d", done, all); SetWindowTextW(parent, s); RECT r; GetClientRect(hwnd, &r); ShowWindow(hwnd, SW_SHOWNA);
+  HDC dc = GetDC(hwnd); HBRUSH back = CreateSolidBrush(RGB(16, 20, 24)), bar = CreateSolidBrush(RGB(150, 185, 120)), slot = CreateSolidBrush(RGB(42, 50, 56)); FillRect(dc, &r, back);
+  const int cx = r.right / 2, cy = r.bottom / 2, w = std::min(220, cx - 10); RECT a{ cx - w, cy + 24, cx + w, cy + 32 }, b = a; b.right = b.left + 2 * w * done / std::max(1, all); FillRect(dc, &a, slot); FillRect(dc, &b, bar);
+  HFONT f = CreateFontW(-22, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI"); HGDIOBJ was = SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(225, 228, 222)); RECT t{ 0, cy - 50, r.right, cy - 20 }; DrawTextW(dc, s, -1, &t, DT_CENTER | DT_SINGLELINE);
+  SetTextColor(dc, RGB(150, 158, 160)); RECT t2{ 0, cy - 18, r.right, cy + 12 }; DrawTextW(dc, L"After an update this takes a few minutes, later only seconds", -1, &t2, DT_CENTER | DT_SINGLELINE); SelectObject(dc, was); DeleteObject(f); DeleteObject(back); DeleteObject(bar); DeleteObject(slot); ReleaseDC(hwnd, dc);
+}
+
 bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::string& err, int map) {
   if (map < 0 || map > 2) { err = "There is no such map"; return false; }
   if (!startContext(engineWindow, docsDir, test, err)) return false;
   if (!maps[map]) {
-    try { Game* g = new Game; g->map = map; if (map == 1) { g->eye = { 33.0f, 3.2f, 22.0f }; g->yaw = 1.2f; g->pitch = -0.08f; } if (map == 2) { g->startPlanet(); g->beach.world = &g->W; const std::wstring saves = docs + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); if (!test) g->W.load(saves + L"\\planet_5_5f3759df.bin" /* the number goes up when the land changes its shape: what was dug in the old land does not fit the new one */); } if (map == 2 && !test) g->beach.cells = Settings::cellsFor(set_[Settings::AREA]); g->beach.init(ctx, map); /* the tests keep 768 */ HDC dc = GetDC(hwnd); g->beach.assets(docs + L"\\..\\assets\\beach\\", ui.raster(dc)); ReleaseDC(hwnd, dc); g->beach.loadTrees(docs + L"\\..\\assets\\beach\\trees.bin"); maps[map] = g; }
+    try { Game* g = new Game; g->map = map; if (map == 1) { g->eye = { 33.0f, 3.2f, 22.0f }; g->yaw = 1.2f; g->pitch = -0.08f; } if (map == 2) { g->startPlanet(); g->beach.world = &g->W; const std::wstring saves = docs + L"\\..\\saves"; CreateDirectoryW(saves.c_str(), nullptr); if (!test) g->W.load(saves + L"\\planet_5_5f3759df.bin" /* the number goes up when the land changes its shape: what was dug in the old land does not fit the new one */); } if (map == 2 && !test) g->beach.cells = Settings::cellsFor(set_[Settings::AREA]); fit(); g->beach.waiting = loading; g->beach.init(ctx, map); /* the tests keep 768 */ HDC dc = GetDC(hwnd); g->beach.assets(docs + L"\\..\\assets\\beach\\", ui.raster(dc)); ReleaseDC(hwnd, dc); g->beach.loadTrees(docs + L"\\..\\assets\\beach\\trees.bin"); maps[map] = g; }
     catch (const std::exception& e) { err = std::string(map == 2 ? "The planet" : map == 1 ? "Mossbrook" : "Day at the Beach") + " could not start: " + e.what(); return false; }
   }
   showGame(maps[map]); return true;
 }
 
+static void record(bool on);           // further down, with the film
 void leave() {
-  if (!ready) return; capture(false); menuOpen = false; set_.save(); if (game->onPlanet()) { game->beach.flush(); game->W.save(); } game->sound.stop(); vkDeviceWaitIdle(ctx.dev); ShowWindow(hwnd, SW_HIDE); SetFocus(parent); mouseTo(parent); ready=false; game=nullptr;
+  if (!ready) return; record(false); filmer.close(); capture(false); menuOpen = false; set_.save(); if (game->onPlanet()) { game->beach.flush(); game->W.save(); } game->sound.stop(); vkDeviceWaitIdle(ctx.dev); ShowWindow(hwnd, SW_HIDE); SetFocus(parent); mouseTo(parent); ready=false; game=nullptr;
 }
 
 void resize() { if (ready && IsWindowVisible(hwnd) && !game->cine) fit(); }
 
+// ---- the Record button and F9. What you set yourself comes back when the film ends
+static Settings kept; static int keptMode = 0; static double filmNext = 0;
+static void record(bool on) {
+  using S = Settings; if (on == filmer.on || on && filmer.busy) return; Game& G = *game;
+  if (on) {
+    const int z = (int)set_[S::RECSIZE]; const uint32_t high = Recorder::HIGH[z], w = high ? high * 16 / 9 : ctx.size.width & ~1u, h = high ? high : ctx.size.height & ~1u; if (!filmer.start(ctx, testing ? filmPlace.own : filmPlace.at, w, h, Recorder::RATE[(int)set_[S::RECRATE]])) { G.saidFilm = 8; return; }
+    G.saidFilm = 0; filmPlace.open = false; G.sound.stop(); G.take(); set_.save(); kept = set_; keptMode = picture.mode; if (set_.on(S::RECBEST)) { set_.beyond(); picture.mode = Picture::N; } set_.v[S::AUTO] = set_.v[S::VSYNC] = 0; set_.v[S::STEPS] = std::max(set_[S::STEPS], std::ceil(120.f / filmer.rate) + 1); set_.dirty = false; G.give();
+    ctx.forced = { w, h }; ctx.resized = true; filmClock = 0; for (int i = 0; i < 12; i++) G.frame(0); filmNext = now();   // what builds up over several pictures is there from the first
+  } else {
+    filmer.finish(); ctx.clean = nullptr; G.film = nullptr; set_ = kept; picture.mode = keptMode; G.give(); ctx.forced = {}; ctx.resized = true; filmClock = -1; G.saidFilm = 8; if (!testing) G.sound.start(); G.last = now();
+  }
+}
+// one picture of the film: the world moves on by exactly 1/rate s
+static void filmFrame() {
+  if (IsIconic(parent)) { Sleep(20); return; } const double dt = 1.0 / filmer.rate; Game& G = *game; if (!testing) G.control((float)dt);
+  vk::Buffer* to = filmer.next(); (set_.on(Settings::RECWORDS) ? G.film : ctx.clean) = to; const auto was = ctx.frame; filmClock += dt; G.frame(dt); ctx.clean = G.film = nullptr; if (ctx.frame == was) return;   // nothing was drawn: the window is changing
+  if (!filmer.push(G.sound)) { record(false); return; } filmNext = std::max(filmNext + dt, now() - dt); while (filmNext - now() > 0.001) Sleep(1);   // never faster than life
+  static double shown = 0; if (now() - shown > 0.5) { shown = now(); char b[160]; snprintf(b, sizeof b, "AtomicsVoxelEngine - recording, %.1f s of film", filmer.seconds()); SetWindowTextA(parent, b); }
+}
+
 bool frame() {
+  if (!testing) { if (filmer.on && in.hit[VK_ESCAPE]) { in.hit[VK_ESCAPE] = false; record(false); menuPage = Settings::RECORDPAGE; game->setMenu(true); } else if (in.hit[VK_F9] || filmAsked) { filmAsked = false; in.hit[VK_F9] = false; if (menuOpen) game->setMenu(false); record(!filmer.on); } }
+  if (filmer.on) { filmFrame(); return !wantMenu; }
+  if (game->saidFilm > 0 && !filmer.busy) game->saidFilm -= (float)std::min(now() - game->last, 0.1);
   static double shown = 0; static int n = 0; double t = now(), dt = t - game->last; game->last = t;
   if (!testing) game->control((float)std::min(dt, 0.05));
   game->frame(dt); n++;
@@ -779,8 +836,8 @@ std::string testLand(void (*pump)()) {
   G.lookAt(V[2].e,V[2].t); run(5);
   const auto plants=ctx.read(G.beach.TDR), stems=ctx.read(G.beach.INST); uint32_t grass=0, other=0; bool countsOK=true;
   Vec3 close{}; float nearest=99;
-  for (size_t k=0;k<plants.size()/4;++k) {
-    uint32_t count,verts; memcpy(&count,&plants[k*4+1],4); memcpy(&verts,&plants[k*4],4);
+  for (size_t k=0;k<120;++k) {
+    uint32_t count,verts; memcpy(&count,&plants[k*5+1],4); memcpy(&verts,&plants[k*5],4);
     if(k/3>=15 && k/3<=18) {
       grass+=count; countsOK=countsOK && (count==0 || verts>0);
       for(uint32_t i=0;i<count && i<4096u;++i){size_t at=(k*4096+i)*8; if(at+3>=stems.size())break;
@@ -964,6 +1021,9 @@ std::string testGround(void (*pump)()) {
 #include "ground_test.inc"
 #include "chop_test.inc"
 #include "field_test.inc"
+#include "forest_test.inc"
+#include "memory_test.inc"
+#include "record_test.inc"
 #include "grass_test.inc"
 #include "clime_test.inc"
 #include "fire_test.inc"

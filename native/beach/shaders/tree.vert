@@ -7,6 +7,7 @@
 #include "bodies.glsl"
 #include "fire.glsl"
 #include "field.glsl"
+invariant gl_Position;               // treecover.frag lays down the same depth, and tree.frag asks for exactly that one
 layout(location = 0) out vec3 vP; layout(location = 1) out vec3 vN; layout(location = 2) out vec2 vT; layout(location = 3) out float vO; layout(location = 4) out flat ivec2 vL; layout(location = 5) out flat vec4 vH; layout(location = 6) out float vS; layout(location = 7) out vec4 vW; layout(location = 8) out flat vec3 vB;   // vO: how open to the sky; vL: picture, kind; vH: its random numbers, height of its foot
 // a corner of square g of a tube or a sheet
 vec2 cornerOf(int v, ivec2 g) { int q = v / 6, k = v % 6; return vec2(q % g.x, q / g.x) + vec2(k == 1 || k == 2 || k == 4, k == 2 || k == 4 || k == 5); }

@@ -76,6 +76,7 @@ void main() {
     T = refract(-V, N, 1.0 / 1.333);
     for (int i = 0; i < (inWin(p) ? 3 : 1); i++) { t = clamp((P.y - sb.x) / max(-T.y, 0.15), 0.0, 8.0); pb = p + T.xz * t; sb = sandAt(pb); }
   }
+  if (MAP == 2) eFine = farK > 0.0 || inside > 0.0 || !inWin(p) || edgeOf(p) < 2.0 || s.x < PL.sea + 5.0 || LUNA;   // dry ground in the window: its height is simulated, the formula only says what grows there
   if (inside >= 1.0) lookAt(pb, vec4(sb.xyz, 1.0), V); else lookAt(p, s, V);
   vec3 dryCol = vec3(0.0), col;
   if (inside < 1.0) dryCol = sandLit(p, vec4(s.xyz, h > 0.0005 ? 1.0 : s.w), 0.0, V) * (1.0 - 0.55 * near * exp(min(rs, 0.0) / 0.015) * step(0.0002, h));

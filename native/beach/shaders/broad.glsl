@@ -58,4 +58,18 @@ vec3 stalk(Broad b, int i, float u, out float r) {   // b.fork: height, b.thick:
 const ivec2 ROD = ivec2(6, 7), LIP = ivec2(20, 12);
 int iciclesOf(int style, int d) { return PL.clime.w < 0.35 || d > 1 ? 0 : style == 9 ? (d == 0 ? 34 : 24) : style == 5 || style == 7 || style == 8 ? 0 : d == 0 ? 90 : 40; }
 int ownCorners(int style, int d) { return style == 9 ? corners(LIP) : style > 5 ? stalkCorners(style, d) : broadCorners(style, d); }
+// Corners that fall on the same place are worked out once: the index list names the first of them. The draw list (TDR) holds the commands, and from
+// word INDEX_AT on the indices: first EVERY in plain order for the plants that share nothing, then one list for each kind and detail here
+const int INDEX_AT = 1024, EVERY = 131072, LISTS = 10 * 3;
+int oneOf(int v, ivec2 g) {            // the first corner of a sheet that lies where corner v does: cornerOf in tree.vert, the other way round
+  int q = v / 6, k = v % 6; ivec2 c = ivec2(q % g.x, q / g.x) + ivec2(k == 1 || k == 2 || k == 4, k == 2 || k == 4 || k == 5), e = min(c, g - 1);
+  return 6 * (e.y * g.x + e.x) + (c.x > e.x ? (c.y > e.y ? 2 : 1) : c.y > e.y ? 5 : 0);
+}
+int oneOfMany(int v, ivec2 g) { int n = corners(g); return v / n * n + oneOf(v % n, g); }
+int listSize(int style, int d) { return ownCorners(style, d) + (d > 1 ? 0 : 90 * corners(ROD)); }   // with room for the icicles of the coldest land
+int sharedCorner(int style, int d, int v) {
+  int own = ownCorners(style, d), at = 0; if (v >= own) return own + oneOfMany(v - own, ROD); if (style == 9) return oneOf(v, LIP);
+  for (int l = 0; l < (style > 5 ? 2 : 4); l++) { ivec2 g = style > 5 ? tubeGrid(style, l, d) : boughGrid(l, d); int n = corners(g) * (l == 0 ? 1 : style > 5 ? tubesOf(style) - 1 : l == 1 ? LIMBS : l == 2 ? LIMBS * SUBS : TWIGN); if (v - at < n) return at + oneOfMany(v - at, g); at += n; }
+  int k = (v - at) % 6; return v - (k == 3 ? 3 : k == 4 ? 2 : 0);   // a card: two triangles, four corners
+}
 int allCorners(int style, int d) { return ownCorners(style, d) + iciclesOf(style, d) * corners(ROD); }

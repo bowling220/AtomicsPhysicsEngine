@@ -20,9 +20,8 @@ vec4 turn(vec4 q, vec3 a) { vec4 d = 0.5 * vec4(a, 0.0); return normalize(q + ve
 
 // noise in space, and the weathered surface of a boulder: how far it stands off the plain shape, in metres. y: metres in the body's own frame
 float n3(vec3 p) {
-  ivec3 i = ivec3(floor(p)); vec3 f = p - vec3(i); f = f * f * (3.0 - 2.0 * f);
-  #define N3(a, b, c) (float(pcg(uvec3(i + ivec3(a, b, c))).x >> 8u) / 16777216.0)
-  return mix(mix(mix(N3(0, 0, 0), N3(1, 0, 0), f.x), mix(N3(0, 1, 0), N3(1, 1, 0), f.x), f.y), mix(mix(N3(0, 0, 1), N3(1, 0, 1), f.x), mix(N3(0, 1, 1), N3(1, 1, 1), f.x), f.y), f.z);
+  ivec3 i = ivec3(floor(p)); vec3 f = p - vec3(i); f = f * f * (3.0 - 2.0 * f); uvec3 a = uvec3(i) * 1664525u + 1013904223u, b = a + 1664525u;
+  return mix(mix(mix(pcgOne(a.x, a.y, a.z), pcgOne(b.x, a.y, a.z), f.x), mix(pcgOne(a.x, b.y, a.z), pcgOne(b.x, b.y, a.z), f.x), f.y), mix(mix(pcgOne(a.x, a.y, b.z), pcgOne(b.x, a.y, b.z), f.x), mix(pcgOne(a.x, b.y, b.z), pcgOne(b.x, b.y, b.z), f.x), f.y), f.z);
 }
 // what a loose rock is made of
 const int LIMESTONE = 0, SANDSTONE = 1, BASALT = 2;

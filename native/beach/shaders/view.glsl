@@ -4,9 +4,11 @@ vec4 bil(V4 b, vec2 p) {
   vec2 q = p / DX - 0.5; ivec2 i = ivec2(floor(q)); vec2 t = q - vec2(i);
   return mix(mix(b.d[idx(i)], b.d[idx(i + ivec2(1, 0))], t.x), mix(b.d[idx(i + ivec2(0, 1))], b.d[idx(i + ivec2(1, 1))], t.x), t.y);
 }
+#include "landstore.glsl"
 // the planet's formulas at one place, worked out once however often they are asked for
 float footG = DX; vec2 eAt = vec2(1e9), wAt = vec2(1e9); vec3 eDl; Earth eHere; Sea wHere;   // footG: how fine it has to be (m)
-void earthHere(vec2 p) { if (p == eAt) return; eAt = p; eDl = stepAt(p); eHere = earthAt(eDl, footG); }
+void earthHere(vec2 p) { if (p == eAt) return; eAt = p; eDl = stepAt(p); if (!eFine && storedEarth(p, eHere)) return; eHere = earthAt(eDl, footG); }
+void earthFine(vec2 p) { if (eFine) { earthHere(p); return; } eFine = true; eAt = vec2(1e9); earthHere(p); }   // the formula itself, for rock and ice
 Sea seaHere(vec2 p) { if (p == wAt) return wHere; wAt = p; earthHere(p); wHere = seaAt(eDl, eHere, footG); return wHere; }
 vec4 sandAt(vec2 p) {                  // height, slope x, slope z, wetness
   if (inWin(p)) return bil(pc.g.DS, p);

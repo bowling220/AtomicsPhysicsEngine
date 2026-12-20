@@ -125,9 +125,11 @@ float whole(float x) { return round(x * 1048576.0) / 1048576.0; }
 
 uvec3 pcg(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
 vec3 hash3(ivec2 c, int seed) { return vec3(pcg(uvec3(c, seed)) >> 8u) / 16777216.0; }
+// the first number of pcg(v) for v whose first step (times 1664525 plus 1013904223) is done already: neighbours on a lattice share that step
+float pcgOne(uint x, uint y, uint z) { x += y * z; y += z * x; z += x * y; return float((x ^ x >> 16u) + (y ^ y >> 16u) * (z ^ z >> 16u) >> 8u) / 16777216.0; }
 float vnoise(vec2 p) {
-  ivec2 i = ivec2(floor(p)); vec2 f = p - vec2(i); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash3(i, 0).x, hash3(i + ivec2(1, 0), 0).x, f.x), mix(hash3(i + ivec2(0, 1), 0).x, hash3(i + ivec2(1, 1), 0).x, f.x), f.y);
+  ivec2 i = ivec2(floor(p)); vec2 f = p - vec2(i); f = f * f * (3.0 - 2.0 * f); uvec2 a = uvec2(i) * 1664525u + 1013904223u, b = a + 1664525u; const uint z = 1013904223u;
+  return mix(mix(pcgOne(a.x, a.y, z), pcgOne(b.x, a.y, z), f.x), mix(pcgOne(a.x, b.y, z), pcgOne(b.x, b.y, z), f.x), f.y);
 }
 float pnoise(vec2 p, int per) {        // the same, repeating every `per` units along the shore
   ivec2 i = ivec2(floor(p)); vec2 f = p - vec2(i); f = f * f * (3.0 - 2.0 * f); int a = (i.y + 1000 * per) % per, b = (a + 1) % per;

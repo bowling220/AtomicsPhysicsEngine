@@ -83,6 +83,7 @@ vec4 craters(ivec3 I, vec3 q, float f, uint seed) {
   return r;
 }
 struct Earth { float y; vec3 g; float m; vec3 mg; float near, calm; vec2 flow; float dune; };
+bool eFine = true;                   // false: only the shape of the land is wanted (m, mg, climate), not its last few centimetres (y, g, eF)
 float eO[7], eF[4], eBroad, eTuft;     // the noise the last call of earthAt worked out, each already faded by seen(): octaves 0 to 6, then O_FINE to O_FINE + 3. What follows at the same place takes it from here
 // the great craters: where (from the moon's middle) and how wide against the moon's radius. A flat floor, a steep wall in steps, a peak in the middle; the first seven are young and threw bright streaks far over the land
 const int GREAT = 14; const vec4 GREATS[GREAT] = vec4[](vec4(0.3928031, 0.9179325, -0.0557287, 0.1640379), vec4(-0.5385133, 0.7494317, 0.3851695, 0.0473186), vec4(0.0903765, 0.6266818, -0.7740168, 0.0820189), vec4(0.7317730, 0.5011141, 0.4619447, 0.0347003), vec4(-0.9206504, 0.3454828, 0.1817815, 0.1356467), vec4(0.6076446, 0.1343485, -0.7827634, 0.0599369), vec4(-0.1989706, 0.1358773, 0.9705401, 0.0283912), vec4(-0.6976649, -0.1260910, -0.7052409, 0.1041009), vec4(0.8922973, -0.1266816, 0.4333098, 0.0394322), vec4(-0.8770683, -0.3749702, 0.3002474, 0.0694006), vec4(0.6032677, -0.5634746, -0.5644151, 0.1924290), vec4(0.0128231, -0.6665674, 0.7453344, 0.0441640), vec4(-0.5661709, -0.8124997, -0.1389057, 0.0914826), vec4(0.3675535, -0.9190331, -0.1424172, 0.0315457));   // the same numbers stand in planet.h
@@ -167,7 +168,7 @@ Earth earthAt(vec3 dl, float foot) {
     float dy = (fallShape(y0 + E, uv.x, uv.y, b1, b2, top, run) - o.y) / E, du = (fallShape(y0, uv.x + E, uv.y, b1, b2, top, run) - o.y) / E, dv = (fallShape(y0, uv.x, uv.y + E, b1, b2, top, run) - o.y) / E; o.g = o.g * dy + (PL.fall[3 * fi + 1].xyz * du + PL.fall[3 * fi + 2].xyz * dv) * PL.R; o.near = max(o.near, 0.35 * smoothstep(12.0, 5.0, abs(uv.y)) * step(0.0, uv.x));
   }
   o.m = o.y; o.mg = o.g; float L = smoothstep(1.0, 6.0, o.y); float A[4] = float[](0.60 * L, 0.03 + 0.14 * L, 0.08, 0.015 + 0.01 * L);
-  eF[1] = eF[2] = eF[3] = 0.0; for (int k = 0; k < 4; k++) { float s = seen(O_FINE + k, foot); if (s <= 0.0) break; vec4 n = k < 1 ? f0 : planetNoise(O_FINE + k, dl); eF[k] = n.x * s; n *= A[k] * s * (k < 1 ? crag : 1.0); o.y += n.x; o.g += n.yzw; }
+  eF[1] = eF[2] = eF[3] = 0.0; if (eFine || o.y < ICE + 3.0) for (int k = 0; k < 4; k++) { float s = seen(O_FINE + k, foot); if (s <= 0.0) break; vec4 n = k < 1 ? f0 : planetNoise(O_FINE + k, dl); eF[k] = n.x * s; n *= A[k] * s * (k < 1 ? crag : 1.0); o.y += n.x; o.g += n.yzw; }
   if (WORN && o.y < ICE && raw > -22.0 + 10.0 * on[5].x) { if (raw <= 0.0) eClime = climeOf(dl); if (eClime.w + 0.10 * on[6].x > 0.6) { eIce = ICE - o.y; o.y = o.m = ICE; o.g = o.mg = vec3(0.0); o.dune = o.calm = o.near = 0.0; } }   // lakes, rivers and the edge of the sea in the cold land are ice, and ice is ground: planet.h has the same
   return o;
 }
@@ -190,10 +191,12 @@ vec2 farmCell(vec3 dl, out ivec2 whole) {
   vec2 f = floor(c); whole = PL.farmI.zw + ivec2(f); return c - f;
 }
 struct Farm { float in_; int crop; vec2 at; float edge, seed; };   // how much this is farmland; what grows; metres from the corner of the plot; metres to its edge; a number of the plot
-float farmIn(vec4 c, float g, float y, float grade) { return (1.0 - c.x) * (1.0 - c.y) * (1.0 - c.z) * (1.0 - c.w) * smoothstep(10.0, 13.0, y) * (1.0 - smoothstep(55.0, 70.0, y)) * (1.0 - smoothstep(-0.10, 0.05, g)) * (1.0 - smoothstep(0.13, 0.20, grade)); }
+// farming country: a few broad valleys far apart. Everywhere else the land is left alone (rural in planet.h)
+float ruralOf(float broad, float local) { return smoothstep(0.16, 0.28, 0.62 * broad + 0.52 * local); }
+float farmIn(vec4 c, float g, float y, float grade) { return ruralOf(eO[3], eO[4]) * (1.0 - c.x) * (1.0 - c.y) * (1.0 - c.z) * (1.0 - c.w) * smoothstep(10.0, 13.0, y) * (1.0 - smoothstep(55.0, 70.0, y)) * (1.0 - smoothstep(-0.10, 0.05, g)) * (1.0 - smoothstep(0.13, 0.20, grade)); }
 Farm farmOf(vec3 dl, vec4 c, float g, float y, float grade) {
   Farm f; f.crop = -1; f.at = vec2(0.0); f.edge = f.seed = 0.0; f.in_ = LUNA || MAP != 2 || y < 10.0 || y > 70.0 ? 0.0 : farmIn(c, g, y, grade); if (f.in_ < 0.02) { f.in_ = 0.0; return f; }
-  ivec2 w; vec2 r = farmCell(dl, w); ivec2 P = w / ivec2(PLOT); uint h = phash(phash(uint(P.x) * 0x9e3779b9u) ^ phash(uint(P.y) + 0x85ebca6bu) ^ uint(2 * PL.farmI.x + PL.farmI.y)), k = h & 255u; f.crop = k < 76u ? 0 : k < 112u ? 1 : k < 160u ? 2 : k < 190u ? 3 : 4; f.seed = float(h >> 8 & 1023u) / 1023.0;
+  ivec2 w; vec2 r = farmCell(dl, w); ivec2 P = w / ivec2(PLOT); uint h = phash(phash(uint(P.x) * 0x9e3779b9u) ^ phash(uint(P.y) + 0x85ebca6bu) ^ uint(2 * PL.farmI.x + PL.farmI.y)), k = h & 255u; if ((h >> 18 & 255u) < 96u) { f.in_ = 0.0; return f; } f.crop = k < 76u ? 0 : k < 112u ? 1 : k < 160u ? 2 : k < 190u ? 3 : 4; f.seed = float(h >> 8 & 1023u) / 1023.0;
   f.at = (vec2(w - P * ivec2(PLOT)) + r) * SQUARE; vec2 e = min(f.at, PLOT * SQUARE - f.at); f.edge = min(e.x, e.y); return f;
 }
 float tramAt(Farm f) { float x = mod(f.at.x - 5.0, 14.5) - 7.25; return smoothstep(0.34, 0.20, abs(abs(x) - 0.95)) * smoothstep(1.0, 3.0, f.edge); }   // the tracks of a tractor
@@ -204,6 +207,12 @@ vec3 cropAlb(Farm f, float foot) {
   if (f.crop == 0) c = vec3(0.335, 0.245, 0.098) * (0.92 + 0.16 * k); else if (f.crop == 1) c = mix(soil * 0.9 + vec3(0.02, 0.03, 0.01), vec3(0.175, 0.112, 0.290), smoothstep(0.25, 0.65, k)); else if (f.crop == 2) c = mix(soil, vec3(0.075, 0.135, 0.032), smoothstep(0.15, 0.70, k)); else if (f.crop == 3) c = soil * (0.62 + 0.62 * k); else c = vec3(0.285, 0.225, 0.120) * (0.88 + 0.24 * k);
   if (f.crop != 4) c = mix(c, soil, 0.75 * tramAt(f) * clamp(1.5 - foot, 0.0, 1.0)); return c * tone;
 }
+// woods: how many of the places for a tree are taken. planet.h has the same sums and plants the trees
+float woodsFrom(vec4 c, float g, float rural, float y) {
+  float m = (1.0 - c.x) * smoothstep(7.0 - 4.5 * c.y - 3.5 * c.z, 9.0 - 5.0 * c.y - 4.0 * c.z, y) * (1.0 - smoothstep(170.0, 250.0, y));
+  float wild = (1.0 - c.y) * (1.0 - c.z); return m * (0.0045 * wild + 0.0112 * c.z + 0.30 * wild * smoothstep(-0.24, 0.16, g - 0.75 * rural) + 0.195 * c.z * smoothstep(0.10, 0.46, g) + c.y * (0.16 + 0.22 * smoothstep(-0.35, 0.35, g)));
+}
+float woodsHere(float y) { return y < 2.0 ? 0.0 : woodsFrom(eClime, eO[5] + 0.5 * eO[6], ruralOf(eO[3], eO[4]), y); }   // right after earthAt for that place
 void strataAt(vec3 dl, float foot, Earth e, float grade, out vec3 top, out vec3 deep) {
   if (LUNA) { eBroad = 0.0; eTuft = -9.0; top = vec3(0.0, 0.05 + 0.40 * smoothstep(0.40, 0.75, grade) + 0.35 * smoothstep(0.5, 1.2, eFresh), 0.0); deep = vec3(0.0, 0.35, 0.0); return; }   // dust that lies like dry sand, with stones in it
   float y = e.y, sp = seen(O_PEBBLE, foot), pebble = sp > 0.0 ? planetNoise(O_PEBBLE, dl).x * sp : 0.0, sb = seen(O_BROAD, foot), broad = sb > 0.0 ? planetNoise(O_BROAD, dl).x * sb : 0.0, shingle = smoothstep(0.30, 0.79, pebble + 0.17 * broad);
@@ -224,19 +233,14 @@ void strataAt(vec3 dl, float foot, Earth e, float grade, out vec3 top, out vec3 
   { float white = smoothstep(0.35, 0.75, w_.w) * smoothstep(0.061, 0.5, y); gravel *= 1.0 - 0.95 * white * (1.0 - bare); }
   if (high > 0.0) { mud *= 1.0 - high; gravel *= 1.0 - high; moss *= 1.0 - high; }
   if (y > 10.0 && y < 70.0) { Farm f = farmOf(dl, w_, eO[5] + 0.5 * eO[6], e.m, grade); float k = f.in_ * (1.0 - e.near); if (k > 0.0) { float green = f.crop == 4 ? 0.50 : f.crop == 0 ? 0.16 : f.crop == 3 ? 0.0 : 0.06; k = smoothstep(0.40, 0.60, k) * smoothstep(0.5, 1.3, f.edge); mud = mix(mud, 0.97 - green, k); moss = mix(moss, green, k); gravel *= 1.0 - k; } }   // ploughed soil, with grass under the hedges
+  { float wood = smoothstep(0.05, 0.20, woodsHere(y)) * (1.0 - lush) * (1.0 - arid) * (1.0 - high); if (wood > 0.0) { float m = moss * mix(1.0, 0.22 + 0.78 * smoothstep(-0.10, 0.30, 0.55 * tuft + 0.45 * drain + 0.15 * broad), wood); mud += moss - m; moss = m; } }   // under trees: moss in islands, dead leaves between them
   top = vec3(mud, gravel, moss) * 0.999; float soil = min(1.0, mud + moss), pg = 0.12 + 0.5 * gravel + 0.15 * shingle; deep = vec3(max(soil, 0.15 * land) * (1.0 - pg), pg, 0.0) * 0.999;
 }
 vec3 strataDepth(vec3 top, vec3 deep, float d) {
   if (d <= 0.015) return top; float left = top.z * (1.0 - smoothstep(0.015, 0.045, d)); vec3 soil = vec3(top.x + top.z - left, top.y, left); return mix(soil, deep, smoothstep(0.25, 0.65, d));
 }
 
-// woods: how many of the places for a tree are taken. planet.h has the same sums and plants the trees
-float woodsFrom(vec4 c, float g, float y) {
-  float m = (1.0 - c.x) * smoothstep(7.0 - 4.5 * c.y - 3.5 * c.z, 9.0 - 5.0 * c.y - 4.0 * c.z, y) * (1.0 - smoothstep(170.0, 250.0, y));
-  return m * (0.0016 + 0.0096 * c.z + (0.095 + 0.10 * c.z) * smoothstep(0.26 - 0.16 * c.z, 0.62 - 0.16 * c.z, g) + c.y * (0.16 + 0.22 * smoothstep(-0.35, 0.35, g)));
-}
-float woodsAt(vec3 dl, float foot, float y) { return y < 2.0 ? 0.0 : woodsFrom(climeOf(dl), planetNoise(5, dl).x * seen(5, foot) + 0.5 * planetNoise(6, dl).x * seen(6, foot), y); }
-float woodsHere(float y) { return y < 2.0 ? 0.0 : woodsFrom(eClime, eO[5] + 0.5 * eO[6], y); }   // the same right after earthAt for that place
+float woodsAt(vec3 dl, float foot, float y) { return y < 2.0 ? 0.0 : woodsFrom(climeOf(dl), planetNoise(5, dl).x * seen(5, foot) + 0.5 * planetNoise(6, dl).x * seen(6, foot), ruralOf(planetNoise(3, dl).x, planetNoise(4, dl).x), y); }
 float treesGone(float far, float steep) { far *= 550.0 / pc.g.opt[4].z; return max(smoothstep(470.0, 550.0, far), smoothstep(290.0, 340.0, far) * smoothstep(0.60, 0.80, steep)); }   // 1: no single trees drawn at this distance, the ground has their colour instead
 
 // ---- the ocean: swell from the open sea that turns towards every coast, slows, rises and breaks there

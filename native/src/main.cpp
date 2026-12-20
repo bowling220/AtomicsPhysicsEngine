@@ -1076,7 +1076,7 @@ static bool rmbDrag = false, edGrab = false;
 static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   if (testRun && (m == WM_KILLFOCUS || m == WM_INPUT || (m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) || (m >= WM_KEYFIRST && m <= WM_KEYLAST))) return DefWindowProcW(h, m, w, l);
   switch (m) {
-  case WM_CLOSE: running = false; return 0;
+  case WM_CLOSE: running = false; beachmap::closing(); return 0;
   case WM_SIZE: winW = std::max(1, (int)LOWORD(l)); winH = std::max(1, (int)HIWORD(l)); beachmap::resize(); return 0;
   case WM_KILLFOCUS: memset(keys, 0, sizeof keys); if (captured) setCapture(false); return 0;
   case WM_INPUT: {

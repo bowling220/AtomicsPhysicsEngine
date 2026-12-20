@@ -6,7 +6,7 @@
 struct Grit { float t; vec3 n, alb; float gloss, deep; };   // how far along the ray, the way its surface faces, colour, shine when wet, how deep below the ground's surface
 const mat3 GRIT_TURN = mat3(0.7384, 0.5230, -0.4258, -0.6157, 0.7822, -0.1068, 0.2772, 0.3411, 0.8982);   // the lattice stands askew, so its rows do not show
 bool gritInGround = true;              // pieces ask the ground at their own middle how high it is and what it is made of; on a body they use the values of this pixel
-vec3 gritMade, gritSun;
+vec3 gritMade, gritSun = vec3(0.0, 1.0, 0.0);
 uvec3 gritHash(ivec3 c, uint seed) { return pcg(uvec3(c + 500000) + uvec3(seed, seed * 3u, seed * 7u)); }
 vec3 unit3(uvec3 h) { return vec3(h >> 8u) / 16777216.0; }
 
@@ -17,10 +17,14 @@ vec3 pebbleColour(vec3 h, vec3 x) {
   return c * (0.72 + 0.36 * n + 0.20 * m);
 }
 
+#include "relief.glsl"
+#include "moss.glsl"
+float leafFall = 0.0;                // how much of the loose earth here is dead leaves, as it is under trees
+
 // how many of the cells of a layer hold a stone, a clod, a leaf, or the litter that lies in sand
 vec4 gritShare(int size, vec3 m) {
   float sand = max(0.0, 1.0 - m.x - m.y - m.z);
-  return vec4((size == 0 ? 0.72 : 0.86) * smoothstep(0.02, 0.50, m.y), (size == 0 ? 0.16 : size == 1 ? 0.36 : size == 2 ? 0.62 : 0.88) * smoothstep(0.05, 0.6, m.x), (size < 2 ? 0.0 : size == 2 ? 0.24 : 0.50) * smoothstep(0.30, 0.75, m.z), (size == 0 ? 0.003 : size == 1 ? 0.009 : size == 2 ? 0.020 : 0.032) * sand);
+  return vec4((size == 0 ? 0.72 : 0.86) * smoothstep(0.02, 0.50, m.y) * (1.0 - 0.75 * leafFall), (size == 0 ? 0.16 : size == 1 ? 0.36 : size == 2 ? 0.62 : 0.88) * smoothstep(0.05, 0.6, m.x), (size < 2 ? 0.0 : size == 2 ? 0.03 : 0.06) * smoothstep(0.30, 0.75, m.z), (size == 0 ? 0.003 : size == 1 ? 0.009 : size == 2 ? 0.020 : 0.032) * sand);
 }
 // One layer. P: a point on the ground, V: towards the eye, N0: the ground's own slope there, cell: how big the lattice is,
 // most: the share of cells that can hold a piece here, shade: only ask whether anything is in the way
@@ -37,7 +41,7 @@ bool gritLayer(vec3 P, vec3 V, vec3 N0, float cell, int size, float most, bool s
         deep /= cell; here = deep > -0.10 * r;
         uvec3 a2 = pcg(a + 29u); vec3 f = unit3(a2), z = unit3(pcg(a2 + 41u)); int kind; vec3 axes = vec3(1.0, 0.80, 0.62); float cut = 1.0;   // 0 stone, 1 clod, 2 leaf, 3 straw, 4 shell
         float u = h.x; vec4 q4 = gritShare(size, made); float S = q4.x, C = q4.y, L = q4.z, B = q4.w * (0.2 + 1.8 * smoothstep(0.45, 0.75, vnoise(w.xz * 0.9 + 31.0)));
-        if (u < S) { kind = 0; cut = f.x < 0.25 ? 1.0 : mix(0.50, 0.80, f.y); axes = vec3(1.0, mix(0.66, 0.95, z.y), mix(0.46, 0.80, z.z)); } else if (u < S + C) { kind = f.x < 0.07 ? 3 : f.x < 0.16 ? 0 : 1; cut = kind == 0 ? 0.70 : 0.62; } else if (u < S + C + L) kind = f.x < 0.10 ? 3 : 2; else if (u < S + C + L + B) kind = size > 1 && f.x < 0.40 ? 4 : f.x < 0.52 ? 3 : 0; else here = false;
+        if (u < S) { kind = 0; cut = f.x < 0.25 ? 1.0 : mix(0.50, 0.80, f.y); axes = vec3(1.0, mix(0.66, 0.95, z.y), mix(0.46, 0.80, z.z)); } else if (u < S + C) { kind = f.x < 0.07 ? 3 : f.x < 0.16 ? 0 : f.y < leafFall ? 2 : 1; cut = kind == 0 ? 0.70 : 0.62; } else if (u < S + C + L) kind = f.x < 0.10 ? 3 : 2; else if (u < S + C + L + B) kind = size > 1 && f.x < 0.40 ? 4 : f.x < 0.52 ? 3 : 0; else here = false;
         if (here) {
           if (kind == 1) axes = vec3(1.0, 0.88, 0.80); else if (kind == 2) axes = vec3(1.0, 0.55, 0.10); else if (kind == 3) axes = vec3(1.0, 0.085, 0.085); else if (kind == 4) axes = vec3(1.0, 0.75, 0.16);
           mat3 T = rot(normalize(vec4(f - 0.5, z.x - 0.47))); vec3 R = r * axes, p = (q * T) / R, v = (d * T) / R; float A = dot(v, v), B2 = dot(p, v), D = B2 * B2 - A * (dot(p, p) - 1.0);
@@ -49,7 +53,7 @@ bool gritLayer(vec3 P, vec3 V, vec3 N0, float cell, int size, float most, bool s
               if (shade) return true;
               vec3 x = p + v * t0; if (g.t > t0 * cell - up) {
                 got = true; g.t = t0 * cell - up; g.n = normalize(transpose(GRIT_TURN) * (T * (n / R))); g.deep = max(g.t * dot(V, N0), 0.0) / cell; g.gloss = kind == 0 ? 1.0 : kind == 2 ? 0.5 : 0.15; vec3 k3 = unit3(pcg(a2 + 977u)); if (made.y < 0.2 && u >= S) k3.x *= 0.62;   // hardly any dark stones lie in sand
-                g.alb = kind == 0 ? pebbleColour(k3, x) : kind == 1 ? DIRT * (0.62 + 0.75 * k3.y) * mix(vec3(0.95, 1.0, 1.08), vec3(1.12, 0.98, 0.84), k3.x) * (0.75 + 0.5 * n3(x * 4.0 + k3 * 30.0)) : kind == 2 ? (k3.x < 0.16 ? mix(vec3(0.16, 0.115, 0.045), vec3(0.24, 0.19, 0.075), k3.y) : mix(vec3(0.095, 0.130, 0.036), vec3(0.190, 0.215, 0.066), k3.y)) : kind == 3 ? mix(vec3(0.25, 0.185, 0.10), vec3(0.44, 0.35, 0.21), k3.y) : mix(vec3(0.62, 0.56, 0.48), vec3(0.72, 0.60, 0.52), k3.y) * (0.85 + 0.15 * sin(length(x.xy - vec2(0.9, 0.0)) * 34.0));
+                g.alb = kind == 0 ? pebbleColour(k3, x) : kind == 1 ? DIRT * (0.62 + 0.75 * k3.y) * mix(vec3(0.95, 1.0, 1.08), vec3(1.12, 0.98, 0.84), k3.x) * (0.75 + 0.5 * n3(x * 4.0 + k3 * 30.0)) : kind == 2 ? (leafFall > 0.0 ? mix(mix(vec3(0.085, 0.050, 0.026), vec3(0.215, 0.125, 0.052), k3.y), vec3(0.260, 0.190, 0.085), smoothstep(0.75, 1.0, k3.x)) : k3.x < 0.16 ? mix(vec3(0.16, 0.115, 0.045), vec3(0.24, 0.19, 0.075), k3.y) : mix(vec3(0.095, 0.130, 0.036), vec3(0.190, 0.215, 0.066), k3.y)) : kind == 3 ? mix(vec3(0.25, 0.185, 0.10), vec3(0.44, 0.35, 0.21), k3.y) : mix(vec3(0.62, 0.56, 0.48), vec3(0.72, 0.60, 0.52), k3.y) * (0.85 + 0.15 * sin(length(x.xy - vec2(0.9, 0.0)) * 34.0));
                 if (kind == 2) g.n = normalize(g.n + 1.6 * N0);   // a leaf lets light through
                 if (kind < 2) { vec3 y = x * 6.0 + k3 * 50.0; g.n = normalize(g.n + (vec3(n3(y), n3(y + 17.0), n3(y + 39.0)) - 0.5) * (kind == 1 ? 1.3 : 0.40)); }
               }
@@ -88,17 +92,17 @@ void sandGrains(vec3 P, vec3 V, vec3 N0, float wet, inout vec3 alb, inout vec3 N
 void soilLook(vec3 P, vec3 V, vec3 N0, vec3 m, float wet, inout vec3 alb, inout vec3 N, inout float open, inout float sun, inout float gloss) {
   float grit = max(0.0, 1.0 - m.x - m.y - m.z), near = clamp(1.6 - px * 90.0, 0.0, 1.0), mid = clamp(1.6 - px * 18.0, 0.0, 1.0); vec4 w = vec4(grit, m);
   if (grit < 0.985) {                  // what lies between the pieces
-    vec3 c1 = DIRT, c2 = STONE, c3 = MOSS, t1 = vec3(0.0), t3 = vec3(0.0); vec4 hi = vec4(0.5); float o1 = 1.0, o3 = 1.0;
+    vec3 c1 = DIRT, c2 = STONE, c3 = MOSS, t1 = vec3(0.0), t3 = vec3(0.0); vec4 hi = vec4(0.5); float o1 = 1.0, o3 = 1.0, s3 = 1.0;
     if (mid > 0.0) {
       if (m.x > 0.01) { float a = n3(P * 9.0), b = n3(P * 37.0), c = near > 0.0 ? n3(P * 170.0) : 0.5; const float e = 0.006; hi.y = 0.25 + 0.5 * a + 0.25 * b; c1 *= mix(1.0, 0.55 + 0.40 * a + 0.30 * b + 0.35 * c * near + 0.15 * (1.0 - near), mid); c1 *= 1.0 - 0.35 * near; o1 = mix(1.0, 0.60 + 0.5 * b, near); t1 = mid * 1.5 * (b - vec3(n3((P + vec3(e, 0, 0)) * 37.0), n3((P + vec3(0, e, 0)) * 37.0), n3((P + vec3(0, 0, e)) * 37.0))); if (near > 0.0) t1 += near * (vec3(c, n3(P * 170.0 + 31.0), n3(P * 170.0 + 57.0)) - 0.5) * 0.9; }
-      if (m.z > 0.01) { const float e = 0.010; float a = n3(P * 7.0), b = n3(P * 23.0), u = 0.6 * a + 0.4 * b; hi.w = 0.35 + 0.65 * u; t3 = 1.8 * mid * (b - vec3(n3((P + vec3(e, 0, 0)) * 23.0), n3((P + vec3(0, e, 0)) * 23.0), n3((P + vec3(0, 0, e)) * 23.0))); c3 = mix(MOSS, mix(vec3(0.044, 0.066, 0.018), vec3(0.094, 0.116, 0.034), smoothstep(0.25, 0.8, u)), mid) * mix(1.0, 0.75 + 0.5 * n3(P * 190.0), near); o3 = mix(1.0, 0.55 + 0.6 * u, mid); }
+if (m.z > 0.01) { Moss g = mossAt(P, V, N0, 1.0, wet); hi.w = 0.30 + 0.70 * g.high; t3 = mid * (g.n / max(dot(g.n, N0), 0.35) - N0); c3 = mix(MOSS, g.alb, mid); o3 = mix(1.0, g.open, mid); s3 = g.sun; }
       vec4 k = w * (0.25 + hi); float top = max(max(k.x, k.y), max(k.z, k.w)); w = max(k - top + 0.16 + 0.25 * (1.0 - mid), 0.0) * step(0.005, w);   // the higher one covers the other, so edges are ragged, not blurred
       w = mix(vec4(grit, m), w / max(w.x + w.y + w.z + w.w, 1e-5), smoothstep(0.0, 0.5, mid));   // and back to a plain mix where that is too fine to see
       c2 = mix(STONE, vec3(0.15, 0.125, 0.095) * (0.7 + 0.6 * n3(P * 90.0)), clamp(1.8 - px * 70.0, 0.0, 1.0));
     }
     float wide = clamp(1.6 - px * 1.2, 0.0, 1.0); if (wide > 0.0) { c3 *= 1.0 + wide * (0.5 * vnoise(P.xz * 0.7 + 4.0) - 0.25); c1 *= 1.0 + wide * (0.36 * vnoise(P.xz * 0.8) - 0.18); c2 *= 1.0 + wide * (0.30 * vnoise(P.xz * 2.1 + 8.0) + 0.20 * vnoise(P.xz * 0.6) - 0.25); }
     w /= max(w.x + w.y + w.z + w.w, 1e-5); float covered = MAP == 2 ? smoothstep(0.015, 0.09, 1.0 - grit) : 1.0; w = mix(vec4(1, 0, 0, 0), w, covered);
-    alb = alb * w.x + c1 * w.y + c2 * w.z + c3 * w.w; N = normalize(N0 + (N - N0) * w.x + (t1 - N0 * dot(t1, N0)) * w.y + (t3 - N0 * dot(t3, N0)) * w.w); open *= w.x + o1 * w.y + w.z + o3 * w.w; gloss *= w.x;
+    alb = alb * w.x + c1 * w.y + c2 * w.z + c3 * w.w; N = normalize(N0 + (N - N0) * w.x + (t1 - N0 * dot(t1, N0)) * w.y + (t3 - N0 * dot(t3, N0)) * w.w); open *= w.x + o1 * w.y + w.z + o3 * w.w; sun *= 1.0 - w.w + s3 * w.w; gloss *= w.x;
   }
   if (px > 0.030 || LUNA) return;
   const float CELL[4] = float[](0.050, 0.028, 0.0165, 0.0095); gritMade = m; vec3 a0 = alb, n0 = N; float op0 = open, gl0 = gloss; vec3 S = gritSun;

@@ -260,3 +260,24 @@ The owner's reference is Olivier St-Laurent's engine (C++, Vulkan, GLSL, no file
 - **Driftwood** (36) is a LOG that sleeps: the same trunk as a palm's (`logCorner` in `palm.glsl`), with its own thickness and skin (`Palm::drift`, size + 10 in `RK[1].w`). The first blow of the axe, the laser, a blast, a hand or a step against it makes it a body (`touchDrift` in `powers.inc`, `wakeDrift` in `power.comp`, deed 12); `Wood::cuts` remembers that it is gone. From then on `chop()` cuts it anywhere, it floats and it burns.
 - **Farmland** lies 10 to 70 m up on gentle green land without woods (`farm` in `planet.h`, `farmOf` in `planetground.glsl`: change both). A plot is 12 by 16 squares of the table of trees. Wheat, lavender, young green, ploughed soil or stubble with bales; hedges stand on the edges, with a gap to get in. The crops are the blades of the grass, sown in rows by `tree.comp`; far off `cropAlb` gives their colour.
 - Check: `--beach-shot terrain drift [beach] [fields]`.
+
+## Recording (2026-12-20, evening)
+
+Esc menu, page Record, or F9. `native/beach/recorder.h` films what is played: every picture moves the world on by exactly one frame of the film, however
+long it takes to draw, so the game runs slower and the film never stutters (24 to 120 frames a second, up to 4K, with sound). "Beyond Max" sets everything
+that is accuracy or distance to the end of its slider for the film only (`Settings::beyond`). ffmpeg does the encoding and has to be installed or lie beside
+the program. The box "Save to" chooses the folder; it is remembered in `saves/recordings.txt`. `--beach-shot terrain record` films twice and checks the files
+with ffprobe. The scene is never drawn at 3840 x 2160 exactly: the driver hangs there (`vk::Context::choose`).
+
+## Status (2026-12-20, later): forests, moss, relief, less repeated work
+
+- **Forests** cover nearly half of the mild land (`woodsFrom` in `planetground.glsl`, `Wood::density` in `planet.h`: the same sums); farming country is about 4 % of it, in a few broad valleys (`rural`). Oak, fir and birch stands, ferns under them, leaves and moss on the ground.
+- **Relief** (`relief.glsl`): `RELIEF` follows the view into a height written as an expression, `RELIEFSUN` follows the sun out of it. Bark, driftwood and moss (`moss.glsl`) use both; fallen leaves are six layers that slide past each other. It costs only where it can be seen: the number of steps is fixed and the caller fades it out with distance.
+- **Plants are drawn twice**: `treecover.frag` lays down depth and does the cutting out, `tree.frag` colours only what is left in front (depth equal). `gl_Position` is `invariant` for that.
+- **Shared corners**: plants are drawn with an index list that `tree.comp` (k = 9) writes once after the draw commands in `TDR`. A plant with another grid of corners needs its place in `sharedCorner` and `listSize` (`broad.glsl`); one with more than 131072 corners needs a larger `EVERY`.
+- **The land's answers are kept** (`landstore.glsl`): climate, forest, slope and nearness to water, in half-metre cells round you, filled by `lit.comp` (k = 5). `surface.frag` sets `eFine = false` on dry ground in the window, and `earthHere` then reads the grid. Rock, ice and everything near the sea call `earthFine`, the formula itself. Something new that needs `eF`, `eHere.y` or the ice must do so too.
+- **Loading**: Windows took the window for dead while the shaders were made, and closed the game. The main thread now answers Windows and draws how far it is, and what is ready is saved every half minute.
+- **Memory**: `--beach-shot terrain memory` plays the same round 24 times (travel, blasts, window sizes, pictures). Nothing grows. `Context::held` is the graphics memory in use.
+- `--beach-shot terrain forest`: shares, pictures and times; `forest quick`: two places at every picture size.
+
+What holds the code back, most important first: the land's formulas exist twice, in C++ and GLSL, and are kept the same by hand; source lines of a thousand characters and more, which make every change risky; minutes of shader building after each change, because every shader includes nearly everything; `assets/beach/trees.bin` (243 MB) is loaded for a few plants not yet grown by code; the older OpenGL engine is still built but cannot be reached from the menu.

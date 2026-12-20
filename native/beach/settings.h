@@ -10,12 +10,13 @@ struct Settings {
     GRAVITY, WAVES, SPEED, SOAK, SLOPE, DUST, BOUNCE, STEPS, BLAST, THROW,
     BRIGHT, CONTRAST, COLOUR, WARM, VIGNETTE, CLOUDCOVER, DAYSPEED,
     VOLUME, MOUSE, INVERT, SHAKE, SHOWFPS,
-    WEATHER, WIND, RAINQ, FLASHES, COUNT
+    WEATHER, WIND, RAINQ, FLASHES,
+    RECRATE, RECSIZE, RECBEST, RECWORDS, COUNT
   };
-  enum Page { PICTURE, DETAIL, DISTANCE, PHYSICS, LOOK, WEATHERPAGE, CONTROLS, SHOWCASE, POWERPAGE, PAGES };
+  enum Page { PICTURE, DETAIL, DISTANCE, PHYSICS, LOOK, WEATHERPAGE, CONTROLS, SHOWCASE, POWERPAGE, RECORDPAGE, PAGES };
   enum Kind { SLIDER, WHOLE, CHECK, PERCENT, CHOICE };
   static constexpr int LEVELS = 6; static constexpr const char* LEVEL[LEVELS] = { "Potato", "Low", "Medium", "High", "Ultra", "Max" };
-  static constexpr const char* PAGE[PAGES] = { "Picture", "Detail", "Distance", "Physics", "Look", "Weather", "Sound & mouse", "Showcase", "Powers" };
+  static constexpr const char* PAGE[PAGES] = { "Picture", "Detail", "Distance", "Physics", "Look", "Weather", "Sound & mouse", "Showcase", "Powers", "Record" };
   struct Def { const char *key, *name; Page page; Kind kind; float lo, hi, normal; bool graded; float level[LEVELS]; };
   static constexpr Def D[COUNT] = {
     { "scale", "3D render scale", PICTURE, PERCENT, 0.25f, 2, 0.77f, true, { 0.40f, 0.50f, 0.67f, 0.77f, 1, 1.5f } },
@@ -76,6 +77,11 @@ struct Settings {
     { "wind", "Wind strength (x)", WEATHERPAGE, SLIDER, 0, 3, 1, false, {} },
     { "rain_drops", "Raindrops drawn", WEATHERPAGE, WHOLE, 0, 40000, 14000, true, { 2000, 5000, 9000, 14000, 22000, 36000 } },
     { "flashes", "Lightning flashes", WEATHERPAGE, CHECK, 0, 1, 1, false, {} },
+
+    { "record_rate", "Frames a second", RECORDPAGE, CHOICE, 0, 3, 2, false, {} },
+    { "record_size", "Size of the film", RECORDPAGE, CHOICE, 0, 3, 1, false, {} },
+    { "record_best", "Beyond Max: more detail than the game can play", RECORDPAGE, CHECK, 0, 1, 1, false, {} },
+    { "record_words", "Film the writing on the screen too", RECORDPAGE, CHECK, 0, 1, 0, false, {} },
   };
   static constexpr const char* SKIES[5] = { "Changes by itself", "Clear", "Cloudy", "Rain", "Storm" };
   // the simulated ground on the planet, square, in cells of 5 cm: whole steps of 128 cells (6.4 m), 768 (38.4 m) to 1536 (76.8 m)
@@ -87,6 +93,8 @@ struct Settings {
   Settings() { for (int i = 0; i < COUNT; i++) v[i] = D[i].normal; }
   float operator[](int i) const { return v[i]; } bool on(int i) const { return v[i] > 0.5f; }
   void preset(int l) { for (int i = 0; i < COUNT; i++) if (D[i].graded) v[i] = D[i].level[l]; dirty = true; }
+  // for a film, where a picture may take as long as it likes: everything that is accuracy or distance goes as far as it can, past Max. What is taste stays
+  void beyond() { preset(LEVELS - 1); for (int i : { SCALE, SHADOWS, AOQ, REFLECTQ, RAYSQ, CLOUDQ, GROUND, VIEW, MESH, TREES, GRASS, BUSHES, RAINQ, STEPS }) v[i] = D[i].hi; }
   int level() const { for (int l = 0; l < LEVELS; l++) { bool same = true; for (int i = 0; i < COUNT && same; i++) if (D[i].graded) same = std::fabs(v[i] - D[i].level[l]) < 0.006f * std::max(1.f, D[i].hi - D[i].lo); if (same) return l; } return -1; }   // -1: your own mixture
   void normal(Page p) { for (int i = 0; i < COUNT; i++) if (D[i].page == p) v[i] = D[i].normal; dirty = true; }
   void load(const std::wstring& f) {

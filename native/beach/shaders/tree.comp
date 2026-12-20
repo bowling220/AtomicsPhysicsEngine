@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Plants on the GPU. k = 1: the shadow map of the trees, once per position of the sun. k = 2: empty the lists. k = 3: trees, k = 4: bushes and
+// Plants on the GPU. k = 1: the shadow map of the trees, once per position of the sun. k = 2: empty the lists. k = 9: the index lists. k = 3: trees, k = 4: bushes and
 // ferns, k = 5: grass and flowers: what is in view goes into the list of its mesh, with as much detail as its size on screen needs.
 #include "common.glsl"
 #include "tree.glsl"
@@ -10,9 +10,9 @@
 #include "fire.glsl"
 #include "field.glsl"
 layout(local_size_x = 64) in;
-bool inView(vec3 c, float r) { vec3 d = c - pc.g.cam; float z = dot(d, pc.g.fwd); return z > -r && abs(dot(d, pc.g.right)) * pc.g.fx < z + r * (1.0 + pc.g.fx) && abs(dot(d, pc.g.up)) * pc.g.fy < z + r * (1.0 + pc.g.fy); }
+bool inView(vec3 c, float r) { vec3 d = c - pc.g.cam; float z = dot(d, pc.g.fwd); return z > -r && abs(dot(d, pc.g.right)) * pc.g.fx < z + r * sqrt(1.0 + pc.g.fx * pc.g.fx) && abs(dot(d, pc.g.up)) * pc.g.fy < z + r * sqrt(1.0 + pc.g.fy * pc.g.fy); }   // a ball against the planes of what the camera sees
 void add(Plant t, int detail) {
-  int m = t.kind * 3 + detail; uint n = atomicAdd(pc.g.TDR.d[4 * m + 1], 1u); if (n >= uint(SLOTS)) { atomicAdd(pc.g.TDR.d[4 * m + 1], 0xFFFFFFFFu); return; }
+  int m = t.kind * 3 + detail; uint n = atomicAdd(pc.g.TDR.d[5 * m + 1], 1u); if (n >= uint(SLOTS)) { atomicAdd(pc.g.TDR.d[5 * m + 1], 0xFFFFFFFFu); return; }
   uint at = 2u * (uint(m * SLOTS) + n); pc.g.INST.d[at] = vec4(t.p, t.size); float hot = 0.0; if (MAP == 2 && t.wood > 0) for (int k = 0; k < int(PL.fire.w); k++) if (int(PL.burn[k].x) == t.wood) { hot = 1000.0 * float(k + 1); break; }
   pc.g.INST.d[at + 1u] = vec4(t.yaw + 10.0 * float(t.cut + 1) + hot, t.h);
 }
@@ -29,8 +29,13 @@ void main() {
     }
     return;
   }
+  if (pc.k == 9u) {                    // once, at the start: the index lists
+    int n = int(gl_GlobalInvocationID.x), i = n, l = 0; if (n < EVERY) { pc.g.TDR.d[INDEX_AT + n] = uint(n); return; }
+    for (i -= EVERY; l < LISTS && i >= listSize(l / 3, l % 3); l++) i -= listSize(l / 3, l % 3); if (l == LISTS) return;
+    pc.g.TDR.d[INDEX_AT + n] = uint(sharedCorner(l / 3, l % 3, i)); pc.g.TDR.d[INDEX_AT - 1] = 1u; return;
+  }
   if (pc.k == 2u) {
-    int m = int(gl_GlobalInvocationID.x); if (m < KINDS * 3) { pc.g.TDR.d[4 * m] = fineGrass(m/3) ? uint(grassVertices(m%3)) : palm(m / 3) ? uint(palmCorners(m % 3)) : broad(m / 3) ? uint(allCorners(m / 3 - 26, m % 3)) : laid(m / 3) ? uint(fieldCorners(m / 3, m % 3)) : uint(meshOf(m / 3, m % 3).y); pc.g.TDR.d[4 * m + 1] = 0u; pc.g.TDR.d[4 * m + 2] = 0u; pc.g.TDR.d[4 * m + 3] = uint(m * SLOTS); }
+    int m = int(gl_GlobalInvocationID.x); if (m < KINDS * 3) { pc.g.TDR.d[5 * m] = fineGrass(m/3) ? uint(grassVertices(m%3)) : palm(m / 3) ? uint(palmCorners(m % 3)) : broad(m / 3) ? uint(allCorners(m / 3 - 26, m % 3)) : laid(m / 3) ? uint(fieldCorners(m / 3, m % 3)) : uint(meshOf(m / 3, m % 3).y); pc.g.TDR.d[5 * m + 1] = 0u; pc.g.TDR.d[5 * m + 2] = 0u; if (broad(m / 3)) { uint at = uint(EVERY); for (int i = 0; i < m - 78; i++) at += uint(listSize(i / 3, i % 3)); pc.g.TDR.d[5 * m + 2] = at; } pc.g.TDR.d[5 * m + 3] = 0u; pc.g.TDR.d[5 * m + 4] = uint(m * SLOTS); }
     if (m == 0 && !MOSS_TREES) pc.g.ST.d[14] = vec4(0,0,0,1e3);
     if (m == 0 && MAP == 2) {
       vec4 best = vec4(0.0, 0.0, 0.0, 1e3); ivec2 c = ivec2(floor(pc.g.cam.xz / TREE_CELL)); for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) for (int k = 0; k < 2; k++) { Plant t = woodAt(woodCell(c + ivec2(x, z)) + k); if (t.kind < 0 || !trunked(t.kind)) continue; if (t.cut >= 0 && PL.cuts[t.cut].z >= 1.0 && PL.cuts[t.cut].y * palmOf(t.kind, t.h, t.size).H < 0.5) continue; float r = trunkOf(t.kind) * t.size, d = distance(t.p.xz, pc.g.cam.xz) - r; if (d < best.w) best = vec4(t.p.xz, r, d); }
@@ -85,10 +90,12 @@ void main() {
   if (low) {
     // Short tufts on dry patches; leave bare earth and water visible between them.
     bool dune = MAP == 2 && moss < 0.42; if (moss < (MAP == 2 ? 0.10 + 0.18 * h.z : 0.30 + 0.25 * h.z) || t.h.z > (MAP == 2 ? 0.34 + 0.46 * smoothstep(0.25, 0.65, patch_) : 0.17 + 0.30 * smoothstep(0.35, 0.75, patch_)) + 0.08 * bank) return;
+    if (MAP == 2 && h.y > 0.22 && y > SEA() + 6.0 && woodsAt(chartStep(p), 1.0, y - SEA()) > 0.07 + 0.06 * h.x) return;   // little grass in the shade of a wood: there the moss shows
     t.kind = 15 + min(3,int(h.z * 4.0)); t.size *= mix(0.68, 1.00, max(bank * 0.55, patch_)); if (MAP == 2) t.size *= dune ? 2.4 + 0.8 * h.x : 1.15 + 1.15 * smoothstep(0.30, 0.75, vnoise(p / 9.0 + 5.0)) * smoothstep(0.42, 0.75, moss);   // tall dune grass; in fields long and short grass by turns
   } else {
-    if (moss + gravel * 0.3 < (MAP == 2 ? 0.45 : 0.3) || t.h.z > (MAP == 2 ? 0.30 : 0.16) + 0.30 * smoothstep(0.45, 0.7, patch_) + 0.35 * bank + 0.12 * smoothstep(70.0, 90.0, p.x)) return; float r = h.z; t.kind = r < (MAP == 2 ? 0.16 : 0.13) ? (MAP == 2 ? 31 : 10) : r < (MAP == 2 ? 0.16 : 0.24) ? 11 : r < 0.52 ? 12 : r < 0.74 ? 13 : r < 0.86 ? 14 : 23; if (bank > 0.3 && t.kind == 23) t.kind = 12;
-    if (MAP == 2 && woodsAt(chartStep(p), 1.0, y - SEA()) < 0.03) { if (y < SEA() + 5.0) return; float f = vnoise(p / 7.0 + 51.0) + 0.5 * (r - 0.5); t.kind = h.x < 0.012 ? 31 : f < 0.35 ? 19 : f < 0.52 ? 20 : f < 0.66 ? 21 : f < 0.74 ? 22 : 14; if (t.kind >= 19) t.size *= t.kind == 21 ? 0.62 : t.kind == 22 ? 0.85 : 1.25; } else if (MAP == 2 && t.h.x > 0.36) return;   // the open field: clover and flowers in drifts
+    float shade = MAP == 2 ? smoothstep(0.05, 0.18, woodsAt(chartStep(p), 1.0, y - SEA())) : 0.0; if (moss + gravel * 0.3 + 0.5 * shade < (MAP == 2 ? 0.45 : 0.3) || t.h.z > (MAP == 2 ? 0.30 : 0.16) + 0.30 * smoothstep(0.45, 0.7, patch_) + 0.35 * bank + 0.12 * smoothstep(70.0, 90.0, p.x)) return; float r = h.z; t.kind = r < (MAP == 2 ? 0.16 : 0.13) ? (MAP == 2 ? 31 : 10) : r < (MAP == 2 ? 0.16 : 0.24) ? 11 : r < 0.52 ? 12 : r < 0.74 ? 13 : r < 0.86 ? 14 : 23; if (bank > 0.3 && t.kind == 23) t.kind = 12;
+    if (shade > 0.5 && t.kind == 31 && h.y > 0.40) t.kind = 12 + int(h.y * 4.9) % 3;   // under trees more ferns than bushes
+    if (MAP == 2 && shade < 0.01) { if (y < SEA() + 5.0) return; float f = vnoise(p / 7.0 + 51.0) + 0.5 * (r - 0.5); t.kind = h.x < 0.012 ? 31 : f < 0.35 ? 19 : f < 0.52 ? 20 : f < 0.66 ? 21 : f < 0.74 ? 22 : 14; if (t.kind >= 19) t.size *= t.kind == 21 ? 0.62 : t.kind == 22 ? 0.85 : 1.25; } else if (MAP == 2 && t.h.x > 0.50) return;   // the open field: clover and flowers in drifts
   }
   if (!low && !out_ && scorchAt(p).y > 0.5) return;   // burnt
   t.size *= (1.0 - smoothstep(reach * 0.82, reach, far)) * few;

@@ -113,10 +113,36 @@ vec3 climeTint(vec3 m, float y, vec4 c) {
 }
 vec3 flatColour(vec3 m) { return SANDC * max(0.0, 1.0 - m.x - m.y - m.z) + DIRT * m.x + STONE * m.y + MOSS * m.z; }
 #include "grit.glsl"
+// how damp and shady a place is: what moss needs. y: metres over the sea
+float mossDamp(vec2 p, float y) {
+  if (MAP != 2 || LUNA || y < 2.5 || y > 260.0 || PL.alt > 4000.0) return 0.0; earthHere(p); vec4 c = eClime; float wood = smoothstep(0.03, 0.18, woodsHere(y));
+  return clamp(0.12 + 0.78 * wood + 0.45 * max(c.y, c.z) + 0.50 * eHere.near, 0.0, 1.0) * (1.0 - c.x) * (1.0 - 0.85 * smoothstep(0.3, 0.7, c.w)) * smoothstep(2.5, 5.0, y) * smoothstep(260.0, 170.0, y);
+}
 // the same on something you hold or that lies on a thing: y, N and V are turned into its own frame, so the pieces turn with it
 void soilOn(mat3 R, vec3 y, vec3 V, vec3 m, float wet, out vec3 alb, inout vec3 N, out float open) {
   gritInGround = false; gritSun = pc.g.sun * R; vec3 n0 = N * R, n = n0, v = V * R; float sun = 1.0, shine = 0.0, glint = 0.0; alb = SANDC; open = 1.0;
   if (m.x + m.y + m.z < 0.98) sandGrains(y, v, n0, wet, alb, n, open, glint); soilLook(y, v, n0, m, wet, alb, n, open, sun, shine); open *= 0.55 + 0.45 * sun; N = normalize(R * n); gritInGround = true;
+}
+// Dead leaves on the floor of a wood: six layers of them, each leaf with its own shape, curl and colour. Every layer lies a few
+// millimetres above the next, so they shift against each other as you move, and each throws its shadow on those below
+float leafEdge(vec2 d, vec3 e, float len) {   // how far inside the leaf, in cells: oak, beech, birch, and a stalk
+  float s = d.y / len * 0.5 + 0.5, wide = len * (e.y < 0.45 ? 0.52 * sqrt(max(s, 0.0)) * (1.0 - s) * 2.4 * (1.0 + 0.30 * cos(s * 25.0)) : e.y < 0.8 ? 0.50 * sqrt(max(4.0 * s * (1.0 - s), 0.0)) * (1.05 - 0.35 * s) : 0.95 * sqrt(max(s, 0.0)) * (1.0 - s) * 1.6), in_ = s <= 0.0 || s >= 1.0 ? -0.05 : wide - abs(d.x);
+  return s < 0.06 && s > -0.22 ? max(in_, 0.012 - abs(d.x)) : in_;
+}
+void leafLitter(vec2 p, vec3 V, vec3 S, float much, inout vec3 alb, inout vec3 N, inout float open) {
+  const float LEAF = 0.078; float fine = clamp(1.8 - px / 0.011, 0.0, 1.0); vec3 far = vec3(0.088, 0.058, 0.034) * (0.75 + 0.50 * vnoise(p * 2.3)) * (0.85 + 0.30 * vnoise(p * 11.0)); if (much < 0.02) return;
+  vec3 c0 = mix(far, vec3(0.052, 0.036, 0.024) * (0.6 + 0.8 * vnoise(p * 60.0)), fine); float o0 = mix(1.0, 0.45, fine), hold = smoothstep(0.10, 0.55, much); vec3 n0 = N; const float GAP = 0.0065; vec2 p0 = p, eye = slideOf(N, V).xz * GAP, lit = (dot(N, S) > 0.05 ? slideOf(N, S).xz * GAP : vec2(0.0)) - eye;
+  if (fine > 0.0) for (int k = 0; k < 6; k++) {
+    p = p0 - eye * float(5 - k); float t = 1.1 * float(k) + 0.4, cs = cos(t), sn = sin(t); vec2 q = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) / LEAF + vec2(0.37, 0.71) * float(k); ivec2 c = ivec2(floor(q)); vec3 h = hash3(c, 981 + k), e = hash3(c, 991 + k), w = hash3(c, 1001 + k); if (w.z > 0.25 + 0.75 * much) continue;
+    vec2 d = fract(q) - 0.5 - (h.xy - 0.5) * 0.22; float a = h.z * 6.2832; d = vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y); vec2 l = vec2(cs * lit.x - sn * lit.y, sn * lit.x + cs * lit.y) * 1.4 / LEAF; l = d + vec2(cos(a) * l.x - sin(a) * l.y, sin(a) * l.x + cos(a) * l.y); l.x += 1.4 * (w.x - 0.5) * l.y * l.y; d.x += 1.4 * (w.x - 0.5) * d.y * d.y; float len = 0.30 + 0.09 * e.x, s = d.y / len * 0.5 + 0.5;
+    float in_ = leafEdge(d, e, len);
+    float foot = px / LEAF, cov = clamp(in_ / max(foot, 0.004) + 0.5, 0.0, 1.0), shade = 0.30 * smoothstep(-0.085, 0.0, in_) + 0.42 * smoothstep(-0.020, 0.020, leafEdge(l, e, len)); c0 *= 1.0 - shade * (1.0 - cov); if (cov <= 0.0) continue;
+    vec3 tone = e.z < 0.34 ? mix(vec3(0.105, 0.058, 0.030), vec3(0.175, 0.098, 0.046), w.y) : e.z < 0.62 ? mix(vec3(0.205, 0.130, 0.066), vec3(0.290, 0.195, 0.105), w.y) : e.z < 0.84 ? mix(vec3(0.058, 0.038, 0.025), vec3(0.092, 0.060, 0.036), w.y) : e.z < 0.96 ? vec3(0.215, 0.098, 0.034) : vec3(0.330, 0.225, 0.060);
+    float rib = smoothstep(0.022 + foot, 0.0, abs(d.x)), vein = smoothstep(0.30, 0.0, abs(fract(s * 7.0 + abs(d.x) / len * 2.2) - 0.5) * 2.0) * 0.5; tone *= (0.70 + 0.06 * float(k)) * (1.0 + 0.30 * rib - 0.18 * vein * clamp(1.5 - foot * 20.0, 0.0, 1.0)) * (0.85 + 0.3 * vnoise(q * 9.0));
+    vec2 bend = vec2(d.x / len * (w.x - 0.25) * 2.2 + (e.x - 0.5) * 0.7, (e.y - 0.5) * 0.7); bend = vec2(cos(a) * bend.x + sin(a) * bend.y, -sin(a) * bend.x + cos(a) * bend.y); bend = vec2(cs * bend.x + sn * bend.y, -sn * bend.x + cs * bend.y);
+    c0 = mix(c0, tone, cov); n0 = normalize(mix(n0, normalize(N + vec3(bend.x, 0.0, bend.y)), cov)); o0 = mix(o0, 0.55 + 0.09 * float(k), cov);
+  }
+  alb = mix(alb, c0, hold); N = normalize(mix(N, n0, hold)); open = mix(open, o0, hold);
 }
 // wind ripples: long gentle backs and short steep fronts, on lines that wander and run together. Height in metres
 float rippleAt(vec2 p) { float a = vnoise(p * 1.3), b = vnoise(p * 3.7 + 13.0), ph = p.x * 58.0 + 9.0 * a + 2.6 * b + 1.3 * sin(p.y * 6.0 + 5.0 * a), u = ph + 0.55 * sin(ph); return 0.0042 * (0.5 + 0.5 * sin(u)) * (0.55 + 0.9 * vnoise(p * vec2(5.0, 1.6) + 40.0)); }
@@ -131,9 +157,9 @@ void bedrock(vec3 o, float rock, float wet, inout vec3 alb, inout vec3 N) {
   float mid = clamp(1.6 - px * 14.0, 0.0, 1.0), fine = clamp(1.5 - px * 120.0, 0.0, 1.0); vec3 w = o + 0.35 * vec3(n3(o * 1.3), 0.0, n3(o * 1.3 + 7.0)); float bed = w.y * 2.3 + 0.8 * n3(o * 0.7), line = abs(fract(bed) - 0.5) * 2.0, layer = hash3(ivec2(int(floor(bed)), 3), 9).x, broad = n3(o * 2.1), pits = n3(o * 13.0);
   float crack = smoothstep(0.90, 0.99, line) * mid + smoothstep(0.06, 0.0, abs(n3(vec3(w.x * 1.6, w.y * 0.5, w.z * 1.6)) - 0.5)) * 0.25 * mid;
   vec3 c = mix(vec3(0.33, 0.305, 0.27), vec3(0.50, 0.435, 0.345), 0.6 * layer + 0.4 * broad) * (0.72 + 0.30 * broad + 0.30 * pits) * (1.0 - 0.55 * min(crack, 1.0)); if (fine > 0.0) { vec3 g = vec3(pcg(uvec3(ivec3(floor(o / 0.006)) + 4000000)) >> 8u) / 16777216.0; c *= mix(1.0, g.x < 0.12 ? 0.5 : g.x > 0.9 ? 1.5 : 1.0, 0.7 * fine); }
-  float moss = smoothstep(0.60, 0.80, 0.6 * n3(o * 1.9 + 20.0) + 0.4 * n3(o * 8.0) + 0.50 * (N.y - 0.35)) * (0.35 + 0.65 * mid); c = mix(c, MOSS * (0.8 + 0.8 * pits), 0.8 * moss);
+  Moss g = mossAt(o, normalize(pc.g.cam - o - vec3(0.0, PL.sea, 0.0)), N, mossWant(o, N.y, 0.75), wet);
   float h = 0.16 * n3(o * 4.0) + 0.05 * pits; vec3 dx = dFdx(o), dy = dFdy(o), q1 = cross(dy, N), q2 = cross(N, dx); float det = dot(dx, q1); vec3 gr = clamp((q1 * dFdx(h) + q2 * dFdy(h)) * sign(det) / max(abs(det), 1e-7), -1.2, 1.2);   // the bumps tilt the light: slope of h from the pixels beside this one
-  alb = mix(alb, c, rock); N = normalize(mix(N, normalize(N - gr * (0.3 + 0.7 * mid) + vec3(0, 1, 0) * 0.35 * (line - 0.5) * mid), rock));
+  vec3 N0 = N; alb = mix(alb, mix(c, g.alb * g.open, g.cover), rock); N = normalize(mix(N, normalize(N - gr * (0.3 + 0.7 * mid) + vec3(0, 1, 0) * 0.35 * (line - 0.5) * mid), rock)); N = normalize(mix(N, g.n, rock * g.cover));
 }
 #include "rock.glsl"
 // ---- marks people cut. Nine of them round the place are blended, so no squares show
@@ -156,7 +182,7 @@ void fallenPetals(vec2 p, float y, inout vec3 alb, inout vec3 N) {
   if (fine < 1.0) alb = mix(alb, C, thick * 0.55 * (1.0 - fine)); if (fine > 0.0) for (int k = 0; k < 2; k++) { vec2 q = p / 0.019 + float(k) * vec2(0.37, 0.61) * 7.0; ivec2 c = ivec2(floor(q)); vec3 h = hash3(c, 941 + k), e = hash3(c, 951 + k); if (h.z > thick * 1.3) continue; vec2 d = fract(q) - 0.5 - (h.xy - 0.5) * 0.35; float a = e.x * 6.2832; d = vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y); d.y *= 1.45; float l = length(d) + 0.10 * max(0.0, d.x) * (1.0 - 4.0 * abs(d.y)); if (l < 0.34) { alb = mix(alb, C * (0.80 + 0.35 * e.y), fine); N = normalize(N + vec3(e.y - 0.5, 0.0, e.z - 0.5) * 0.5 * fine); } }
 }
 #include "ice.glsl"
-bool icy(vec2 p, float y) { if (MAP != 2 || LUNA || PL.clime.w < 0.2 || y > PL.sea + ICE + 1.2 || y < PL.sea - 1.35) return false; earthHere(p); return eIce > 0.0; }
+bool icy(vec2 p, float y) { if (MAP != 2 || LUNA || PL.clime.w < 0.2 || y > PL.sea + ICE + 1.2 || y < PL.sea - 1.35) return false; earthFine(p); return eIce > 0.0; }
 struct Look { vec3 alb, N; float open, between, gloss, glint; }; Look look; bool haveLook = false;
 // everything fine about the ground at p that does not depend on the light: call it once for a pixel, then sandLit for the same place
 void lookAt(vec2 p, vec4 s, vec3 V) {
@@ -172,7 +198,8 @@ void lookAt(vec2 p, vec4 s, vec3 V) {
   alb = SANDC * (0.88 + 0.24 * vnoise(p * 0.9)) * mix(1.0, 0.90 + 0.20 * n3(P3 * 13.0), fine) * (1.06 - 0.14 * crest);
   if (earth < 0.985 && px < 0.03 && !LUNA && snow0 < 0.9) { if (fine > 0.0) { float a = n3(P3 * 55.0); N += 0.35 * fine * (1.0 - 0.6 * wet) * (a - vec3(n3((P3 + vec3(0.004, 0, 0)) * 55.0), a, n3((P3 + vec3(0, 0, 0.004)) * 55.0))); } sandGrains(P3, V, normalize(N), wet, alb, N, open, glint); }
   float up_ = MAP == 2 ? s.x - PL.sea : 0.0, snow = MAP == 2 ? snowHere(up_) : 0.0; if (MAP == 2 && !LUNA) { vec4 c = PL.clime; soilLate = climeTint(made, up_, c); petalsOn = c.z; } if (snow > 0.0) { alb = mix(alb, SNOWC * 1.18 * (0.97 + 0.05 * h1.z * grain), snow); vec2 w = s.yz + driftSlope(p) * smoothstep(0.7, 0.2, length(s.yz)); if (fine > 0.0) w += 0.10 * fine * (vec2(vnoise(p * 90.0), vnoise(p * 90.0 + 50.0)) - 0.5); N = normalize(mix(N, normalize(vec3(-w.x, 1.0, -w.y)), snow)); glint *= 1.0 - snow; gloss *= 1.0 - snow; }
-  if (earth > 0.015 || px < 0.012 && snow < 0.5 && !LUNA) { gritSun = S; soilLook(P3, V, N0, made, wet, alb, N, open, between, gloss); }
+  if (earth > 0.015 || px < 0.012 && snow < 0.5 && !LUNA) { gritSun = S; leafFall = 0.0; if (MAP == 2 && !LUNA && up_ > 5.0 && PL.alt < 4000.0) { earthHere(p); leafFall = 0.92 * smoothstep(0.04, 0.16, woodsHere(up_)) * (1.0 - eClime.x); } float much = leafFall * (made.x + 0.10 * made.z); if (much < 0.55) soilLook(P3, V, N0, made, wet, alb, N, open, between, gloss); else { N = N0; gloss = 0.0; }   // leaves that hide all the ground: no need to know what lies under them
+    if (much > 0.0) { leafLitter(p, V, S, much, alb, N, open); between = mix(between, 1.0, smoothstep(0.10, 0.55, much)); } }
   alb *= mix(soilLate, vec3(1.0), snow); if (petalsOn > 0.2 && snow < 0.5 && px < 0.05) fallenPetals(p, s.x, alb, N);
   look = Look(alb, N, open, between, gloss, glint); haveLook = true;
 }
@@ -186,9 +213,10 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {   // s: from sandAt(); depth
   else { alb = mix(flatColour(made) * (0.80 + 0.40 * vnoise(p * 6.0)) * mix(1.0, 0.8 + 0.4 * h2.z, fine), SNOWC, snow); N = normalize(vec3(-g.x, 1.0, -g.y) + vec3(h2.x - 0.5, 0.0, h2.y - 0.5) * 0.4 * fine); }   // seen in a mirror or through a drop: plain
   float rock = 0.0; if (MAP == 2 && PL.falls.x > 0) { vec3 dl = stepAt(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) { rock = fallRock(uv, dl) * smoothstep(0.9, 0.5, abs(fallBend(uv.x, uv.y)) < 2.0 && uv.x < -0.5 ? 0.5 : 0.0); if (inWin(p)) rock *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (rock > 0.0) { bedrock(vec3(p.x, s.x - PL.sea, p.y), rock, wet, alb, N); earth = max(earth, rock); } } }
   if (MAP == 2 && !LUNA && up_ > (WORN ? 8.0 : 18.0) && PL.alt < 4000.0) { earthHere(p); float r = cragOf(up_, length(chartSlope(eHere.mg)) + 0.25 * (vnoise(p * 0.35) - 0.5)); if (inWin(p)) r *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w); if (r > 0.0) { float lie = snow * smoothstep(0.35, 0.75, N.y + 0.5 * (vnoise(p * 1.1) - 0.5)); vec3 was = alb, n0 = N; N = normalize(mix(N, normalize(vec3(-s.y, 1.0, -s.z)), r)); open = mix(open, 1.0, r); if (OLDROCK) bedrock(vec3(p.x, up_, p.y), r, wet, alb, N); else {
-    vec3 c, Nr = normalize(vec3(-s.y, 1.0, -s.z)); float o; strataAt(eDl, footG, eHere, length(chartSlope(eHere.mg)), c, c); rockFace(eDl, normalize(PL.N + eDl), up_, footG, Nr, c, o);
+    earthFine(p); vec3 c, Nr = normalize(vec3(-s.y, 1.0, -s.z)); float o; strataAt(eDl, footG, eHere, length(chartSlope(eHere.mg)), c, c); rockFace(eDl, normalize(PL.N + eDl), up_, footG, Nr, c, o);
     float fine_ = clamp(1.6 - px * 16.0, 0.0, 1.0); if (fine_ > 0.0) { vec3 x = vec3(p.x, 1.5 * up_, p.y); float i1, e1, f2 = clamp(1.5 - px * 60.0, 0.0, 1.0); vec4 m1 = blocks(ivec3(0), x / 0.36, 0x51u, i1, e1), m2 = latNoise(ivec3(0), x / 0.07, 1.0, 0x52u), m3 = latNoise(ivec3(0), x / 0.8, 1.0, 0x53u); vec3 gm = 0.22 * m1.yzw + 0.12 * f2 * m2.yzw + 0.10 * m3.yzw; Nr = normalize(Nr - fine_ * (gm - Nr * dot(Nr, gm)));
       c *= 1.0 + fine_ * (0.24 * (i1 - 0.5) + 0.14 * f2 * m2.x + 0.12 * m3.x) + 0.35 * grain * (h1.z - 0.5); o *= 1.0 - 0.40 * fine_ * smoothstep(0.25, 0.0, m1.x) * max(e1, 0.0) * 2.0; }   // hand-sized breaks and grains, close up
+    if (px < 0.05) { vec3 x = vec3(p.x, up_, p.y); float want = mossWant(x, Nr.y, 0.8 * mossDamp(p, up_)); if (want > 0.01) { gritSun = pc.g.sun; Moss g_ = mossAt(x, V, Nr, want, wet); g_.cover *= smoothstep(0.05, 0.03, px); c = mix(c, g_.alb, g_.cover); Nr = normalize(mix(Nr, g_.n, g_.cover)); o = mix(o, g_.open * (0.5 + 0.5 * g_.sun), g_.cover); } }
     alb = mix(alb, c, r); N = normalize(mix(N, Nr, r)); open = mix(open, o, r); }
   alb = mix(alb, was, 0.85 * lie); N = normalize(mix(N, n0, 0.6 * lie)); earth = max(earth, r); rock = max(rock, r); between = mix(between, 1.0, r); gloss *= 1.0 - r; } }
   if (MAP == 0 && abs(p.x - DISC_TARGET.x) < DISC_TARGET_RADIUS + 0.12) {
@@ -278,11 +306,13 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
       alb = mix(alb, (n3(o * 3.1 + 80.0) > 0.72 ? vec3(0.38, 0.235, 0.075) : vec3(0.33, 0.335, 0.265)) * (0.75 + 0.5 * pits), 0.6 * li);
       alb = mix(alb, alb * vec3(0.40, 0.46, 0.34), 0.75 * smoothstep(0.50, 0.10, up + 0.35 * (broad - 0.5)) * smoothstep(-1.5, -0.2, up));
       if (!LUNA && PL.clime.w > 0.3 && inWinBy(P.xz, 0.0, 0.0)) { float lies = smoothstep(0.50, 0.72, N.y + 0.35 * (broad - 0.5) + 0.2 * (blot - 0.5)) * smoothstep(0.3, 0.6, PL.clime.w) * (1.0 - clean) * step(0.2, size); alb = mix(alb, SNOWC * 1.15, lies); }   // snow on its back
+      if (size > 0.10 && px < 0.08) {  // moss, in the stone's own frame, so it turns with it
+        float damp = mossDamp(P.xz, up) * (1.0 - clean) * smoothstep(0.10, 0.22, size); vec3 ln = soil0 * R; if (damp > 0.0) { gritSun = pc.g.sun * R; Moss g = mossAt(o, V * R, ln, mossWant(o, ln.y, damp), b.wet); alb = mix(alb, g.alb * (0.45 + 0.55 * g.open) * (0.50 + 0.50 * g.sun), g.cover); N = normalize(mix(N, R * g.n, g.cover)); } }
     }
     shine = 0.03;
   } else if (b.type == LOG) {          // a piece of a palm: bark round it, fibres where it was cut
     bool drift = pc.g.RK.d[id * 12 + 1].w > 9.0; float u = propT.x, s = propT.y, bare = 0.0; vec3 n = N; if (propOn == 6) { bare = length(propN) - 1.0; N = n = normalize(R * propN); } else { u = atan(y.z, y.y) / 6.2832 + 0.5; s = y.x; bare = step(0.97, abs(x.x)); }
-    float open = 1.0; if (drift) driftLook(n, R[0], u, s, pc.g.RK.d[id * 12 + 1].x, alb, N, open); else barkLook(n, R[0], u, s, pc.g.RK.d[id * 12 + 1].x, alb, N, open); alb *= 0.6 + 0.4 * open; bare = smoothstep(0.25, 0.75, bare); if (bare > 0.0) { alb = mix(alb, drift ? ringWood(y, smoothstep(0.4, 0.9, abs(dot(n, R[0])))) : woodLook(y, smoothstep(0.4, 0.9, abs(dot(n, R[0]))), b.r.y), bare); N = normalize(mix(N, n, bare)); } shine = 0.02;
+    float open = 1.0; if (drift) driftLook(n, V, R[0], u, s, pc.g.RK.d[id * 12 + 1].x, alb, N, open); else barkLook(n, V, R[0], u, s, pc.g.RK.d[id * 12 + 1].x, alb, N, open); alb *= (0.6 + 0.4 * open) * (0.55 + 0.45 * reliefSun); bare = smoothstep(0.25, 0.75, bare); if (bare > 0.0) { alb = mix(alb, drift ? ringWood(y, smoothstep(0.4, 0.9, abs(dot(n, R[0])))) : woodLook(y, smoothstep(0.4, 0.9, abs(dot(n, R[0]))), b.r.y), bare); N = normalize(mix(N, n, bare)); } shine = 0.02;
   } else if (b.type == DISC) {
     float r = length(x.xz), aa = max(0.012, px / b.r.x);
     float stripe = 1.0 - smoothstep(0.024, 0.024 + aa, abs(r - 0.72));

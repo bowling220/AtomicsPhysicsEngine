@@ -9,6 +9,7 @@ namespace beachmap {
 bool loaded(int map);                                                                          // it has been started in this run
 bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::string& err, int map = 0);   // map 0: Day at the Beach, 1: Mossbrook, 2: the planet. Show it (and start it the first time)
 void leave();                                                                              // hide it, stop its clock and its sound
+void closing();                                                                           // the engine's window is being closed: stop loading
 void resize();                                                                             // the engine's window changed size
 bool frame();                                                                              // one frame; false: the player asked for the menu
 std::string testSurf(void (*pump)());

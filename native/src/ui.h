@@ -271,4 +271,13 @@ in vec2 vUV; in vec4 vC; uniform sampler2D uTex, uCards; out vec4 o; void main()
     if (h && mPressed) { v = (v + (mx > x + bw / 2 ? 1 : (int)opts.size() - 1)) % (int)opts.size(); ch = true; }
     cy += lineH + 8; return ch;
   }
+  // a box that opens into a list under itself and pushes what follows down. True when one was picked
+  bool dropdown(const char* name, int& v, const std::vector<std::string>& opts, bool& open) {
+    text((float)cx, (float)cy, name, SOFT.r, SOFT.g, SOFT.b); const float x = float(cx + labelW), w = float(cw - labelW), h = float(lineH + 4); const bool on = over(x, cy - 2.f, w, h); bool picked = false;
+    round(x, cy - 2.f, w, h, { 0.07f, 0.10f, 0.14f }, 0.85f); edge(x, cy - 2.f, w, h, on || open ? ACCENT : LINE); text(x + 8, (float)cy, opts[std::clamp(v, 0, (int)opts.size() - 1)].c_str(), WHITE.r, WHITE.g, WHITE.b); text(x + w - 16, (float)cy, open ? "-" : "+", ACCENT.r, ACCENT.g, ACCENT.b);
+    const bool press = mPressed; if (on && press) open = !open; cy += lineH + 5; if (!open || on && press) { cy += 3; return false; }
+    round(x, cy - 2.f, w, h * opts.size(), { 0.05f, 0.075f, 0.105f }, 0.95f);
+    for (int i = 0; i < (int)opts.size(); i++) { const float y = cy - 2.f; const bool here = over(x, y, w, h); if (here) rect(x + 1, y, w - 2, h, ACCENT.r, ACCENT.g, ACCENT.b, 0.22f); const Col c = i == v ? ACCENT : here ? WHITE : SOFT; text(x + 8, (float)cy, opts[i].c_str(), c.r, c.g, c.b); if (here && press) { v = i; picked = true; } cy += lineH + 4; }
+    edge(x, cy - 2.f - h * opts.size(), w, h * opts.size(), LINE); if (press) open = false; cy += 4; return picked;
+  }
 };
