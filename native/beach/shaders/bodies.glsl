@@ -8,9 +8,6 @@ const int BUCKET = 8, CUP = 9, STICK = 10;         // hollow: grains, water and 
 bool isBin(int t) { return t == BUCKET || t == CUP; }
 int propOf(int t) { return t == CAN ? 0 : t == SHOVEL ? 1 : t == BUCKET ? 2 : t == CUP ? 3 : t == STICK ? 4 : t == CRATE ? 5 : -1; }   // which stored mesh it has
 const int DISC_SLOT = 97;
-const vec2 DISC_TARGET = vec2(35.0, 12.0);
-const float DISC_TARGET_RADIUS = 1.2;
-float discTargetDistance(vec2 p) { vec2 d = p - DISC_TARGET; d.y -= LENZ * round(d.y / LENZ); return length(d); }
 struct Body { vec3 p; int type; vec4 q; vec3 v; float wet; vec3 w; float seed; vec3 r; float m; int id; };   // position, orientation, velocity, spin, half sizes, mass (kg)
 Body getBody(V4 b, int i) { i *= BV; vec4 a0 = b.d[i], a1 = b.d[i + 1], a2 = b.d[i + 2], a3 = b.d[i + 3], a4 = b.d[i + 4]; return Body(a0.xyz, int(a0.w), a1, a2.xyz, a2.w, a3.xyz, a3.w, a4.xyz, a4.w, i / BV); }
 void putBody(V4 b, int i, Body a) { i *= BV; b.d[i] = vec4(a.p, float(a.type)); b.d[i + 1] = a.q; b.d[i + 2] = vec4(a.v, a.wet); b.d[i + 3] = vec4(a.w, a.seed); b.d[i + 4] = vec4(a.r, a.m); }
@@ -90,11 +87,10 @@ vec4 gauge(Body b, vec3 x) {
   float f = sqrt(sqrt(sqrt(s))); return vec4(g * f / s, f);
 }
 float reach(Body b) { if (b.type == LOG) return length(b.r.xy) * 1.03; return max(b.r.x, max(b.r.y, b.r.z)) * (b.type == BALL ? 1.0 : b.type == CLUMP ? 1.2 : b.type == CRATE ? 1.66 : b.type == CAN || b.type == SHOVEL || b.type == DISC || b.type == STICK ? 1.10 : isBin(b.type) ? 1.36 : 1.35); }   // no point of it is further out
-vec3 near(vec3 p, vec3 to) { if (MAP != 2) p.z -= LENZ * round((p.z - to.z) / LENZ); return p; }   // the copy of p nearest to `to` along the repeating shore
+vec3 near(vec3 p, vec3 to) { return p; }   // the copy of p nearest to `to` along the repeating shore
 
 // Physics and the water grid still wrap. Rendering shows only one image of each body.
 vec3 drawPosition(Body b) { return near(b.p, pc.g.cam); }
-bool drawnBodySample(Body b, float z) { return abs(z - drawPosition(b).z) < LENZ * 0.5; }
 
 float slack = 0.0;                     // how far beside a thin handle still counts (picking things up)
 bool solidAt(Body b, vec3 x) { return b.type != SHOVEL || x.x < -0.32 && length(max(abs(x.xz - vec2(-0.5, 0.0)) - vec2(0.1, 0.5), 0.0) * vec2(1.0, 0.8)) < 0.42 + slack || x.x > 0.5 && (slack > 0.0 || abs(x.x - 0.74) > 0.1 || abs(x.z) > 0.6) || abs(x.z) < 0.24 + slack && x.x < 0.5; }

@@ -12,7 +12,7 @@ float litH(int c, vec2 q) {   // the height at q, in cells of grid c, blended fr
   return mix(mix(uintBitsToFloat(b.d[litSlot(c, i)]), uintBitsToFloat(b.d[litSlot(c, i + ivec2(1, 0))]), t.x), mix(uintBitsToFloat(b.d[litSlot(c, i + ivec2(0, 1))]), uintBitsToFloat(b.d[litSlot(c, i + ivec2(1, 1))]), t.x), t.y);
 }
 void main() {
-  if (MAP != 2) return;
+  
   if (pc.k == 5u) {                    // landstore.glsl: the cells whose place has changed
     ivec2 o = storeOrigin(), w = o + ((ivec2(gl_GlobalInvocationID.xy) - o) & (STOREN - 1)); if (pc.g.TSH.d[storeSlot(w)] == storeKey(w)) return; earthHere((vec2(w) + 0.5) * STORECELL); storeEarth(w, eHere); return;
   }

@@ -12,7 +12,7 @@ void main() {
     uint t = 8u * (gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * uint(NX / 16)); for (int k = 0; k < 8; k++) pc.g.BSH.d[t + k] = m[k]; return;
   }
   int id = int(gl_GlobalInvocationID.z); Body b = getBody(pc.g.B[pc.b], id); if (b.type == 0 || (b.type == STICK && int(pc.g.ST.d[2].x) == id + 1 && pc.g.ctl.w < 0.5)) return; slack = 0.3; ivec2 far = abs(ivec2(gl_WorkGroupID.xy) * 8 + 4 - 32) - 4; if (float(max(far.x, far.y)) * DX > reach(b) + DX) return;
-  ivec2 c = ivec2(floor(b.p.xz / DX)) - 32 + ivec2(gl_GlobalInvocationID.xy); if (MAP == 2 && !insidePatch(b.p.xz, 0.0) || !cellIn(c)) return;
+  ivec2 c = ivec2(floor(b.p.xz / DX)) - 32 + ivec2(gl_GlobalInvocationID.xy); if (!insidePatch(b.p.xz, 0.0) || !cellIn(c)) return;
   vec2 p = (vec2(c) + 0.5) * DX; float rb = reach(b); if (distance(p, b.p.xz) > rb) return; vec3 x; float t; int i = idx(c);
   if (pc.k == 0u) { vec3 o = vec3(p.x, b.p.y + rb, p.y); if (rayBody(b, o, vec3(0, -1, 0), t, x)) atomicMax(pc.g.MT.d[i], uint(clamp(o.y - t + 8.0, 0.0, 120.0) * 65536.0) << 8 | uint(id + 1)); }
   else if (int(pc.g.MT.d[i] & 255u) == id + 1) { vec3 o = vec3(p.x, b.p.y - rb, p.y); if (rayBody(b, o, vec3(0, 1, 0), t, x)) pc.g.MB.d[i] = floatBitsToUint(o.y + t); else pc.g.MB.d[i] = floatBitsToUint(b.p.y); }

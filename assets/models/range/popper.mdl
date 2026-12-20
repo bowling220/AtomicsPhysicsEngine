@@ -1,9 +1,0 @@
-# Steel popper: a plate on a narrow foot that falls when hit.
-model "steel popper"
-category range
-mat steel
-box 0.26 0.012 0.14 at 0 0.006 0                     # foot
-box 0.24 0.46 0.012 round 0.004 at 0 0.25 0           # plate
-cylinder 0.09 0.012 seg 32 rot 90 0 0 at 0 0.55 -0.006 # head
-mat explosive red
-box 0.2 0.002 0.004 at 0 0.4 0.008                    # painted stripe

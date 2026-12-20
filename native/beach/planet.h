@@ -167,7 +167,7 @@ struct Burn { float heat = 0, done = 0, up = 0; bool lit = false, fell = false; 
 // you are kept in a ring of 256 x 256 squares; moving on, only new squares are worked out, the nearest first, a few hundred a frame.
 // Farmland on gentle ground between the coast and the hills, where no woods stand (farmIn, farmOf in planetground.glsl): plots of 12 by 16 tree places, a crop on each
 constexpr int PLOTX = 12, PLOTZ = 16;
-inline double rural(D3 n) { return step(0.16, 0.28, 0.62 * noise(3, n) + 0.52 * noise(4, n)); }   // farming country: a few broad valleys far apart (ruralOf in planetground.glsl)
+inline double rural(D3 n) { return step(0.0, 0.12, 0.62 * noise(3, n) + 0.52 * noise(4, n)); }   // farming country: a few broad valleys far apart (ruralOf in planetground.glsl)
 inline bool fallow(int i, int j, int face) { const uint32_t h = hash(hash(uint32_t(i / PLOTX) * 0x9e3779b9u) ^ hash(uint32_t(j / PLOTZ) + 0x85ebca6bu) ^ uint32_t(face)); return (h >> 18 & 255) < 96; }   // a plot left to grass and trees
 inline double farm(D3 n, double y) {
   const Clime c = clime(n); const double m = (1 - c.desert) * (1 - c.jungle) * (1 - c.blossom) * (1 - c.cold) * step(10, 13, y) * (1 - step(55, 70, y)); const double r = m <= 0 ? 0 : rural(n); return r <= 0 ? 0 : m * r * (1 - step(-0.10, 0.05, noise(5, n) + 0.5 * noise(6, n)));

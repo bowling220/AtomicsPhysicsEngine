@@ -42,10 +42,10 @@ void bubbles(vec2 q, float age, float ang, float cell, float share, float rLo, f
 float wetSand(vec2 p) { vec3 m = madeOf(p); return smoothstep(0.3, 0.0, m.y + m.z); }
 void main() {
   vec2 p = vP, ax = dFdx(vR), ay = dFdy(vR); px = max(sqrt(abs(ax.x * ay.y - ax.y * ay.x)), 0.35 * max(length(ax), length(ay))); pxLong = max(length(ax), length(ay)); px *= pc.g.jit.z; pxLong *= pc.g.jit.z;
-  float farK = 0.0; if (MAP == 2) {
+  float farK = 0.0; 
     footG = max(px, DX); farK = smoothstep(100.0, 190.0, length(vR) / pc.g.opt[4].x); if (!inWin(p)) farK = max(farK, smoothstep(0.07, 0.13, px / pc.g.opt[4].x));   // from high up too: grains and pebbles are smaller than a pixel there
-    if (farK >= 1.0 && !isUnder()) { vec3 at; vec3 c = planetFar(p, at); o = vec4(finish(c, at), 1.0); return; } }
-  vec4 s = sandAt(p), w = waterAt(p, s.x); float h = w.x; vec3 P = MAP == 2 ? placeAt(p, s.x + h) : vec3(p.x, s.x + h, p.y), V = normalize(pc.g.cam - P), S = pc.g.sun; float dist = length(pc.g.cam - P); cloudy = cloudLight(P);
+    if (farK >= 1.0 && !isUnder()) { vec3 at; vec3 c = planetFar(p, at); o = vec4(finish(c, at), 1.0); return; }
+  vec4 s = sandAt(p), w = waterAt(p, s.x); float h = w.x; vec3 P = placeAt(p, s.x + h), V = normalize(pc.g.cam - P), S = pc.g.sun; float dist = length(pc.g.cam - P); cloudy = cloudLight(P);
   if (UNDER && pc.k == 1u) { lookAt(p, s, V); o = vec4(finish(sandLit(p, vec4(s.xyz, h > 0.001 ? 1.0 : s.w), h, V), vec3(p.x, s.x, p.y)), 1.0); return; }   // the sea floor, drawn on its own when you are under water
   if (isUnder() && h > 0.02) {         // the surface from below: the whole sky squeezed into a disc overhead, a mirror outside it
     vec2 rg; vec3 H; ripples(p, smoothstep(0.01, 0.15, h), rg, H); vec3 N = normalize(vec3(w.y + rg.x * 0.6, -1.0, w.z + rg.y * 0.6)), T = refract(-V, N, 1.333), R = reflect(-V, N); R.y = min(R.y, -0.02);
@@ -55,14 +55,14 @@ void main() {
     if (F < 1.0) { T.y = abs(T.y); col = mix(skyR(T) + sunlight() * smoothstep(0.995, 0.9995, dot(T, S)) * 4.0, col, F); } float foam = inWin(p) ? smoothstep(0.2, 0.8, bil(pc.g.F[pc.f], p).x) : 0.0; col = mix(col, (sunlight() * 0.12 + ambient() * 0.2), foam * 0.7);
     o = vec4(finish(col, P), 1.0); return;
   }
-  vec4 fm = inWin(p) ? bil(pc.g.F[pc.f], p) : MAP == 2 ? vec4(seaHere(p).foam, 0.0, 0.0, 0.0) : vec4(0.0); vec2 q = p - fm.yz, q2 = q, age = driftAge(pc.t);   // q, q2: position in the water's two drifting frames
+  vec4 fm = inWin(p) ? bil(pc.g.F[pc.f], p) : vec4(seaHere(p).foam, 0.0, 0.0, 0.0); vec2 q = p - fm.yz, q2 = q, age = driftAge(pc.t);   // q, q2: position in the water's two drifting frames
   if (inWin(p)) { vec2 u = p / DX - 0.5; ivec2 i = ivec2(floor(u)); vec2 t = u - vec2(i); V4 b = pc.g.F[pc.f]; const int O = NX * NZ; q2 = p + 37.0 - mix(mix(b.d[O + idx(i)].xy, b.d[O + idx(i + ivec2(1, 0))].xy, t.x), mix(b.d[O + idx(i + ivec2(0, 1))].xy, b.d[O + idx(i + ivec2(1, 1))].xy, t.x), t.y); }
 
   vec2 qx = dFdx(q), qy = dFdy(q), q2x = dFdx(q2), q2y = dFdy(q2);
 
   // the water's edge: a rounded front on a wavy line just before the depth reaches zero. rs: metres in from that line
   // where it ends, the water's depth jumps from a film to nothing between two cells, which would draw the cells as steps: take the edge from a depth smoothed over them
-  float hs = h; vec2 dhs = w.yz - s.yz; if (h < 0.03 && s.w > 0.2 && inWin(p) && (MAP != 2 || edgeOf(p) > 1.6)) { const float e = 0.9 * DX; float a = bil(pc.g.DW, p + vec2(-e, -e)).x, b = bil(pc.g.DW, p + vec2(e, -e)).x, c = bil(pc.g.DW, p + vec2(-e, e)).x, d = bil(pc.g.DW, p + vec2(e, e)).x; hs = 0.25 * (a + b + c + d); if (hs > 0.0) dhs = vec2(b + d - a - c, c + d - a - b) / (4.0 * e); }
+  float hs = h; vec2 dhs = w.yz - s.yz; if (h < 0.03 && s.w > 0.2 && inWin(p) && (edgeOf(p) > 1.6)) { const float e = 0.9 * DX; float a = bil(pc.g.DW, p + vec2(-e, -e)).x, b = bil(pc.g.DW, p + vec2(e, -e)).x, c = bil(pc.g.DW, p + vec2(-e, e)).x, d = bil(pc.g.DW, p + vec2(e, e)).x; hs = 0.25 * (a + b + c + d); if (hs > 0.0) dhs = vec2(b + d - a - c, c + d - a - b) / (4.0 * e); }
   float near = smoothstep(40.0, 20.0, dist), E = hs - 0.0015 - near * (0.005 * vnoise(p * 1.9 + 11.0) + 0.0015 * vnoise(p * 9.0));
   vec2 dh = dhs; float gl = max(length(dh), 0.015), rs = E / gl, soft = clamp(fwidth(rs) * 0.7, 0.7 * px, 4.0 * pxLong), inside = hs > 0.0 ? smoothstep(-soft, soft, rs) : 0.0; vec2 outw = -dh / gl;
   // where there is water: its surface, and the place on the sand that shows through it
@@ -76,7 +76,7 @@ void main() {
     T = refract(-V, N, 1.0 / 1.333);
     for (int i = 0; i < (inWin(p) ? 3 : 1); i++) { t = clamp((P.y - sb.x) / max(-T.y, 0.15), 0.0, 8.0); pb = p + T.xz * t; sb = sandAt(pb); }
   }
-  if (MAP == 2) eFine = farK > 0.0 || inside > 0.0 || !inWin(p) || edgeOf(p) < 2.0 || s.x < PL.sea + 5.0 || LUNA;   // dry ground in the window: its height is simulated, the formula only says what grows there
+  eFine = farK > 0.0 || inside > 0.0 || !inWin(p) || edgeOf(p) < 2.0 || s.x < PL.sea + 5.0 || LUNA;   // dry ground in the window: its height is simulated, the formula only says what grows there
   if (inside >= 1.0) lookAt(pb, vec4(sb.xyz, 1.0), V); else lookAt(p, s, V);
   vec3 dryCol = vec3(0.0), col;
   if (inside < 1.0) dryCol = sandLit(p, vec4(s.xyz, h > 0.0005 ? 1.0 : s.w), 0.0, V) * (1.0 - 0.55 * near * exp(min(rs, 0.0) / 0.015) * step(0.0002, h));
@@ -90,12 +90,10 @@ void main() {
     under += vec3(0.03, 0.17, 0.16) * sunC * 0.06 * pow(max(dot(-V, normalize(vec3(S.x, 0.15, S.z))), 0.0), 3.0) * smoothstep(0.05, 0.35, s.x + h - SEA()) * smoothstep(0.15, 0.5, length(w.yz) + 0.2);   // light through thin crests
     float steep = smoothstep(0.45, 1.4, length(w.yz)) * smoothstep(0.03, 0.12, h); under = mix(under, vec3(0.030, 0.190, 0.165) * (sunC * (0.09 + 0.10 * max(dot(-V, S), 0.0)) + amb * 0.40), 0.65 * steep);   // the face of a breaker: light that has come through it, not the sand behind
     vec3 R = reflect(-V, N); R.y = abs(R.y); float gloss = mix(900.0, 40.0, sqrt(rough / 0.35));
-    R.y = mix(R.y, max(R.y, 0.35), steep); vec3 mirror = skyR(R); if (MOSS_TREES && MAP == 1 && F > 0.025 && p.x > 14.0) {   // the trees in it: where the mirrored ray passes under their shadow map
-      float seen = 0.0, t = 1.4, j = hash3(speckle(gl_FragCoord.xy), 33).x; vec3 Q = normalize(R + vec3(0, 0.02, 0)); for (int i = 0; i < 8 && seen < 0.95; i++) { vec3 q = P + Q * t * (0.8 + 0.5 * j); if (q.y > 24.0) break; seen += (1.0 - seen) * 0.85 * (1.0 - treeShade0(q, 0.3)); t *= 1.6; }
-      mirror = mix(mirror, vec3(0.052, 0.072, 0.022) * (0.7 + 0.6 * vnoise(p * 3.0 + R.xz * 9.0)) / PI * (sunC * 0.30 + amb * 0.8), seen); } if (F > 0.06 && dist < 25.0 && R.y < 0.6) { vec4 m = sceneAlong(P, R); mirror = mix(mirror, m.rgb, m.a); }
+    R.y = mix(R.y, max(R.y, 0.35), steep); vec3 mirror = skyR(R); if (F > 0.06 && dist < 25.0 && R.y < 0.6) { vec4 m = sceneAlong(P, R); mirror = mix(mirror, m.rgb, m.a); }
     col = mix(under, mirror + sunC * pow(max(dot(normalize(S + V), N), 0.0), gloss) * gloss * 0.011, F);
 
-    if (MAP == 2 && PL.falls.x > 0 && length(s.yz) > 0.7) { vec3 dl = stepAt(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) {   // water that falls: white threads that run down, thinner towards the sides
+    if (PL.falls.x > 0 && length(s.yz) > 0.7) { vec3 dl = stepAt(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) {   // water that falls: white threads that run down, thinner towards the sides
       float q = smoothstep(0.7, 2.2, length(s.yz)) * smoothstep(0.004, 0.05, h) * smoothstep(0.5, 0.0, abs(fallBend(uv.x, uv.y)) - 1.3 - 0.16 * max(uv.x, 0.0)), y = P.y - PL.sea, t = pc.g.time; float a = vnoise(vec2(uv.y * 7.0 + 0.4 * sin(y), y * 0.9 + t * 4.2)), b2 = vnoise(vec2(uv.y * 23.0, y * 2.6 + t * 6.5)), c2 = vnoise(vec2(uv.y * 61.0, y * 6.0 + t * 9.0)) * clamp(1.6 - px * 60.0, 0.0, 1.0);
       float white = q * smoothstep(0.18, 0.62, 0.45 * a + 0.40 * b2 + 0.25 * c2 + 0.22 * smoothstep(0.02, 0.12, h)); col = mix(col, vec3(0.86, 0.90, 0.93) / PI * (sunC * (0.30 + 0.45 * max(dot(normalize(vec3(-s.y, 1.0, -s.z)), S), 0.0)) * treeShade(P) + amb * 0.85) * (0.75 + 0.35 * b2), white); } }
     // foam: torn sheets, solid towards the front, made of lit bubbles
@@ -113,6 +111,6 @@ void main() {
     }
     col = mix(dryCol, col, inside);
   }
-  if (MAP == 2 && farK > 0.0) { vec3 at; col = mix(col, planetFar(p, at), farK); }
+  if (farK > 0.0) { vec3 at; col = mix(col, planetFar(p, at), farK); }
   o = vec4(finish(col, P), inside > 0.5 ? 0.8 : iceClear > 0.0 ? 1.0 - 0.07 * iceClear : s.w <= 0.80 || length(s.yz) >= 0.25 ? 1.0 : 1.0 - 0.07 * smoothstep(0.80, 1.0, s.w) * smoothstep(0.25, 0.05, length(s.yz)) * wetSand(p));   // how wet the sand is, for what it mirrors (upscale.comp)
 }

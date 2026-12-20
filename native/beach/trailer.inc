@@ -14,7 +14,7 @@ static Vec3 mixv(Vec3 a, Vec3 b, float k) { return { a.x + (b.x - a.x) * k, a.y 
 // a smooth path through points (Catmull-Rom), u from 0 to 1
 static Vec3 along(const std::vector<Vec3>& p, float u) { const int n = (int)p.size() - 1; const float s = std::clamp(u, 0.f, 1.f) * n; const int i = std::min((int)s, n - 1); const float f = s - i; auto P = [&](int k) { return p[std::clamp(k, 0, n)]; }; const Vec3 a = P(i - 1), b = P(i), c = P(i + 1), d = P(i + 2); auto h = [&](float A, float B, float C, float D) { return 0.5f * (2 * B + (C - A) * f + (2 * A - 5 * B + 4 * C - D) * f * f + (3 * B - A - 3 * C + D) * f * f * f); }; return { h(a.x, b.x, c.x, d.x), h(a.y, b.y, c.y, d.y), h(a.z, b.z, c.z, d.z) }; }
 
-std::string filmTrailer(void (*pump)(), int map, const wchar_t* only) {
+std::string filmTrailer(void (*pump)(), const wchar_t* only) {
   std::string log; char b[300]; Game& G = *game; Film F(G, pump); auto want = [&](int n) { wchar_t s[8]; swprintf(s, 8, L" %d ", n); return !only || !*only || wcsstr(only, s); };
   auto done = [&](int n) { F.stop(); F.cam = nullptr; G.speedOfTime = 1; in = {}; F.tick(3); G.clickHold = false; snprintf(b, sizeof b, "shot %d: %.2f s\n", n, F.t); log += b; };
   auto fling = [&](int type, Vec3 p, Vec3 v, float size = 0) { G.put(type, p); G.spawnV[0] = v.x; G.spawnV[1] = v.y; G.spawnV[2] = v.z; if (size > 0) G.spawnV[3] = size; };
@@ -22,50 +22,9 @@ std::string filmTrailer(void (*pump)(), int map, const wchar_t* only) {
   // behind something in flight, gently; it keeps looking where it came down
   struct Chase { int id = -1; Vec3 e, l, at; bool gone = false; float back, up, side; }; auto chase = [&](Chase& c, float t) { (void)t; const auto B = ctx.read(G.beach.B[G.beach.b]); const float* q = &B[size_t(c.id) * 20]; if (!c.gone && (int)q[3] != 0) { const float jump = std::fabs(q[0] - c.at.x) + std::fabs(q[2] - c.at.z); if (jump < 3) c.at = { q[0], q[1], q[2] }; else c.gone = true; } else c.gone = true;
     const Vec3 w{ c.at.x + c.back, c.at.y + c.up, c.at.z + c.side }; c.e = mixv(c.e, w, c.gone ? 0.006f : 0.045f); c.l = mixv(c.l, c.at, 0.10f); c.e.y = std::max(c.e.y, G.beach.stateAt(1)[0] + 0.45f); G.lookAt(c.e, c.l); };
-  if (map == 0) {
-    const float z0 = 21, g0 = [&] { G.lookAt({ 34, 3, z0 }, { 31, 1, z0 }); F.tick(30); return G.beach.stateAt(1)[0]; }();
-    if (want(2)) {                     // the surf, low over the water, against the light
-      G.sunAngle = 0.22f; G.waves = 1.35f; F.cam = [&](float t) { const float u = t / 5; G.lookAt(mixv({ 19.5f, 0.62f, 10 }, { 17.5f, 0.75f, 17 }, u), mixv({ 8, 0.45f, 17 }, { 6, 0.5f, 27 }, u)); sway(t, 0.8f); }; F.tick(1500); G.bigWave = (float)G.beach.simTime; F.tick(170); F.start(2); G.speedOfTime = 0.5f; F.roll(5); done(2);
-    }
-    if (want(3)) {                     // under the surface, then up through it
-      G.sunAngle = 0.95f; G.waves = 0.9f; F.cam = [&](float t) { const float u = t / 5, up = ease(3.2f, 4.6f, t); G.lookAt({ 13.5f + 3.5f * u, -0.52f + 1.35f * up, 12 + 6 * u }, { 18.5f + 3 * u, -0.50f + 1.25f * up, 20 + 8 * u }); sway(t, 1.5f); }; F.tick(400); F.start(3); G.speedOfTime = 0.5f; F.roll(5); done(3);
-    }
-    if (want(4)) {                     // sand: out of the ground, shaped, thrown
-      G.sunAngle = 0.34f; G.waves = 0.7f; const float zs = z0 + 4; G.lookAt({ 38.2f, 4, zs }, { 36.2f, 1, zs }); F.tick(30); const float g0 = G.beach.stateAt(1)[0]; const Vec3 eye{ 37.9f, g0 + 1.15f, zs }; Chase c; c.back = 1.5f; c.up = 0.25f; c.side = 0.35f; float wheel = 0; F.cam = [&](float t) { if (c.id >= 0) { chase(c, t); return; } const float up = ease(1.3f, 2.6f, t), fl = 0; G.lookAt({ eye.x - 0.25f * up - 0.9f * fl, eye.y + 0.35f * up - 0.25f * fl, eye.z + 0.25f * std::sin(t * 0.5f) }, { eye.x - 1.55f - 2.5f * up, g0 + 0.05f + 1.05f * up + 0.12f * ease(5.8f, 6.6f, t), eye.z - 0.3f * up }); }; G.stuff = 0; G.brush = 0.42f; F.tick(200);
-      F.start(4); F.roll(0.6f); in.key[VK_SHIFT] = true; in.left = true; F.tick(1); in.key[VK_SHIFT] = false; F.roll(1.9f); for (int i = 0; i < 45; i++) { in.wheel = -0.14f; F.tick(1); } F.roll(0.25f); for (int i = 0; i < 70; i++) { in.wheel = 0.18f; F.tick(1); } F.roll(0.3f); for (int i = 0; i < 40; i++) { in.wheel = -0.157f; F.tick(1); } (void)wheel; while (F.t < 6.2f) F.tick(1); c.id = (int)G.beach.stateAt(2)[0] - 1; { const Vec3 d = G.fwd(); c.e = G.eye; c.at = { G.eye.x + 1.4f * d.x, G.eye.y + 1.4f * d.y, G.eye.z + 1.4f * d.z }; c.l = { G.eye.x + 4 * d.x, G.eye.y + 4 * d.y, G.eye.z + 4 * d.z }; } const int id4 = c.id; c.id = -1; in.right = true; G.speedOfTime = 0.5f; F.tick(1); c.id = id4; in.right = in.left = false; while (F.t < 10 - 0.001f) F.tick(1); done(4);
-    }
-    if (want(5)) {                     // a ball of sea
-      G.sunAngle = 0.50f; G.waves = 0.6f; const Vec3 w{ 19.2f, 0, z0 }; Chase c; c.back = 1.7f; c.up = 0.55f; c.side = 0.6f; F.cam = [&](float t) { if (c.id >= 0) { chase(c, t); return; } const float up = ease(1.0f, 2.2f, t); G.lookAt({ w.x + 1.35f - 0.2f * up, 1.15f + 0.10f * up, w.z + 0.35f * std::sin(t * 0.6f) }, { w.x - 2.2f * up, 0.0f + 0.95f * up, w.z - 0.8f * up }); }; G.brush = 0.45f; F.tick(300);
-      F.start(5); F.roll(0.4f); in.key[VK_SHIFT] = true; in.left = true; F.tick(1); in.key[VK_SHIFT] = false; F.roll(1.7f); for (int i = 0; i < 50; i++) { in.wheel = 0.11f; F.tick(1); } for (int i = 0; i < 60; i++) { in.wheel = -0.17f; F.tick(1); } for (int i = 0; i < 25; i++) { in.wheel = 0.18f; F.tick(1); } while (F.t < 4.6f) F.tick(1); c.id = (int)G.beach.stateAt(2)[0] - 1; { const Vec3 d = G.fwd(); c.e = G.eye; c.at = { G.eye.x + 1.4f * d.x, G.eye.y + 1.4f * d.y, G.eye.z + 1.4f * d.z }; c.l = { G.eye.x + 4 * d.x, G.eye.y + 4 * d.y, G.eye.z + 4 * d.z }; } const int id5 = c.id; c.id = -1; in.right = true; G.speedOfTime = 0.5f; F.tick(1); c.id = id5; in.right = in.left = false; while (F.t < 7.5f - 0.001f) F.tick(1); done(5);
-    }
-    if (want(6)) {                     // a clump into the bucket, the bucket up, and out again
-      G.sunAngle = 0.62f; G.waves = 0.8f; const float bx = 33.2f, bz = z0 - 5; G.lookAt({ bx + 1.3f, g0 + 1.4f, bz }, { bx, g0, bz }); F.tick(20); const float by = G.beach.stateAt(0)[1]; G.put(8, { bx, by + 0.17f, bz }); F.tick(90);
-      F.cam = [&](float t) { const float over = ease(1.5f, 2.7f, t), take = ease(4.3f, 5.1f, t), lift = ease(5.6f, 6.8f, t); Vec3 e = mixv({ bx + 1.15f, by + 1.15f, bz + 1.25f }, { bx + 1.0f, by + 1.12f, bz + 0.1f }, over), l = mixv({ bx + 0.1f, by, bz + 1.25f }, { bx, by + 0.50f, bz }, over); l = mixv(l, { bx, by + 0.16f, bz }, take); e = mixv(e, { bx + 1.35f, by + 1.25f, bz - 0.6f }, lift); l = mixv(l, { bx - 0.6f, by + 0.78f, bz - 0.9f }, lift); G.lookAt(e, l); };
-      G.stuff = 0; G.brush = 0.36f; F.tick(60); F.start(6); F.roll(0.4f); in.left = true; F.roll(3.0f); in.left = false; F.roll(1.75f); in.left = true; F.roll(2.0f); in.right = true; while (F.t < 10 - 0.001f) F.tick(1); done(6);
-    }
-    if (want(7)) {                     // everything into the sea
-      G.sunAngle = 0.42f; G.waves = 1.1f; F.cam = [&](float t) { const float u = t / 7.5f; G.lookAt({ 23.0f - 1.2f * u, 0.95f - 0.15f * u, 15.0f + 2.5f * u }, { 15.0f, 0.55f, 20.5f + 0.8f * u }); sway(t, 0.8f); }; F.tick(500); F.start(7); G.speedOfTime = 0.5f; const int kind[14] = { 2, 1, 3, 2, 8, 1, 2, 3, 2, 1, 2, 3, 4, 2 }; int k = 0; float next = 0.2f;
-      while (F.t < 7.5f - 0.001f) { if (F.t >= next && k < 14) { const float r = (float)((k * 37) % 11) / 11, s = (float)((k * 53) % 7) / 7; fling(kind[k], { 25.5f, 1.6f + 0.6f * r, 16.0f + 7.0f * s }, { -6.0f - 2.5f * r, 3.0f + 1.2f * s, 0.6f - 1.5f * s }, kind[k] == 1 ? 0.16f + 0.14f * r : 0); k++; next += 0.42f; } F.tick(1); } done(7); G.order(6); F.tick(10);
-    }
-    if (want(10)) {                    // the disc, followed
-      G.sunAngle = 0.55f; G.waves = 1; const Vec3 from{ 25.0f, 2.2f, 12.0f }; Vec3 e = from; Vec3 at{ 27, 2.2f, 12 }; G.lookAt(from, { 35, 0.65f, 12 }); F.cam = [&](float t) { if (t < 0.5f) { G.lookAt(from, { 35, 0.65f, 12 }); return; } const auto B = ctx.read(G.beach.B[G.beach.b]); const float* q = &B[97 * 20]; if ((int)q[3] == 6) at = mixv(at, { q[0], q[1], q[2] }, 0.5f); const Vec3 w{ at.x - 1.15f, at.y + 0.28f, at.z - 0.75f }; e = mixv(e, w, 0.12f); e.y = std::max(e.y, G.beach.stateAt(1)[0] + 0.25f); G.lookAt(e, at); }; F.tick(120);
-      F.start(10); F.roll(0.4f); in.hit['T'] = true; F.tick(2); G.speedOfTime = 0.5f; while (F.t < 5 - 0.001f) F.tick(1); done(10);
-    }
-    G.waves = 1; G.sunAngle = 0.75f;
-  }
-  if (map == 1) {
-    if (want(8)) {                     // down the brook
-      G.sunAngle = 0.40f; std::vector<Vec3> p{ { 66, 3.9f, 33.0f }, { 61, 3.0f, 31.0f } }; for (float x = 56; x > 17; x -= 4) p.push_back({ x, -0.35f + 1.66f * std::clamp((x - 20) / 31, 0.f, 1.f) + 1.15f, 30 + 3.2f * std::sin((x - 52) * 0.21f) + 1.3f * std::sin((x - 52) * 0.47f) }); F.cam = [&](float t) { const float u = t / 7.5f; const Vec3 e = along(p, u * 0.88f); Vec3 l = along(p, u * 0.88f + 0.12f); l.y -= 0.70f; G.lookAt(e, l); const float gr = G.beach.stateAt(1)[0]; (void)gr; }; F.tick(900); F.start(8); F.roll(7.5f); done(8);
-    }
-    if (want(9)) {                     // laying down ground by the pond
-      G.sunAngle = 0.60f; const float gx = 46.5f, gz = 19.0f; G.lookAt({ gx - 2, 6, gz }, { gx, 1, gz }); F.tick(40); const float gy = G.beach.stateAt(1)[3]; F.cam = [&](float t) { const float s = -1.5f + 3.0f * std::clamp((t - 0.2f) / 4.4f, 0.f, 1.f); G.lookAt({ gx - 1.7f, gy + 1.45f, gz + 0.55f * s }, { gx + 0.35f, gy + 0.1f, gz + s }); }; F.tick(90); F.start(9); G.brush = 0.42f; in.right = true; while (F.t < 5 - 0.001f) { G.stuff = std::min(3, (int)((F.t - 0.1f) / 1.2f)); in.right = F.t < 4.7f; F.tick(1); } G.stuff = 0; done(9);
-    }
-    if (want(14)) {                    // four handfuls, one after another, on the beat
-      G.sunAngle = 0.48f; const float gx = 44, gz = 14; G.lookAt({ gx - 2, 6, gz }, { gx, 1, gz }); F.tick(40); const float gy = G.beach.stateAt(1)[3]; bool rolling = false; for (int k = 0; k < 4; k++) { F.cam = nullptr; G.stuff = k == 0 ? 1 : k == 1 ? 2 : k == 2 ? 3 : 0; const float z = gz + 2.2f * k; const float a = 0.3f * k; F.on = false; G.lookAt({ gx - 1.4f, gy + 1.4f, z }, { gx, gy, z }); F.tick(10); G.brush = 0.45f; in.right = true; F.tick(40); in.right = false; F.tick(50); G.brush = 0.40f; in.key[VK_SHIFT] = true; in.left = true; F.tick(1); in.key[VK_SHIFT] = false; F.tick(40);
-        F.cam = [&](float) { G.lookAt({ gx - 1.4f, gy + 1.35f, z }, { gx + 3 * std::cos(a), gy + 1.18f, z + 3 * std::sin(a) }); }; F.tick(45); if (!rolling) { F.start(14); rolling = true; } F.on = true; for (int i = 0; i < 35; i++) { in.wheel = (k & 1 ? 0.17f : -0.17f); F.tick(1); } in.right = true; F.tick(1); in.right = in.left = false; F.tick(39); F.on = false; F.tick(100); } done(14);
-    }
-  }
-  if (map == 2) {
+  
+  
+  {
     using planet::D3; const D3 start = G.home[1], sea = G.home[0], side = planet::cross(start, sea); const double R = planet::R; auto off = [&](D3 n, D3 dir, double m) { return planet::unit(n + dir * (m / R)); };
     auto put = [&](D3 n, double h, D3 look, float pitch, D3 speed = {}) { double x, z; G.W.chart.at(n, x, z); D3 cx, cz; G.W.chart.axes(n, cx, cz); G.eye = { (float)x, float(h - G.W.datum), (float)z }; G.yaw = (float)std::atan2(planet::dot(look, cx), planet::dot(look, cz)); G.pitch = pitch; G.vel = { (float)planet::dot(speed, cx), 0, (float)planet::dot(speed, cz) }; };
     auto dip = [&](double h) { return std::acos(R / (R + std::max(h, 0.0))); };

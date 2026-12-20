@@ -14,7 +14,7 @@ bool traceable(ivec2 c) {
 void writeColumn(ivec2 c, vec4 s, vec4 m) {
   int i = idx(c);
   pc.g.S[pc.s].d[i] = s; pc.g.M[pc.s].d[i] = m;
-  if (MAP != 2) c.y = (c.y + 2 * NZ) % NZ;
+  
   pc.g.TILE.d[tileOf(ivec2(floor(vec2(c) / 8.0)))] = stepNow() + 12u;
 }
 void carve(ivec2 c, ivec2 across) {
@@ -29,7 +29,7 @@ void carve(ivec2 c, ivec2 across) {
   vec4 m = pc.g.M[pc.s].d[i], ma = pc.g.M[pc.s].d[j], mb = pc.g.M[pc.s].d[k];
   gained(ma, m.xyz, halfCut); gained(mb, m.xyz, halfCut);
   s.x -= 2.0 * halfCut; u.x += halfCut; v.x += halfCut;
-  lost(m, s.x, 2.0 * halfCut, (vec2(c.x, MAP == 2 ? c.y : (c.y + 2 * NZ) % NZ) + 0.5) * DX);
+  lost(m, s.x, 2.0 * halfCut, (vec2(c.x, c.y) + 0.5) * DX);
   writeColumn(c, s, m); writeColumn(a, u, ma); writeColumn(b, v, mb);
 }
 void main() {
@@ -41,7 +41,7 @@ void main() {
   pc.g.ST.d[15] = vec4(0);
   if (hit.w < 0.5 || pc.g.ST.d[9].w > 0.0 ||
       distance(pc.g.cam, hit.xyz) > 2.55 || !inWinBy(hit.xz, DX, DX)) return;
-  vec2 now = vec2(hit.x, MAP == 2 ? hit.z : mod(hit.z, LENZ));
+  vec2 now = vec2(hit.x, hit.z);
   ivec2 endCell = ivec2(floor(now / DX));
   if (!traceable(endCell)) return;
   bool joined = pc.g.tool.w > 1.5 && previous.w > 0.5;

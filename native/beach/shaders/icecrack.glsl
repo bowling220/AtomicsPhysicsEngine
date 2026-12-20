@@ -2,7 +2,7 @@
 // rings of straight cracks, which cuts the ice into shards: the same shards for the drawing, the hole and the slabs that float in it.
 // PL.ice[2k] = x, z, radius of the hole, how far the cracks have run. PL.ice[2k + 1] = seed, seconds since the blow, radius of the hole before the last break, seconds since that break
 const float ICE_MARK = 917.0;         // stands in RK[4].w of a body that is ice
-bool iceBody(int id) { return MAP == 2 && id >= 64 && id < 224 && pc.g.RK.d[id * 12 + 4].w == ICE_MARK; }
+bool iceBody(int id) { return id >= 64 && id < 224 && pc.g.RK.d[id * 12 + 4].w == ICE_MARK; }
 float iceHash(int a, int b, float seed) { return hash3(ivec2(a, b), 1201 + int(seed)).x; }
 int ringLevel(int j) { return min((j + 1) / 2, 4); }   // from ring to ring the number of rays doubles, up to 96
 float ringBase(int j) { return 0.13 * pow(1.62, float(j)); }

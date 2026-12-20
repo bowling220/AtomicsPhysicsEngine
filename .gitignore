@@ -6,4 +6,5 @@ docs/*.txt
 docs/*.bin
 saves/
 assets/beach/trees.bin
+assets/beach/plants.bin
 recordings/

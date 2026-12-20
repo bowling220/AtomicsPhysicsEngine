@@ -10,11 +10,9 @@ Atomics Physics Engine is free and open source. Its own code is under the MIT li
 - NVIDIA, DLSS and RTX are trademarks of NVIDIA Corporation. This project is not sponsored or endorsed by NVIDIA.
 - Builders get the SDK themselves from https://github.com/NVIDIA/DLSS and accept NVIDIA's licence there.
 
-## Trees and plants (`assets/beach/trees.bin`, in the game download)
+## Small plants (`assets/beach/plants.bin`, in the game download)
 
-- Trees from [Poly Haven](https://polyhaven.com), under CC0 1.0 (public domain). No attribution is required; it is given here with thanks.
 - Plants from Geo-Scatter, under Geo-Scatter's own licence.
-- Two leaf-card trees from the author's earlier projects.
 
 ## Models made with Meshy
 

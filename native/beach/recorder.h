@@ -28,7 +28,7 @@ struct Recorder {
   static constexpr int HELD = 4;       // pictures on their way to ffmpeg
   struct Child { HANDLE process = nullptr, in = nullptr; };
 
-  bool on = false; int rate = 60; uint32_t W = 0, H = 0; long long frames = 0; std::atomic<bool> busy{ false }; std::wstring folder, name;   // busy: a film is being finished
+  bool on = false; int rate = 60; uint32_t W = 0, H = 0; long long frames = 0; std::atomic<bool> busy{ false }; float fade = 1; std::wstring folder, name;   // busy: a film is being finished. fade: how bright the next picture and how loud its sound is, 0 to 1, for films with scenes
   double seconds() const { return double(frames) / rate; }
   std::string said() { std::lock_guard<std::mutex> l(m); return note; }   // how the last film came out, or why there is none
 
@@ -47,11 +47,13 @@ struct Recorder {
   // w, h: the size of the film, even numbers. The pictures come later, from next() and push()
   bool start(vk::Context& c, const std::wstring& dir, uint32_t w, uint32_t h, int fps) {
     finish(); if (done.joinable()) done.join(); wchar_t exe[MAX_PATH]; if (!find(exe)) { say("No ffmpeg.exe found. Put it beside the game, or install it: winget install ffmpeg"); return false; }
-    ctx = &c; folder = dir; W = w; H = h; rate = fps; frames = 0; samples = 0; failed = false; ending = false; head = tail = 0; CreateDirectoryW(dir.c_str(), nullptr);
+    ctx = &c; folder = dir; W = w; H = h; rate = fps; frames = 0; samples = 0; failed = false; ending = false; fade = 1; head = tail = 0; CreateDirectoryW(dir.c_str(), nullptr);
     SYSTEMTIME t; GetLocalTime(&t); wchar_t b[1200]; swprintf(b, 1200, L"%04d-%02d-%02d_%02d-%02d-%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond); name = b; const std::wstring part = folder + L"\\" + name;
     // the card's own encoder if it can do this size and speed, otherwise the processor
-    const wchar_t *card = L"-c:v h264_nvenc -preset p6 -tune hq -rc vbr -cq 15 -b:v 0 -maxrate 300M -bufsize 600M", *own = L"-c:v libx264 -preset fast -crf 15"; const wchar_t* with = own;
-    swprintf(b, 1200, L"-f lavfi -i color=black:s=%ux%u:r=%d -frames:v 3 %ls -pix_fmt yuv420p -f null -", W, H, rate, card); Child test; if (run(b, test, false, part + L".log") && wait(test)) with = card;
+    static const wchar_t* CARDS[3] = { L"-c:v h264_nvenc -preset p6 -tune hq -rc vbr -cq 15 -b:v 0 -maxrate 300M -bufsize 600M", L"-c:v h264_amf -usage transcoding -quality quality -rc cqp -qp_i 16 -qp_p 18", L"-c:v h264_qsv -preset slow -global_quality 16" };   // NVIDIA, AMD, Intel
+    const wchar_t* with = L"-c:v libx264 -preset fast -crf 15"; const uint32_t maker = c.props.vendorID; const int mine = maker == 0x1002 || maker == 0x1022 ? 1 : maker == 0x8086 ? 2 : 0;
+    for (int k = 0; k < 3; k++) { const wchar_t* card = CARDS[(mine + k) % 3];   // its own maker's first: a PC may have two
+      swprintf(b, 1200, L"-f lavfi -i color=black:s=%ux%u:r=%d -frames:v 3 %ls -pix_fmt yuv420p -f null -", W, H, rate, card); Child test; if (run(b, test, false, part + L".log") && wait(test)) { with = card; break; } }
     swprintf(b, 1200, L"-f rawvideo -pix_fmt rgba -s %ux%u -r %d -i - -vf scale=out_color_matrix=bt709:out_range=tv %ls -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \"%ls.part.mkv\"", W, H, rate, with, part.c_str());
     if (!run(b, film, true, part + L".log")) { say("ffmpeg did not start."); return false; } if (!(pcm = _wfopen((part + L".part.pcm").c_str(), L"wb"))) { wait(film); say("Cannot write to the folder for recordings. Choose another one."); return false; }
     for (auto& x : pic) x = c.readback((VkDeviceSize)W * H * 4); th = std::thread([this] { carry(); }); on = true; return true;
@@ -60,8 +62,8 @@ struct Recorder {
   vk::Buffer* next() { std::unique_lock<std::mutex> l(m); cv.wait(l, [&] { return head - tail < HELD; }); return &pic[head % HELD]; }
   // that picture is drawn: hand it on, with the sound of the same time
   bool push(Sound& s) {
-    vkDeviceWaitIdle(ctx->dev); { std::lock_guard<std::mutex> l(m); head++; } cv.notify_all(); frames++;
-    const long long till = frames * Sound::RATE / rate; const int n = int(till - samples); samples = till; float f[2 * 2048]; int16_t q[2 * 2048]; s.fill(f, n); for (int i = 0; i < 2 * n; i++) q[i] = (int16_t)(std::clamp(f[i], -1.f, 1.f) * 32000); if (fwrite(q, 4, n, pcm) != (size_t)n) failed = true; return !failed;
+    vkDeviceWaitIdle(ctx->dev); { std::lock_guard<std::mutex> l(m); dim[head % HELD] = fade; head++; } cv.notify_all(); frames++;
+    const long long till = frames * Sound::RATE / rate; const int n = int(till - samples); samples = till; float f[2 * 2048]; int16_t q[2 * 2048]; s.fill(f, n); for (int i = 0; i < 2 * n; i++) q[i] = (int16_t)(std::clamp(f[i] * fade, -1.f, 1.f) * 32000); if (fwrite(q, 4, n, pcm) != (size_t)n) failed = true; return !failed;
   }
   // no more pictures. The film is put together in the background
   void finish() {
@@ -77,11 +79,12 @@ struct Recorder {
   ~Recorder() { if (done.joinable()) done.join(); }
 
 private:
-  vk::Context* ctx = nullptr; vk::Buffer pic[HELD]; Child film; FILE* pcm = nullptr; std::thread th, done; std::mutex m; std::condition_variable cv; long long head = 0, tail = 0, samples = 0; bool ending = false; std::atomic<bool> failed{ false }; std::string note;
+  vk::Context* ctx = nullptr; vk::Buffer pic[HELD]; Child film; FILE* pcm = nullptr; std::thread th, done; std::mutex m; std::condition_variable cv; float dim[HELD] = {}; long long head = 0, tail = 0, samples = 0; bool ending = false; std::atomic<bool> failed{ false }; std::string note;
   void say(const char* s) { std::lock_guard<std::mutex> l(m); note = s; }
   void carry() {                       // the thread that feeds ffmpeg
     for (;;) {
-      const uint8_t* p; { std::unique_lock<std::mutex> l(m); cv.wait(l, [&] { return tail < head || ending; }); if (tail == head) return; p = (const uint8_t*)pic[tail % HELD].map; }
+      uint8_t* p; float k; { std::unique_lock<std::mutex> l(m); cv.wait(l, [&] { return tail < head || ending; }); if (tail == head) return; p = (uint8_t*)pic[tail % HELD].map; k = dim[tail % HELD]; }
+      if (k < 1) { uint8_t to[256]; for (int i = 0; i < 256; i++) to[i] = (uint8_t)(i * k + 0.5f); for (size_t i = 0, all = (size_t)W * H * 4; i < all; i++) p[i] = to[p[i]]; }
       for (size_t at = 0, all = (size_t)W * H * 4; at < all && !failed;) { DWORD n = 0; if (!WriteFile(film.in, p + at, (DWORD)std::min<size_t>(all - at, 8 << 20), &n, nullptr) || !n) failed = true; at += n; }
       { std::lock_guard<std::mutex> l(m); tail++; } cv.notify_all();
     }

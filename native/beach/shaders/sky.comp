@@ -35,24 +35,24 @@ void cloudsAt(ivec2 c) {
 }
 void main() {
   ivec2 c = ivec2(gl_GlobalInvocationID.xy);
-  if (MAP == 2 && pc.k == 3u) {        // once: the light on level ground for 32 heights of the sun
+  if (pc.k == 3u) {        // once: the light on level ground for 32 heights of the sun
     if (c.y > 0 || c.x > 31) return; float mu = -0.3 + 1.3 * float(c.x) / 31.0; vec3 S = vec3(sqrt(max(0.0, 1.0 - mu * mu)), mu, 0.0), s = vec3(0.0); float n = 0.0;
     for (int j = 0; j < 12; j++) for (int i = 0; i < 16; i++) { float y = (float(j) + 0.5) / 12.0, a = (float(i) + 0.5) / 16.0 * 2.0 * PI, r = sqrt(1.0 - y * y); vec3 T; s += airAlongFrom(2.0, S, vec3(r * cos(a), y, r * sin(a)), 1e7, 20, T) * y; n += 1.0; }
     vec3 amb = s / n * 2.0 * PI, sun = 20.0 * sunThrough(0.0, mu); amb += (amb + sun * max(mu, 0.0)) * vec3(0.30, 0.31, 0.27) * 0.24; pc.g.SKY.d[SKW * SKH + 2 + c.x] = vec4(amb + vec3(0.045, 0.062, 0.098), 1); pc.g.SKY.d[SKW * SKH + 34 + c.x] = vec4(sun, 1); return;
   }
-  if (MAP == 2 && pc.k == 1u) {
+  if (pc.k == 1u) {
     if (c != ivec2(0)) return; vec3 amb = litAmb(pc.g.day.y), sun = litSun(pc.g.day.y); if (pc.g.day.w > 0.0) sun = vec3(0.24, 0.30, 0.42) * pc.g.day.w; vec3 ground = mix(amb + sun * max(pc.g.sun.y, 0.0), litAmb(0.7) + 0.7 * litSun(0.7), PL.dark);
     pc.g.SKY.d[SKW * SKH] = vec4(amb, 1.02 / pow(max(dot(ground, vec3(0.25, 0.6, 0.15)), 0.02), 0.52)); pc.g.SKY.d[SKW * SKH + 1] = vec4(sun, 1); return;
   }
-  if (MAP == 2 && pc.k == 4u) { if (c.x >= CSN || c.y >= CSN) return; pc.g.CLD.d[c.x + CSN * c.y] = vec4(cloudThrough(stepAt(cloudMid() + (vec2(c) + 0.5) * CSM)), 0.0, 0.0, 0.0); return; }
-  if (MAP == 2 && pc.k == 5u) { cloudsAt(c); return; }
-  if (MAP == 2 && pc.k == 0u) { float v = float(c.y) / float(SKH - 1), y = PL.y0 + (1.0 - PL.y0) * v * v, a = (float(c.x) + 0.5) / float(SKW) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y)); vec3 T; pc.g.SKY.d[c.x + SKW * c.y] = vec4(airAlong(normalize(vec3(r * cos(a), y + 1e-4, r * sin(a))), 1e7, 24, T), 1); return; }
+  if (pc.k == 4u) { if (c.x >= CSN || c.y >= CSN) return; pc.g.CLD.d[c.x + CSN * c.y] = vec4(cloudThrough(stepAt(cloudMid() + (vec2(c) + 0.5) * CSM)), 0.0, 0.0, 0.0); return; }
+  if (pc.k == 5u) { cloudsAt(c); return; }
+  if (pc.k == 0u) { float v = float(c.y) / float(SKH - 1), y = PL.y0 + (1.0 - PL.y0) * v * v, a = (float(c.x) + 0.5) / float(SKW) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y)); vec3 T; pc.g.SKY.d[c.x + SKW * c.y] = vec4(airAlong(normalize(vec3(r * cos(a), y + 1e-4, r * sin(a))), 1e7, 24, T), 1); return; }
   if (pc.k == 0u) {
     float v = float(c.y) / float(SKH - 1), y = v * v, a = (float(c.x) + 0.5) / float(SKW) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y));
     pc.g.SKY.d[c.x + SKW * c.y] = vec4(sky(normalize(vec3(r * cos(a), y + 1e-3, r * sin(a)))), 1); return;
   }
   if (pc.k >= 6u && pc.k <= 9u) c.y = c.y * 4 + int(pc.k - 6u);   // a quarter of the rows a frame, every fourth one: reflections do not show the lag
-  if (pc.k == 2u || pc.k >= 6u && pc.k <= 9u) { float v = float(c.y) / float(SCH - 1), y = MAP == 2 ? PL.y0 + (1.0 - PL.y0) * v * v : v * v, a = (float(c.x) + 0.5) / float(SCW) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y)); pc.g.SKC.d[c.x + SCW * c.y] = vec4(skyFull(normalize(vec3(r * cos(a), y + 1e-3, r * sin(a)))), 1); return; }
+  if (pc.k == 2u || pc.k >= 6u && pc.k <= 9u) { float v = float(c.y) / float(SCH - 1), y = PL.y0 + (1.0 - PL.y0) * v * v, a = (float(c.x) + 0.5) / float(SCW) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y)); pc.g.SKC.d[c.x + SCW * c.y] = vec4(skyFull(normalize(vec3(r * cos(a), y + 1e-3, r * sin(a)))), 1); return; }
   if (c != ivec2(0)) return;
   vec3 s = vec3(0.0); float n = 0.0;   // light on level ground: sky radiance weighted by its height, over the dome
   for (int j = 2; j < SKH; j += 4) { float v = float(j) / float(SKH - 1), solid = 2.0 * v; for (int i = 0; i < SKW; i += 8) { s += pc.g.SKY.d[i + SKW * j].rgb * v * v * solid; n += solid; } }

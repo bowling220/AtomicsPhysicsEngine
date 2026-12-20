@@ -37,7 +37,7 @@ vec3 lightning(vec3 d, float cloud) {
 }
 void main() {
   vec3 d = normalize(vD); if (isUnder()) { px = 1.0; o = vec4(finish(vec3(0.0), pc.g.cam + d * 60.0), 1.0); return; }
-  if (MAP == 2) {
+  {
     float lit, m = dot(d, pc.g.day.xyz); vec4 k = cloudsSeen(d, 1e7, lit); vec3 T, c = airAlong(d, 1e7, 14, T); float open = 1.0 - k.a;
     vec3 w = PL.cx * d.x + PL.cn * d.y + PL.cz * d.z, g = w * 260.0; ivec3 i = ivec3(floor(g)); vec3 h = hash3(i.xy, i.z + 4000), f = fract(g) - 0.5 - (h.yzx - 0.5) * 0.5; float space = LUNA ? 1.0 : smoothstep(8000.0, 50000.0, PL.alt); if (h.x > mix(0.988, 0.965, space)) c += (1.0 + 7.0 * space) * T * vec3(0.9 + 0.2 * h.y, 1.0, 1.1 - 0.2 * h.y) * 0.9 * pow(h.z, 3.0) * smoothstep(0.22, 0.05, length(f)) * smoothstep(0.35, 0.0, dot(c, vec3(0.4)));
     c += 20.0 * T * (smoothstep(0.99996, 0.99999, m) * 40.0 + 0.02 * pow(max(m, 0.0), 900.0)) * open;
@@ -45,7 +45,4 @@ void main() {
     c += (LUNA ? 0.0 : 1.0) * T * vec3(0.5, 0.6, 0.8) * 0.10 * pow(max(mm, 0.0), 700.0) * (pc.g.gone.x > 0.0 ? 0.0 : 1.0) * smoothstep(0.1, -0.1, pc.g.day.y);
     c = c * (1.0 - k.a) + k.rgb; vec4 fog = mist(d, 1e7); c += lightning(d, k.a) * (1.0 - 0.6 * fog.a); fog.a *= 1.0 - 0.5 * min(pc.g.weather.w, 1.0); o = vec4(display(mix(c, fog.rgb, fog.a), gl_FragCoord.xy), 1.0); return;
   }
-  float m = dot(d, pc.g.sun), l, open = 1.0 - cloudCover(d, l);
-  vec3 c = skyFull(d) + sunlight() * (smoothstep(0.99996, 0.99999, m) * 40.0 + 0.02 * pow(max(m, 0.0), 900.0)) * open;
-  o = vec4(display(c, gl_FragCoord.xy), 1.0);
 }

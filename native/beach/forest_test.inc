@@ -19,9 +19,9 @@ std::string testForest(void (*pump)()) {
   const D3 home = G.home[1]; D3 cx, cz; planet::Chart::of(home).axes(home, cx, cz);
 
   if (!quick) {                        // the shares, on places spread evenly over the globe
-    int land = 0, woods = 0, farms = 0;
-    for (int i = 0; i < 400000; i++) { const double y = 1 - 2 * (i + 0.5) / 400000, a = i * 2.399963, q = std::sqrt(1 - y * y); const D3 n{ q * std::cos(a), y, q * std::sin(a) }; const double h = high(n); if (h < 10 || h > 60 || !mild(n)) continue; land++; woods += planet::Wood::density(n, h) > 0.15; farms += planet::farm(n, h) > 0.5; }
-    note("  mild land: %d places, %.1f%% forest, %.1f%% farming country\n", land, 100.0 * woods / land, 100.0 * farms / land); say("about half of the mild land is forest", woods > 0.35 * land && woods < 0.70 * land); say("fields are rare", farms > 0 && farms < 0.04 * land);
+    int all_ = 0, land = 0, woods = 0, farms = 0;   // all_: every place above the sea; land: the low, mild part, where woods and fields can be
+    for (int i = 0; i < 400000; i++) { const double y = 1 - 2 * (i + 0.5) / 400000, a = i * 2.399963, q = std::sqrt(1 - y * y); const D3 n{ q * std::cos(a), y, q * std::sin(a) }; const double h = high(n); all_ += h > 2; if (h < 10 || h > 60 || !mild(n)) continue; land++; woods += planet::Wood::density(n, h) > 0.15; farms += planet::farm(n, h) > 0.5; }
+    note("  mild land: %d places, %.1f%% forest, %.1f%% farming country, %.2f%% of all land\n", land, 100.0 * woods / land, 100.0 * farms / land, 100.0 * farms / all_); say("about half of the mild land is forest", woods > 0.35 * land && woods < 0.70 * land); say("fields are rare", farms > 0 && farms < 0.1 * land && farms < 0.01 * all_);
   }
   auto find = [&](auto fits) { for (int r = 4; r < 700; r++) { const int n = 8 * r; for (int i = 0; i < n; i++) { const double a = 2 * planet::PI * i / n; const D3 p = planet::unit(home + cx * (std::cos(a) * r * 30 / planet::R) + cz * (std::sin(a) * r * 30 / planet::R)); if (fits(p)) return p; } } return home; };
   auto stand = [](D3 n) { const D3 m{ n.y, n.z, n.x }; return planet::noise(5, m) + 0.6 * planet::noise(6, m); };

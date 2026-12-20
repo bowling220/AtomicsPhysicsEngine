@@ -35,6 +35,8 @@ inline void ok(VkResult r, const char* what) { if (r < 0) die(std::string(what) 
 
 struct Buffer { VkBuffer b = {}; VkDeviceMemory m = {}; VkDeviceAddress at = 0; void* map = nullptr; VkDeviceSize size = 0; };
 struct Image { VkImage i = {}; VkDeviceMemory m = {}; VkImageView v = {}; };
+// the memory of the card itself: its largest heap
+inline VkDeviceSize cardMemory(const VkPhysicalDeviceMemoryProperties& m) { VkDeviceSize s = 0; for (uint32_t i = 0; i < m.memoryHeapCount; i++) if (m.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) s = std::max(s, m.memoryHeaps[i].size); return s; }
 struct Push { VkDeviceAddress g; uint32_t u, s, f, k, b; float t, dt; };
 
 struct Context {
@@ -77,16 +79,16 @@ struct Context {
     VkWin32SurfaceCreateInfoKHR sc{ VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR }; sc.hinstance = hi; sc.hwnd = hw; ok(vkCreateWin32SurfaceKHR(inst, &sc, nullptr, &surf), "surface");
 
     // a GPU with Vulkan 1.3 and one queue that does graphics, compute and presenting; a discrete one if there is a choice
-    uint32_t n = 0; vkEnumeratePhysicalDevices(inst, &n, nullptr); std::vector<VkPhysicalDevice> all(n); vkEnumeratePhysicalDevices(inst, &n, all.data()); int best = -1;
+    uint32_t n = 0; vkEnumeratePhysicalDevices(inst, &n, nullptr); std::vector<VkPhysicalDevice> all(n); vkEnumeratePhysicalDevices(inst, &n, all.data()); int64_t best = -1;   // of two cards of a kind the one with more memory
     for (auto d : all) {
       VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(d, &p); if (p.apiVersion < VK_API_VERSION_1_3) continue;
       uint32_t q = 0; vkGetPhysicalDeviceQueueFamilyProperties(d, &q, nullptr); std::vector<VkQueueFamilyProperties> f(q); vkGetPhysicalDeviceQueueFamilyProperties(d, &q, f.data());
       for (uint32_t i = 0; i < q; i++) {
         VkBool32 can = 0; vkGetPhysicalDeviceSurfaceSupportKHR(d, i, surf, &can); const VkQueueFlags need = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT; if (!can || (f[i].queueFlags & need) != need) continue;
-        int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : 1; if (score > best) { best = score; gpu = d; family = i; props = p; } break;
+        VkPhysicalDeviceMemoryProperties mp; vkGetPhysicalDeviceMemoryProperties(d, &mp); const int64_t score = (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 0 : 1) * (int64_t(1) << 44) + (int64_t)cardMemory(mp); if (score > best) { best = score; gpu = d; family = i; props = p; } break;
       }
     }
-    if (best < 0) die("No GPU with Vulkan 1.3 found.");
+    if (best < 0) die("No graphics card with Vulkan 1.3 found. A newer driver from NVIDIA, AMD or Intel may bring it.");
     vkGetPhysicalDeviceMemoryProperties(gpu, &memp);
     { uint32_t q = 0; vkGetPhysicalDeviceQueueFamilyProperties(gpu, &q, nullptr); std::vector<VkQueueFamilyProperties> f(q); vkGetPhysicalDeviceQueueFamilyProperties(gpu, &q, f.data());
       for (uint32_t i = 0; i < q && !canAsync; i++) if ((f[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(f[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && f[i].queueCount > 0) { simFamily = i; canAsync = true; }
@@ -124,10 +126,11 @@ struct Context {
   VkDeviceSize held = 0; std::unordered_map<VkDeviceMemory, VkDeviceSize> pieces;   // memory taken and not given back
   void release(VkDeviceMemory m) { if (auto i = pieces.find(m); i != pieces.end()) { held -= i->second; pieces.erase(i); } vkFreeMemory(dev, m, nullptr); }
   VkDeviceMemory allocate(VkMemoryRequirements r, VkMemoryPropertyFlags want, bool address) {
-    for (uint32_t i = 0; i < memp.memoryTypeCount; i++) if ((r.memoryTypeBits >> i & 1) && (memp.memoryTypes[i].propertyFlags & want) == want) {
+    for (uint32_t i = 0; i < memp.memoryTypeCount; i++) if ((r.memoryTypeBits >> i & 1) && (memp.memoryTypes[i].propertyFlags & want) == want && !(memp.memoryTypes[i].propertyFlags & (VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD | VK_MEMORY_PROPERTY_DEVICE_UNCACHED_BIT_AMD))) {   // AMD's two kinds for debugging need a feature that is not asked for
       VkMemoryAllocateFlagsInfo fl{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO }; fl.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
       VkMemoryAllocateInfo a{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO }; a.pNext = address ? &fl : nullptr; a.allocationSize = r.size; a.memoryTypeIndex = i; VkDeviceMemory m; ok(vkAllocateMemory(dev, &a, nullptr, &m), "vkAllocateMemory"); held += r.size; pieces[m] = r.size; return m;
     }
+    if (want & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) return allocate(r, want & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT, address);   // slower to read, but every card has it
     die("No suitable GPU memory type.");
   }
   // onGpu: fast, not readable by the CPU. Otherwise mapped for good, for globals and read-back.
@@ -188,7 +191,7 @@ struct Context {
     if (!made) return; size_t n = 0; if (vkGetPipelineCacheData(dev, made, &n, nullptr) != VK_SUCCESS || n == madeSize || !n) return; std::vector<char> d(n); if (vkGetPipelineCacheData(dev, made, &n, d.data()) != VK_SUCCESS) return; const std::wstring f = madeFile(), t = f + L".new";
     if (FILE* h = _wfopen(t.c_str(), L"wb")) { bool good = fwrite(d.data(), 1, n, h) == n; good = fclose(h) == 0 && good; if (good && MoveFileExW(t.c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING)) madeSize = n; }
   }
-  int32_t width = 768, map = 0;               // constants 0 and 2 in every shader: cells along the shore, and which map
+  int32_t width = 768;                        // constant 0 in every shader: cells along a side
   const VkSpecializationMapEntry specMap[2] = { { 0, 0, 4 }, { 2, 4, 4 } }; VkSpecializationInfo spec() { return { 2, specMap, 8, &width }; }
   VkPipeline compute(std::span<const uint32_t> code, bool pictures = false) {
     VkShaderModule m = module(code); const VkSpecializationInfo sp = spec(); VkComputePipelineCreateInfo c{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO }; c.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, m, "main", &sp }; c.layout = pictures ? layoutPic : layout;
@@ -198,7 +201,7 @@ struct Context {
   // no vertex buffers: vertex shaders make their own points. Depth is reversed (1 near, 0 at infinity).
   VkPipeline graphics(std::span<const uint32_t> vs, std::span<const uint32_t> fs, VkPrimitiveTopology topo, bool writeDepth, bool blend = false, bool under = false, bool two = false, bool flat = false, int twice = 0) {   // twice: 1 lays down only depth, 2 colours only what lies at exactly that depth
       // flat: straight onto the finished picture, without depth. two: the vertex shader says where two pixels share a colour
-    const int32_t val[3] = { width, under, map }; const VkSpecializationMapEntry at[3] = { { 0, 0, 4 }, { 1, 4, 4 }, { 2, 8, 4 } }; const VkSpecializationInfo sp{ 3, at, 12, val }; VkShaderModule v = module(vs), f = module(fs); VkPipelineShaderStageCreateInfo st[2] = { { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, v, "main", &sp }, { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, f, "main", &sp } };
+    const int32_t val[2] = { width, under }; const VkSpecializationMapEntry at[2] = { { 0, 0, 4 }, { 1, 4, 4 } }; const VkSpecializationInfo sp{ 2, at, 8, val }; VkShaderModule v = module(vs), f = module(fs); VkPipelineShaderStageCreateInfo st[2] = { { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, v, "main", &sp }, { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, f, "main", &sp } };
     VkPipelineVertexInputStateCreateInfo vi{ VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO }; VkPipelineInputAssemblyStateCreateInfo ia{ VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO }; ia.topology = topo;
     VkPipelineViewportStateCreateInfo vp{ VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO }; vp.viewportCount = vp.scissorCount = 1; VkPipelineRasterizationStateCreateInfo rs{ VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO }; rs.lineWidth = 1;
     VkPipelineMultisampleStateCreateInfo ms_{ VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO }; ms_.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;

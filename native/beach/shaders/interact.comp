@@ -23,12 +23,12 @@ void blastCell(ivec2 c) {
     pc.g.U[pc.u].d[i] = u;
   }
   if (iceCell(m.w)) { vec3 h = hash3(ivec2(i, t), 433); if (r < 1.5 && h.x < min(0.30, 0.03 * many)) { vec3 v = vec3(o.x, 0, o.y) * V * (0.3 + 1.2 * h.z) + vec3(0, V * (0.3 + 1.6 * h.y * h.y), 0); if (h.z < 0.5) dust(vec3(p.x, s.x + 0.1, p.y), v * 0.6, vec3(0.0)); else fly(vec3(p.x, s.x + 0.1, p.y), v, whole(2e-5), 2.2); } return; }   // ice does not dig: it cracks (icecrack.glsl)
-  float hold = exp(-deep / (0.45 * R)); if (MAP == 2 && PL.falls.z == 1) hold *= 1.0 - cragCell(c, s.x - m.w) * mix(0.88, 0.25, smoothstep(0.5, 4.0, x.w)); if (MAP == 2 && PL.falls.y == 1) { vec3 dl = chartStep(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) hold *= 1.0 - fallRock(uv, dl); }
+  float hold = exp(-deep / (0.45 * R)); if (PL.falls.z == 1) hold *= 1.0 - cragCell(c, s.x - m.w) * mix(0.88, 0.25, smoothstep(0.5, 4.0, x.w)); if (PL.falls.y == 1) { vec3 dl = chartStep(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) hold *= 1.0 - fallRock(uv, dl); }
   float edge = r * (0.86 + 0.28 * vnoise(p * 5.0 + pc.g.time)), dig = 0.42 * R * (1.0 - edge * edge) * hold; int n = int(clamp(many, 1.0, 12.0));
-  if (MAP == 2 && edge < 1.0 && dig > 0.004) unmark(c);
+  if (edge < 1.0 && dig > 0.004) unmark(c);
   if (dig > 0.06 * float(n)) { float gone = whole(min(dig - 0.06 * float(n), max(0.0, s.x - SEA() + 8.0))); s.x = whole(s.x - gone); lost(m, s.x, gone, p); dig = 0.06 * float(n); }   // a great blast: most of it is vapour and the finest dust
   if (R > 2.5 && edge >= 1.0 && edge < 1.5 && hold > 0.3) { float a = whole(0.09 * R * (1.5 - edge) * (1.5 - edge) * 4.0 * (0.7 + 0.6 * vnoise(p * 2.3))); s.x += a; gained(m, ground0(p, 0.5), a); unmark(c); }   // and the rim it pushes up
-  if (edge < 1.0 && dig > 0.002) for (int k = 0; k < n; k++) { vec3 h = hash3(ivec2(i, t + k), 421), q = hash3(ivec2(i, t + k), 422); float a = whole(dig / float(n) * (0.8 + 0.4 * h.z)); if (s.x - a < SEA() - (MAP == 2 ? 9.0 : 3.0) || many < 1.0 && fract(h.x * 17.0) > many) break;
+  if (edge < 1.0 && dig > 0.002) for (int k = 0; k < n; k++) { vec3 h = hash3(ivec2(i, t + k), 421), q = hash3(ivec2(i, t + k), 422); float a = whole(dig / float(n) * (0.8 + 0.4 * h.z)); if (s.x - a < SEA() - 9.0 || many < 1.0 && fract(h.x * 17.0) > many) break;
     if (fly(vec3(p.x + (h.x - 0.5) * DX, s.x + s.z + deep + 0.03 + 0.25 * R * h.z, p.y + (h.y - 0.5) * DX), vec3(o.x, 0, o.y) * V * (0.20 + 0.85 * r) * (0.5 + q.x) + vec3(q.z - 0.5, 0.0, h.x - 0.5) * 0.25 * V + vec3(0, V * (1.75 - 1.0 * r) * (0.30 + 0.95 * q.y * q.y), 0), a, kindOf(m.xyz, q.z))) { s.x = whole(s.x - a); lost(m, s.x, a, p); } }
   vec3 h = hash3(ivec2(i, t), 431); if (r < 1.7 && deep < 0.02 && s.y < 0.6 && h.x < min(0.60, 0.05 * many) * (1.0 - r / 1.7)) dust(vec3(p.x, s.x + 0.1 + 0.5 * R * h.y, p.y), vec3(o.x, 0, o.y) * V * (0.3 + 1.3 * h.z) * (0.5 + r) + vec3(0, V * (0.2 + 2.6 * h.y * h.y * (1.3 - 0.7 * r)), 0), m.xyz);
   pc.g.S[pc.s].d[i] = s; pc.g.M[pc.s].d[i] = m;
@@ -38,13 +38,12 @@ void main() {
   if (pc.k == 0u) {
     if (gl_GlobalInvocationID.xy != uvec2(0)) return;
     vec3 p = pc.g.cam; float hit = 0.0; vec4 sea = vec4(0.0); bool in_ = false;   // sea: where the ray meets water, and how deep that is
-    for (int i = 0; i < 400; i++) { if (MAP == 2 && !insidePatch(p.xz,1.0)) break; vec2 a = at(p.xz); if (p.y < a.x) { hit = 1.0; break; } if (a.y > 0.03 && p.y < a.x + a.y) { if (i == 0) in_ = true; if (!in_ && sea.w == 0.0) sea = vec4(p, a.y); } p += pc.g.aim.xyz * max(0.02, 0.3 * (p.y - a.x)); }
+    for (int i = 0; i < 400; i++) { if (!insidePatch(p.xz,1.0)) break; vec2 a = at(p.xz); if (p.y < a.x) { hit = 1.0; break; } if (a.y > 0.03 && p.y < a.x + a.y) { if (i == 0) in_ = true; if (!in_ && sea.w == 0.0) sea = vec4(p, a.y); } p += pc.g.aim.xyz * max(0.02, 0.3 * (p.y - a.x)); }
     pc.g.ST.d[0] = vec4(p, hit); pc.g.ST.d[9] = sea; bool here = hit > 0.5 && inWin(p.xz); pc.g.ST.d[10] = here ? vec4(pc.g.M[pc.s].d[idx(ivec2(floor(p.xz / DX)))].xyz, distance(sea.w > 0.0 ? sea.xyz : p, pc.g.cam)) : vec4(0, 0, 0, 1e3);   // what you point at, and how far away it is
     if (pc.g.opt[6].w < 0.0) pc.g.ST.d[0] = vec4(pc.g.opt[6].x, at(pc.g.opt[6].xz).x, pc.g.opt[6].z, 1.0);   // pulling sand: the place you took hold of, not the one under the mouse
     vec2 a = at(pc.g.cam.xz); float stand = a.x, level = a.y > 0.01 ? a.x + a.y : -100.0, wet = a.y > 0.0 ? 1.0 : 0.0;
-    if (inWin(pc.g.cam.xz)) { int i = idx(ivec2(floor(pc.g.cam.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; wet = s.y; if (a.y > 0.01) level += s.z; float top, bottom; if (bodyAt(i, top, bottom) >= 0 && (MAP == 2 ? top < max(a.x, pc.g.cam.y - 1.65) + 0.60 : top < a.x + 0.8) && top < pc.g.cam.y - 0.9 && int(pc.g.MT.d[i] & 255u) != int(pc.g.ST.d[2].x)) stand = max(stand, top); }
-    else if (MAP != 2 && pc.g.cam.x <= 0.0) { vec2 v; level = swell(pc.g.cam.xz, pc.t, v); }
-    vec2 wall = vec2(0.0); if (MAP == 2 && pc.g.ctl.z > 0.5) for (int k = 0; k < 12; k++) { float an = float(k) * PI / 6.0; vec2 d = vec2(cos(an), sin(an)), q = pc.g.cam.xz + d * 0.34; if (!inWin(q)) continue; int i = idx(ivec2(floor(q / DX))); float top, bottom; int id = bodyAt(i, top, bottom); if (id >= 0 && int(pc.g.ST.d[2].x) != id + 1 && pc.g.B[pc.b].d[id * BV + 4].w > 160.0 && top > max(stand, pc.g.cam.y - 1.65) + 0.60 && bottom < pc.g.cam.y) wall -= d; }
+    if (inWin(pc.g.cam.xz)) { int i = idx(ivec2(floor(pc.g.cam.xz / DX))); vec4 s = pc.g.S[pc.s].d[i]; wet = s.y; if (a.y > 0.01) level += s.z; float top, bottom; if (bodyAt(i, top, bottom) >= 0 && (top < max(a.x, pc.g.cam.y - 1.65) + 0.60) && top < pc.g.cam.y - 0.9 && int(pc.g.MT.d[i] & 255u) != int(pc.g.ST.d[2].x)) stand = max(stand, top); }
+    vec2 wall = vec2(0.0); if (pc.g.ctl.z > 0.5) for (int k = 0; k < 12; k++) { float an = float(k) * PI / 6.0; vec2 d = vec2(cos(an), sin(an)), q = pc.g.cam.xz + d * 0.34; if (!inWin(q)) continue; int i = idx(ivec2(floor(q / DX))); float top, bottom; int id = bodyAt(i, top, bottom); if (id >= 0 && int(pc.g.ST.d[2].x) != id + 1 && pc.g.B[pc.b].d[id * BV + 4].w > 160.0 && top > max(stand, pc.g.cam.y - 1.65) + 0.60 && bottom < pc.g.cam.y) wall -= d; }
     pc.g.ST.d[13] = vec4(wall, 0, 0); pc.g.ST.d[1] = vec4(stand, level, wet, a.x); return;
   }
   if (pc.k == 2u) {
@@ -58,8 +57,8 @@ void main() {
   if (pc.k == 3u) {                    // ST[11]: 1 = ground, 2 = water, and where
     vec4 ask = pc.g.ST.d[11]; if (ask.w < 0.5) return; vec2 d = localDelta(p - ask.xy); bool water = ask.w > 1.5; float R = pc.g.grab.y * (water ? 1.3 : 1.0), r = dot(d, d) / (R * R); if (r >= 1.0) return;
     float deep = pc.g.grab.z * (water ? 1.3 : 1.0) * (1.0 - r) * (water ? 1.0 : 0.70 + 0.60 * vnoise(p * 13.0 + pc.g.time)); uint n;
-    if (MAP == 2 && !water && PL.falls.y == 1) { vec3 dl = chartStep(p); int fi; vec2 uv; if (fallHere(dl, fi, uv) && fallRock(uv, dl) > 0.5 && s.x - m.w < deep) return; }
-    if (MAP == 2 && !water && PL.falls.z == 1 && cragCell(c, s.x - m.w - deep) > 0.5) return; if (!water && iceCell(m.w)) return;   // a hand takes nothing out of ice
+    if (!water && PL.falls.y == 1) { vec3 dl = chartStep(p); int fi; vec2 uv; if (fallHere(dl, fi, uv) && fallRock(uv, dl) > 0.5 && s.x - m.w < deep) return; }
+    if (!water && PL.falls.z == 1 && cragCell(c, s.x - m.w - deep) > 0.5) return; if (!water && iceCell(m.w)) return;   // a hand takes nothing out of ice
     pc.g.TILE.d[tileHere(gl_WorkGroupID.xy)] = stepNow() + 12u; if (water) { vec4 u = pc.g.U[pc.u].d[i]; float q = whole(min(deep, u.x * 0.85)); if (q <= 0.0) return; u.yz *= (u.x - q) / u.x; u.x -= q; pc.g.U[pc.u].d[i] = u; n = uint(q * 1048576.0); }
     else { float q = whole(deep); s.x -= q; n = uint(q * 1048576.0); for (int k = 0; k < 3; k++) atomicAdd(pc.g.CNT.d[17 + k], uint(m[k] * float(n >> 8))); atomicAdd(pc.g.CNT.d[20], uint(clamp(s.y, 0.0, 1.0) * float(n >> 8))); s.y = max(s.y, 0.12); lost(m, s.x, q, p); pc.g.S[pc.s].d[i] = s; pc.g.M[pc.s].d[i] = m; }
     atomicAdd(pc.g.CNT.d[16], n); return;
@@ -67,20 +66,20 @@ void main() {
   if (br.x > 1.5 && br.x < 2.5 && pc.g.paint.w > 0.5) {   // pouring water
     vec2 d = localDelta(p - hit.xz); float k = exp(-2.0 * dot(d, d) / (br.y * br.y)), a = whole(0.45 * br.z * br.w * k); if (hit.w < 0.5 || k < 0.02 || !inWinBy(p, 0.4, 0.4) || a <= 0.0) return; vec4 u = pc.g.U[pc.u].d[i]; u.yz *= u.x / (u.x + a); u.x += a; pc.g.U[pc.u].d[i] = u; pc.g.TILE.d[tileHere(gl_WorkGroupID.xy)] = stepNow() + 12u; return;
   }
-  if (br.x > 0.5 && hit.w > 0.5 && (MAP != 2 || insidePatch(p,0.10))) {
+  if (br.x > 0.5 && hit.w > 0.5 && (insidePatch(p,0.10))) {
     vec2 d = localDelta(p - hit.xz); float k = exp(-2.0 * dot(d, d) / (br.y * br.y));
-    if (MAP == 2 && PL.falls.y == 1 && br.x < 1.5) { vec3 dl = chartStep(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) k *= 1.0 - fallRock(uv, dl) * smoothstep(0.04, 0.0, s.x - m.w); }
-    if (MAP == 2 && PL.falls.z == 1 && br.x < 1.5) k *= 1.0 - cragCell(c, s.x - m.w);
-    if (MAP == 2 && k > 0.1) unmark(c);
-    if (br.x < 1.5) s.x = max(s.x - br.z * br.w * k, SEA() - (MAP == 2 ? 9.0 : 3.0));
+    if (PL.falls.y == 1 && br.x < 1.5) { vec3 dl = chartStep(p); int fi; vec2 uv; if (fallHere(dl, fi, uv)) k *= 1.0 - fallRock(uv, dl) * smoothstep(0.04, 0.0, s.x - m.w); }
+    if (PL.falls.z == 1 && br.x < 1.5) k *= 1.0 - cragCell(c, s.x - m.w);
+    if (k > 0.1) unmark(c);
+    if (br.x < 1.5) s.x = max(s.x - br.z * br.w * k, SEA() - 9.0);
     else if (br.x > 2.5) {             // pulled up, or pushed in, towards the height of the mouse. It is the sand of the place itself, damp enough to stand
-      float go = clamp(pc.g.opt[6].y - hit.y, -5.0 * br.w, 5.0 * br.w) * k; if (go < 0.0) { if (MAP == 2 && PL.falls.z == 1) go *= 1.0 - cragCell(c, s.x - m.w); go = max(s.x + go, SEA() - (MAP == 2 ? 9.0 : 3.0)) - s.x; } else s.y = mix(s.y, 0.5, min(1.0, k * 0.3)); s.x += go; if (go < 0.0) lost(m, s.x, -go, p); }
+      float go = clamp(pc.g.opt[6].y - hit.y, -5.0 * br.w, 5.0 * br.w) * k; if (go < 0.0) { if (PL.falls.z == 1) go *= 1.0 - cragCell(c, s.x - m.w); go = max(s.x + go, SEA() - 9.0) - s.x; } else s.y = mix(s.y, 0.5, min(1.0, k * 0.3)); s.x += go; if (go < 0.0) lost(m, s.x, -go, p); }
     else { s.x += br.z * br.w * k; s.y = mix(s.y, 0.5, k * 0.2); gained(m, pc.g.paint.xyz, br.z * br.w * k); }   // piled sand comes damp, so it can stand
   }
   if (ft.w > 0.5) {                    // a footprint: a pressed oval with a raised rim of about the same volume
     vec2 d = localDelta(p - ft.xy); vec2 f = vec2(sin(ft.z), cos(ft.z)), q = vec2(dot(d, vec2(f.y, -f.x)) / 0.055, dot(d, f) / 0.14);
     float r = dot(q, q), a = sqrt(r) - 1.5, deep = mix(0.035, 0.018, smoothstep(0.2, 0.6, s.y));
-    float rim = 0.35; deep *= 1.0 - 0.8 * m.y - 0.6 * m.z; if (MAP == 2) { float snowy = max(0.0, 1.0 - m.x - m.y - m.z) * snowHere(s.x - SEA()); deep = mix(deep, 0.11, snowy); rim = mix(rim, 0.10, snowy); if (iceCell(m.w)) deep = 0.0; if (snowy > 0.5 && s.x < m.w - 0.22) deep = 0.0; }   // snow is deep and packs under the foot
+    float rim = 0.35; deep *= 1.0 - 0.8 * m.y - 0.6 * m.z; { float snowy = max(0.0, 1.0 - m.x - m.y - m.z) * snowHere(s.x - SEA()); deep = mix(deep, 0.11, snowy); rim = mix(rim, 0.10, snowy); if (iceCell(m.w)) deep = 0.0; if (snowy > 0.5 && s.x < m.w - 0.22) deep = 0.0; }   // snow is deep and packs under the foot
     s.x += deep * (rim * exp(-8.0 * a * a) - exp(-0.6 * r * r));
   }
   s.x = whole(s.x); if (s != pc.g.S[pc.s].d[i]) pc.g.TILE.d[tileHere(gl_WorkGroupID.xy)] = stepNow() + 12u; if (br.x > 0.5 && br.x < 1.5) lost(m, s.x, was - s.x, p); pc.g.S[pc.s].d[i] = s; pc.g.M[pc.s].d[i] = m;

@@ -1,7 +1,7 @@
 // What the powers do to loose things. powA: place and kind, powB: radius, strength, age and life in seconds, powC: a direction or far end, a random number.
 // The first powN.x of them act here; the rest are only drawn (fx.frag). The kinds are numbered as in powers.inc.
 const int HOLE = 1, TORNADO = 2, PULL = 3, FLOATS = 4, FLIP = 5, SHIELD = 6, WHIRL = 7, PARTING = 8, GEYSER = 9, VOLCANO = 10, HILL = 11, PIT = 12, FLOOD = 13, DRAIN = 14, QUAKE = 15, PUSH = 16;
-bool anyPower() { return MAP == 2 && pc.g.powN.x > 0.5; }
+bool anyPower() { return pc.g.powN.x > 0.5; }
 // the wind inside a tornado standing at A: round it, towards it and up
 vec3 twister(vec3 A, float R, float S, vec3 p) {
   vec2 d = A.xz - p.xz; float y = p.y - A.y, H = 4.5 * R, l = max(length(d), 0.05); if (y < -2.0 || y > H || l > 2.4 * R) return vec3(0.0);

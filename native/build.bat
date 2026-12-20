@@ -11,7 +11,7 @@ if not defined VCVARS ( echo Visual Studio 2022 C++ build tools not found. & exi
 call %VCVARS% >nul
 if not exist bin mkdir bin
 if not exist obj mkdir obj
-rem Day at the Beach (beach\): its shaders are compiled with the Vulkan SDK and put inside the program. -O0: the driver does the real
+rem The planet (beach\): its shaders are compiled with the Vulkan SDK and put inside the program. -O0: the driver does the real
 rem optimizing when the game starts; -O here only took minutes.
 if not defined VULKAN_SDK ( echo Vulkan SDK not found. & exit /b 1 )
 > obj\shaders.h echo #pragma once

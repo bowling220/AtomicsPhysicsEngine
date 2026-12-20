@@ -17,11 +17,11 @@ void main() {
   uvec4 e = uvec4(pc.g.DEP.d[5 * i + 1], pc.g.DEP.d[5 * i + 2], pc.g.DEP.d[5 * i + 3], pc.g.DEP.d[5 * i + 4]); uint d1 = e.x + e.y + e.z + e.w;
   if (d1 > 0u) { float d = float(d1) / 1048576.0; s.x += d; gained(m, vec3(e.yzw) / float(d1), d); for (int k = 1; k < 5; k++) pc.g.DEP.d[5 * i + k] = 0u; change = true; }
 
-  if (MAP == 2 && PL.falls.y == 1 && u.x > 0.02) { vec3 dl = chartStep((vec2(c) + 0.5) * DX); int fi; vec2 uv; if (fallHere(dl, fi, uv) && uv.x > 0.6 && uv.x < 5.0 && abs(uv.y) < 2.6) {   // a waterfall throws spray and drops
+  if (PL.falls.y == 1 && u.x > 0.02) { vec3 dl = chartStep((vec2(c) + 0.5) * DX); int fi; vec2 uv; if (fallHere(dl, fi, uv) && uv.x > 0.6 && uv.x < 5.0 && abs(uv.y) < 2.6) {   // a waterfall throws spray and drops
     vec3 q = hash3(c, int(pc.t * 120.0) + 41000), q2 = hash3(c, int(pc.t * 120.0) + 43000); vec3 at = vec3((float(c.x) + q.y) * DX, s.x + s.z + u.x + 0.03, (float(c.y) + q.z) * DX); float foot = exp(-0.5 * (uv.x - 2.9) * (uv.x - 2.9));
     if (q.x < 0.0022 * foot) mist(at + vec3(0, 0.15 * q2.x, 0), vec3(q2.x - 0.5, 0.7 + 1.1 * q2.y, q2.z - 0.5) * 1.6); else if (q.x > 1.0 - 0.006 * foot) { float a = whole(min(0.003, u.x * 0.05)); if (send(at, vec3((q2.x - 0.5) * 2.2, 1.0 + 1.8 * q2.y, (q2.z - 0.5) * 2.2), a, 1.0)) { u.yz *= (u.x - a) / u.x; u.x -= a; change = true; } } } }
   vec2 p = (vec2(c) + 0.5) * DX; vec3 r = hash3(c, int(pc.t * 120.0) + 500), r2 = hash3(c, int(pc.t * 120.0) + 90000); float top, bottom; int id = bodyAt(i, top, bottom);
-  if (u.x > 0.03 && (MAP == 2 || c.x > 8)) {
+  if (u.x > 0.03) {
     const ivec2 X = ivec2(1, 0), Z = ivec2(0, 1); vec2 v = u.yz / u.x; float sp = length(v), div = (vel(c + X).x - vel(c - X).x + vel(c + Z).y - vel(c - Z).y) / (2.0 * DX);
     float burst = smoothstep(4.0, 16.0, -div) * smoothstep(1.0, 2.6, sp) * 0.10, plunge = smoothstep(0.7, 2.5, s.w) * 0.30; vec3 go = vec3(v.x * 1.15, 0.6 + 1.3 * sp * r2.x * r2.x, v.y * 1.15);
     if (plunge > burst && id >= 0) { Body b = getBody(pc.g.B[pc.b], id); vec2 o = p - b.p.xz; o = localDelta(o); go = vec3(o.x, 0, o.y) / max(length(o), 0.03) * 1.1 + vec3(b.v.x * 0.3, min(5.0, 0.8 * s.w * (0.5 + r2.x)), b.v.z * 0.3); }

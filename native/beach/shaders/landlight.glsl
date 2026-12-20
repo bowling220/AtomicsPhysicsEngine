@@ -15,7 +15,7 @@ uint litKey(int c, ivec2 w) {
 // coarser ones the far: their sun is the least of theirs and their sky the product, each fading out over the last 12 cells of its grid
 vec2 litAt = vec2(1e9), litWas;   // the last answer: the ground asks for its sun and its sky at the same point
 vec2 landLight(vec2 p) {
-  if (MAP != 2 || (int(pc.g.res2.z) & 128) != 0) return vec2(1.0); if (p == litAt) return litWas;
+  if ((int(pc.g.res2.z) & 128) != 0) return vec2(1.0); if (p == litAt) return litWas;
   vec2 r = vec2(1.0); U1 b = pc.g.TSH;
   for (int c = 0; c < 3; c++) {
     vec2 u = p / LITCELL[c] - 0.5; ivec2 i = ivec2(floor(u)), a = i - litOrigin(c); vec2 t = u - vec2(i);

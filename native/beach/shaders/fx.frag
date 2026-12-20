@@ -27,13 +27,13 @@ void main() {
     show(col * 2.2 * mix(0.35, 1.0, clamp(dot(lit, vec3(0.3)), 0.0, 1.0)), sum * fade, pc.g.cam + d * max(t0, 0.5)); return;
   }
   if (kind == 1) {                     // light bends round it: the ray is followed in steps through the disc of glowing matter
-    float H = 0.42 * R * max(fade, 0.02), a = 0.0; vec3 p = pc.g.cam - A.xyz, v = d, sum = vec3(0.0), N = normalize(vec3(0.25, 1.0, 0.15)); p += v * max(0.0, length(p) - 5.0 * R); bool fell = false;
+    float H = 0.42 * R * max(fade, 0.02), a = 0.0; vec3 p = pc.g.cam - A.xyz, v = d, sum = vec3(0.0), N = normalize(vec3(0.42, 1.0, 0.30)); p += v * max(0.0, length(p) - 5.0 * R); bool fell = false;
     for (int i = 0; i < 64; i++) {
       float r = length(p); if (r < H) { fell = true; break; } if (r > 5.2 * R && dot(p, v) > 0.0) break; float st = clamp(0.16 * r, 0.03 * R, 0.5 * R); vec3 q = p + v * st; v = normalize(v - p / r * st * 1.72 * H / (r * r)); float s0 = dot(p, N), s1 = dot(q, N);
-      if (s0 * s1 < 0.0) { vec3 x = mix(p, q, s0 / (s0 - s1)); float rr = length(x); if (rr > 1.9 * H && rr < 3.4 * R) { float an = atan(x.z, x.x) + 5.0 * pc.g.time / pow(rr / R + 0.3, 1.5), n = puff(vec3(cos(an) * 2.2, sin(an) * 2.2, rr / R * 5.0)), b = smoothstep(1.9 * H, 2.5 * H, rr) * pow(smoothstep(3.4 * R, H, rr), 1.6) * (0.35 + 1.1 * n), dop = 1.0 + 0.55 * dot(normalize(cross(N, x)), v); sum += (1.0 - a) * fire(clamp(1.25 - 0.30 * rr / R, 0.0, 1.0)) * b * dop; a += (1.0 - a) * min(0.9, b * 1.3); } }
+      if (s0 * s1 < 0.0) { vec3 x = mix(p, q, s0 / (s0 - s1)); float rr = length(x); if (rr > 1.9 * H && rr < 3.4 * R) { float an = atan(x.z, x.x) + 5.0 * pc.g.time / pow(rr / R + 0.3, 1.5), n = puff(vec3(cos(an) * 2.2, sin(an) * 2.2, rr / R * 5.0)), b = smoothstep(1.9 * H, 2.5 * H, rr) * pow(smoothstep(3.4 * R, H, rr), 1.6) * (0.35 + 1.1 * n), dop = 1.0 + 0.55 * dot(normalize(cross(N, x)), v); float cov = min(0.96, b * 2.2); sum += (1.0 - a) * mix(vec3(0.55, 0.06, 0.01), vec3(2.6, 1.25, 0.42), smoothstep(0.1, 0.9, b)) * (0.5 + 0.9 * n) * cov * dop; a += (1.0 - a) * cov; } }
       p = q;
     }
-    float c = length(cross(pc.g.cam - A.xyz, d)), ring = fell ? 0.0 : exp(-9.0 * max(0.0, c - 2.55 * H) / R) * fade * 0.55; sum += vec3(3.0, 2.4, 1.6) * ring; float cover = fell ? 1.0 : clamp(max(a, 0.9 * ring) + 0.55 * exp(-3.0 * max(0.0, c / H - 1.5)) * (1.0 - a), 0.0, 1.0); show(fell ? sum : sum / max(cover, 0.05), cover * smoothstep(5.0, 3.6, c / R), A.xyz); return;
+    float c = length(cross(pc.g.cam - A.xyz, d)), ring = fell ? 0.0 : exp(-9.0 * max(0.0, c - 2.55 * H) / R) * fade * 0.35; sum += vec3(2.6, 1.7, 0.8) * ring; float cover = fell ? 1.0 : clamp(max(a, 0.9 * ring) + 0.55 * exp(-3.0 * max(0.0, c / H - 1.5)) * (1.0 - a), 0.0, 1.0); show(fell ? sum : sum / max(cover, 0.05), cover * smoothstep(5.0, 3.6, c / R), A.xyz); return;
   }
   if (kind == 2) {
     float H = 4.5 * R; vec3 q = pc.g.cam - A.xyz; float a = dot(d.xz, d.xz), b = dot(q.xz, d.xz), c = dot(q.xz, q.xz) - R * R * 0.9, h = b * b - a * c, sum = 0.0, sh = 0.0; if (h <= 0.0) discard; h = sqrt(h); t0 = max(0.0, (-b - h) / a); t1 = (-b + h) / a; if (t1 < 0.0) discard; if (d.y > 1e-3) t1 = min(t1, (H - q.y) / d.y); else if (d.y < -1e-3) t0 = max(t0, (H - q.y) / d.y); if (t1 <= t0) discard; float st = (t1 - t0) / 26.0; vec3 first = pc.g.cam + d * t0;

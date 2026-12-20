@@ -25,7 +25,7 @@
   void jerk(float k) { jolt = std::min(1.5f, jolt + k * set_[Settings::SHAKE]); }
   float loud() const { return mute ? 0.f : set_[Settings::VOLUME]; }
   float groundAt(float x, float z) const { return float(std::max(planet::height(W.chart.dir(x, z)), planet::body ? -1e9 : 0.0) - W.datum); }
-  bool playable() const { return beach.live() && (!onPlanet() || beach.liveFrames > 4); }
+  bool playable() const { return beach.live() && (beach.liveFrames > 4); }
   // the place in the window that you point at, else one on the ground in front of you
   Vec3 spot(float ahead = 9, float most = 18) const {
     const float* s = beach.stateAt(18); if (s[3] > 0.5f && std::hypot(s[0] - eye.x, s[2] - eye.z) < most) return { s[0], s[1], s[2] };
@@ -38,7 +38,7 @@
     planet::Burn& b = it->second; if (b.lit || b.done >= 1) return; b.heat += q; if (b.heat >= 1) { b.heat = 1; b.lit = true; sound.thud = 0.4f * loud(); }
   }
   void burn(float dt, float rain) {    // once a frame. dt: seconds of the world
-    auto& w = W.wood; auto& pg = beach.pg; const float* s = beach.stateAt(18); const bool on = onPlanet() && !planet::body && !bubble && beach.live() && beach.liveFrames > 4; memset(pg.fire, 0, sizeof pg.fire); memset(pg.burn, 0, sizeof pg.burn); sound.fire = 0; if (!on) { fireFor = 0; return; }
+    auto& w = W.wood; auto& pg = beach.pg; const float* s = beach.stateAt(18); const bool on = !planet::body && !bubble && beach.live() && beach.liveFrames > 4; memset(pg.fire, 0, sizeof pg.fire); memset(pg.burn, 0, sizeof pg.burn); sound.fire = 0; if (!on) { fireFor = 0; return; }
     const float* f = beach.stateAt(25); if (etchMode == 2) { fireFor = std::max(fireFor, 2.f); if (s[3] > 3.5f) { const int place = int(beach.stateAt(23)[0]) - 1; ignite(palmAt(place), dt / 0.7f); } } if (scorched && f[0] > 0.5f) fireFor = std::max(fireFor, 2.f); if (scorched && f[3] > 0.5f) ignite(palmAt(int(f[3]) - 1), dt * 0.6f);
     int lit = 0; for (auto& [k, b] : w.burns) lit += b.lit; spreadIn -= dt; const bool spread = spreadIn <= 0; if (spread) spreadIn = 0.5f; std::vector<std::array<int, 3>> gone, next;
     for (auto& [k, b] : w.burns) {
@@ -56,14 +56,14 @@
   }
   // ---- ice. Every blow makes cracks, hard ones a hole; the shape of both is worked out from the place, the seed and the size (shaders/icecrack.glsl)
   struct Blow { planet::D3 n; float E = 0, reach = 0, goal = 0, hole = 0, was = 0, seed = 0, born = 0, broke = -9; bool due = false; }; std::vector<Blow> blows; float iceSeen = 0;
-  bool onIce(float x, float z) const { if (!onPlanet() || planet::body) return false; const planet::D3 n = W.chart.dir(x, z); return planet::clime(n).cold > 0.2 && std::fabs(planet::height(n) - planet::ICE) < 1e-3; }
+  bool onIce(float x, float z) const { if (planet::body) return false; const planet::D3 n = W.chart.dir(x, z); return planet::clime(n).cold > 0.2 && std::fabs(planet::height(n) - planet::ICE) < 1e-3; }
   void iceBlow(float x, float z, float E, float hole = 0) {   // E: joule
     if (!onIce(x, z)) return; const planet::D3 n = W.chart.dir(x, z); Blow* b = nullptr; for (auto& o : blows) { const planet::D3 d = o.n - n; if (std::sqrt(planet::dot(d, d)) * planet::R < std::max(0.45f, 0.8f * o.hole)) b = &o; }
     if (!b) { if (blows.size() >= 60) blows.erase(blows.begin()); Blow o; o.n = n; o.seed = std::floor(any(0, 4000)); o.born = (float)beach.simTime; blows.push_back(o); b = &blows.back(); } const float before = b->E; b->E += E; b->goal = std::clamp(std::max(0.34f * std::cbrt(b->E), 2.6f * hole), b->goal, 15.f); if (E > 60 || std::floor(before / 120) != std::floor(b->E / 120)) sound.ice = std::min(1.f, 0.35f + 0.06f * std::cbrt(b->E)) * loud();
     const float r = std::min(4.5f, std::max(hole, b->E > 300 ? 0.30f * std::cbrt(b->E / 260) : 0.f)); if (r > b->hole + (b->hole > 0 ? 0.12f : 0.f)) { if (!b->due) b->was = b->hole; b->hole = r; b->due = true; }
   }
   void iceStep(float dt) {
-    auto& pg = beach.pg; memset(pg.ice, 0, sizeof pg.ice); memset(pg.ices, 0, sizeof pg.ices); if (!onPlanet() || planet::body || !beach.live() || beach.liveFrames < 5) return; const float* e = beach.stateAt(256); if (e[3] != iceSeen) { if (e[3] > 0 && iceSeen != 0) iceBlow(e[0], e[1], e[2]); iceSeen = e[3] != 0 ? e[3] : -1; }
+    auto& pg = beach.pg; memset(pg.ice, 0, sizeof pg.ice); memset(pg.ices, 0, sizeof pg.ices); if (planet::body || !beach.live() || beach.liveFrames < 5) return; const float* e = beach.stateAt(256); if (e[3] != iceSeen) { if (e[3] > 0 && iceSeen != 0) iceBlow(e[0], e[1], e[2]); iceSeen = e[3] != 0 ? e[3] : -1; }
     const float* s = beach.stateAt(18); if (etchMode == 2 && s[3] == 1) iceBlow(s[0], s[2], 1100 * dt); const float now = (float)beach.simTime; std::erase_if(blows, [&](const Blow& b) { return now - b.born > 500; }); std::vector<std::pair<double, Blow*>> o; for (auto& b : blows) { b.reach += (b.goal - b.reach) * (1 - std::exp(-11 * dt)); const planet::D3 d = b.n - under(); const double l = std::sqrt(planet::dot(d, d)) * planet::R; if (l < 60) o.push_back({ l, &b }); } std::sort(o.begin(), o.end(), [](auto& a, auto& b) { return a.first < b.first; });
     const int n = (int)std::min<size_t>(16, o.size()); for (int i = 0; i < n; i++) { Blow& b = *o[i].second; double x, z; W.chart.at(b.n, x, z); if (b.due && deed[0] == 0) { b.due = false; b.broke = now; deed[0] = 11; deed[1] = (float)i; sound.ice = loud(); sound.splash = 0.6f * loud(); } float *A = pg.ice[2 * i], *B = pg.ice[2 * i + 1]; A[0] = (float)x; A[1] = (float)z; A[2] = b.due ? b.was : b.hole; A[3] = b.reach; B[0] = b.seed; B[1] = now - b.born; B[2] = b.was; B[3] = now - b.broke; if (B[3] < 0.25f) pg.ices[1] = 1; } pg.ices[0] = n;
   }
@@ -85,7 +85,7 @@
     c.deep += 0.038f / (2 * p.thick(c.at)); deed[0] = 9; sound.thud = 0.8f * loud(); w.dirty = w.now = W.dirty = true; if (c.deep > 0.93f || p.load(c.at, c.deep, c.side) > 4.5e7f) { c.deep = std::min(c.deep, 0.98f); falling.push_back({ who, c.at, c.side, 0 }); }
   }
   void fallNext() {                    // once a frame, when no other deed is done in it
-    if (deed[0] == 0 && onPlanet() && !planet::body && !bubble && playable()) {   // driftwood you reach for, burn or walk into
+    if (deed[0] == 0 && !planet::body && !bubble && playable()) {   // driftwood you reach for, burn or walk into
       if (beach.stateAt(18)[3] == 6 && (etchMode == 2 || power != AXE && power != HAMMER && in.left && beach.stateAt(23)[3] < 4)) touchDrift(0);
       if (++driftLook % 8 == 0 && falling.empty()) for (const auto& t : W.wood.t) if (t.kind == 36) { const planet::D3 d = t.n - under(); if (planet::dot(d, d) > 9 / (planet::R * planet::R) || W.wood.cuts.count({ t.face, t.i, t.j })) continue; double x, z; W.chart.at(t.n, x, z); const planet::D3 a = planet::unit(t.n + planet::D3{ t.along[0], t.along[1], t.along[2] } * (1 / planet::R)); double x1, z1; W.chart.at(a, x1, z1); const double ax = x1 - x, az = z1 - z, q = std::clamp((eye.x - x) * ax + (eye.z - z) * az, -2.4 * t.size, 2.4 * t.size); if (std::hypot(eye.x - x - q * ax, eye.z - z - q * az) < 0.9) { falling.push_back({ { t.face, t.i, t.j }, 0, 0, 0 }); break; } } }
     if (falling.empty() || deed[0] != 0) return; const Fell f = falling.front(); falling.erase(falling.begin()); auto& w = W.wood; for (size_t i = 0; i < w.placed.size(); i++) if (w.placed[i] >= 0) { const auto& t = w.t[w.placed[i]]; if (t.kind < 24 || t.face != f.who[0] || t.i != f.who[1] || t.j != f.who[2]) continue;
@@ -99,7 +99,7 @@
   }
   void meteor(Vec3 to, float strength, float R, float wait, Vec3 from = { 30, 62, 22 }) { const float l = std::sqrt(from.x * from.x + from.y * from.y + from.z * from.z), T = std::max(0.2f, l / 48); start(METEOR, add(to, from), R, strength, T, {}, { -from.x / T, -from.y / T, -from.z / T }, strength, wait); }
   void bomb(int type, float size, float speed, int what, float after, float strength) { if (spawn[3] != 0) return; toss(type, size, speed); fuses.push_back({ slot, what, beach.simTime + after, strength }); }
-  void poured_() { if (onPlanet() && planet::body) beach.wetMoon = true; }
+  void poured_() { if (planet::body) beach.wetMoon = true; }
 
   // ---- a sandbox far out in space: a small piece of the world is opened round you, without ground and without weight
   double bubbleAt = 0;
@@ -132,7 +132,7 @@
 
   // ---- using one. press: the key has just gone down
   void use(int P, bool press, float dt) {
-    if (!onPlanet()) { if (press) tell("The powers work on the planet and its moon."); return; }
+    
     switch (P) {                       // these work anywhere
     case BLOWUP: if (press) blowUp(); return;
     case PUTBACK: if (!press) return; if (gone()) { lost[1 - planet::body].back = true; tell("Time runs backwards out there.", 3); } else tell("Nothing is broken up there."); return;
@@ -186,10 +186,10 @@
   void powers(float dt) {
     etchMode = 0; tractor = rayOn = false; deed[0] = 0; toldFor -= dt; picked -= dt; skyFlash *= std::exp(-1.6f * dt); rumble -= dt; const float t = std::min(dt, 0.05f) * timeRate();
     if (!editing && !menuOpen) {
-      if (onPlanet()) { if (in.hit['O']) { power = (power + 1) % POWERS; picked = 6; } if (in.hit['I']) { power = (power + POWERS - 1) % POWERS; picked = 6; } if (in.hit['J']) use(BLOWUP, true, dt); }
-      const bool down = in.use || in.key['Y']; if (down) use(power, !using_, dt); using_ = down && !(bubble && !playable()); if (onPlanet() && in.key['L']) use(LASER, false, dt);
+      if (in.hit['O']) { power = (power + 1) % POWERS; picked = 6; } if (in.hit['I']) { power = (power + POWERS - 1) % POWERS; picked = 6; } if (in.hit['J']) use(BLOWUP, true, dt);
+      const bool down = in.use || in.key['Y']; if (down) use(power, !using_, dt); using_ = down && !(bubble && !playable()); if (in.key['L']) use(LASER, false, dt);
     } else using_ = false;
-    if (!onPlanet()) return; if (etchMode > 0 && playable()) cutOnce = true;
+    if (etchMode > 0 && playable()) cutOnce = true;
     if (gone()) debris(lost[1 - planet::body], t); if (arrives > 0 && beach.simTime >= arrives) { arrives = -1; sound.boom = loud(); jerk(0.6f); }
     if (rumble > 0) jolt = std::max(jolt, 0.22f * set_[Settings::SHAKE]); if ((shakeFor -= t) > 0 && t > 0) { jolt = std::max(jolt, 0.35f * set_[Settings::SHAKE]); if (rand() % 22 == 0) sound.boom = 0.35f * loud(); }
     swingIn = std::max(0.f, swingIn - (using_ ? 0 : dt)); if (!playable()) return;
@@ -220,11 +220,11 @@
     burn(std::min(dt, 0.05f) * timeRate(), g.weather[0] * (1 - 0.85f * (float)planet::step(0.4, 0.7, beach.pg.clime[3])));
     iceStep(std::min(dt, 0.05f) * timeRate());
     const float k = brush / 0.35f; g.etch[0] = etchMode; g.etch[1] = std::clamp((etchMode == 2 ? 0.017f : 0.022f) * k, 0.011f, 0.10f); g.etch[2] = etchMode == 2 ? 0.026f : 0.036f; g.etch[3] = etchMode > 0 && etching; etching = etchMode > 0 && playable(); memcpy(g.act, deed, 16); deed[0] = 0;
-    const Lost& l = lost[1 - planet::body]; g.gone[0] = onPlanet() && l.on ? std::max(l.age, 0.001f) : 0; g.gone[1] = l.seed; g.gone[2] = onPlanet() ? skyFlash : 0;
+    const Lost& l = lost[1 - planet::body]; g.gone[0] = l.on ? std::max(l.age, 0.001f) : 0; g.gone[1] = l.seed; g.gone[2] = skyFlash;
   }
   // ---- the page of the Esc menu (Tab opens it), and what the screen says about powers
   void powerPage() {
-    if (!onPlanet()) { ui.label("The powers work on the planet and its moon."); return; }
+    
     const int bw = 100; auto row = [&] { ui.cx = ui.cx0(); ui.cy += ui.lineH + 8; }; const char* group = ""; for (int i = 0; i < POWERS; i++) {
       if (strcmp(group, POWER[i].group)) { if (i) row(); group = POWER[i].group; ui.cx = ui.cx0(); ui.text((float)ui.cx, ui.cy + 4.f, group, 0.62f, 0.78f, 0.84f); ui.cx = ui.cx0() + 84; } else if (ui.cx + bw > ui.cx0() + ui.cw) { row(); ui.cx = ui.cx0() + 84; }
       if (ui.button(POWER[i].name, i == power, bw)) { power = i; picked = 6; setMenu(false); return; }
@@ -233,6 +233,6 @@
   }
   void powerPanels(int w, int h) {
     if (toldFor > 0) { const float x = (w - ui.textW(told)) / 2.f, y = h * 0.16f; ui.chip(x - 10, y - 5, ui.textW(told) + 20.f, ui.lineH + 10.f, 0.75f); ui.text(x, y, told, 1, 1, 1, std::clamp(toldFor * 2, 0.f, 1.f)); }
-    if (!onPlanet()) return; char t[260]; if (picked > 0) snprintf(t, sizeof t, "%s: %s   Y = use   O / I = other   Tab = list", POWER[power].name, POWER[power].what); else snprintf(t, sizeof t, "Y  %s%s", POWER[power].name, frozen ? "   time stands still" : slowTo < 1 ? "   slow motion" : "");
+    char t[260]; if (picked > 0) snprintf(t, sizeof t, "%s: %s   Y = use   O / I = other   Tab = list", POWER[power].name, POWER[power].what); else snprintf(t, sizeof t, "Y  %s%s", POWER[power].name, frozen ? "   time stands still" : slowTo < 1 ? "   slow motion" : "");
     const float x = w - ui.textW(t) - 20.f, y = h - ui.lineH - 12.f - (picked > 0 && hint > 0 ? ui.lineH + 10.f : 0.f); ui.chip(x, y, ui.textW(t) + 14.f, ui.lineH + 8.f, 0.6f); ui.text(x + 7, y + 4, t, 0.9f, 0.96f, 1);
   }

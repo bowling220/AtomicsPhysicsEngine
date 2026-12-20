@@ -7,12 +7,12 @@ shared uint busy;
 void main() {
   ivec2 T = ivec2(NX / 8, NZ / 8); uint all = uint(T.x * T.y);
   if (pc.k == 0u) {
-    uint t = uint(tileHere(gl_WorkGroupID.xy)); bool snowing = MAP == 2 && !LUNA && pc.g.weather.x > 0.01 && PL.clime.w > 0.4; if (asleep(gl_WorkGroupID.xy) && !snowing) return; if (gl_LocalInvocationIndex == 0u) busy = 0u; barrier();
+    uint t = uint(tileHere(gl_WorkGroupID.xy)); bool snowing = !LUNA && pc.g.weather.x > 0.01 && PL.clime.w > 0.4; if (asleep(gl_WorkGroupID.xy) && !snowing) return; if (gl_LocalInvocationIndex == 0u) busy = 0u; barrier();
     int i = idx(cellOf(gl_GlobalInvocationID.xy)); bool on = pc.g.U[pc.u].d[i].x > 0.0 || pc.g.F[pc.f].d[i].x > 0.02; on = on || pc.g.TP[0].d[i].x != pc.g.TP[1].d[i].x; for (int k = 0; k < 5; k++) on = on || pc.g.DEP.d[5 * i + k] != 0u;
     if (!on) on = pc.g.S[0].d[i] != pc.g.S[1].d[i] || pc.g.M[0].d[i] != pc.g.M[1].d[i]; if (snowing && !on) { float y = pc.g.S[0].d[i].x; on = y < pc.g.M[0].d[i].w - 0.004 && snowHere(y - SEA()) > 0.3; } if (on) atomicOr(busy, 1u); barrier();
     if (gl_LocalInvocationIndex == 0u && busy != 0u) pc.g.TILE.d[all + t] = stepNow() + 1u; return;
   }
   ivec2 c = ivec2(gl_GlobalInvocationID.xy); if (c.x >= T.x || c.y >= T.y) return; uint t = uint(tileHere(gl_GlobalInvocationID.xy)); if (pc.k == 2u) { pc.g.TILE.d[t] = stepNow() + 24u; pc.g.TILE.d[all + t] = 0u; return; }
-  bool near_ = false; for (int z = -2; z <= 2 && !near_; z++) for (int x = -2; x <= 2; x++) if (c.x + x >= 0 && c.x + x < T.x && (MAP != 2 || c.y + z >= 0 && c.y + z < T.y) && pc.g.TILE.d[all + uint(MAP == 2 ? tileHere(uvec2(c + ivec2(x, z))) : c.x + x + T.x * ((c.y + z + T.y) % T.y))] > stepNow()) { near_ = true; break; }
+  bool near_ = false; for (int z = -2; z <= 2 && !near_; z++) for (int x = -2; x <= 2; x++) if (c.x + x >= 0 && c.x + x < T.x && (c.y + z >= 0 && c.y + z < T.y) && pc.g.TILE.d[all + uint(tileHere(uvec2(c + ivec2(x, z))))] > stepNow()) { near_ = true; break; }
   if (near_) pc.g.TILE.d[t] = max(pc.g.TILE.d[t], stepNow() + 12u);
 }

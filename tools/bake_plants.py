@@ -1,4 +1,5 @@
-"""Bakes the plants of Mossbrook into assets/beach/trees.bin. The palms are not in it: native/beach/shaders/palm.glsl grows them.
+"""Bakes the small plants of the planet into assets/beach/plants.bin: ferns, seedlings, clover and flowers. The trees, bushes and grass are not
+in it: native/beach/shaders/palm.glsl, broad.glsl and tree.vert grow them.
 
 Two sources: the models of GrokScene (Poly Haven trees, Geo-Scatter plants), taken out of Unreal as FBX and turned into arrays by
 tools/grok_export/*.py, and the leaf-card trees of F:\\zaluskia\\assets\\nature (.amesh).
@@ -11,7 +12,9 @@ File, little-endian, in 16-byte units up to the pictures:
   [97..160]   per picture: first texel, edge length, sizes it is stored in, 0. Each size is half the one before
   [161..]     per vertex two: (x, y, z, u), (normal packed in two numbers, v, picture + openness)
   then RGBA8 texels
-Needs numpy, scipy and Pillow.  Usage: python tools/bake_trees.py [names of species to look at only]
+Needs numpy, scipy and Pillow.  The species list is the older, longer one, because the numbers of kinds and pictures come from it;
+slim() then leaves out what the game does not draw. Usage: python tools/bake_plants.py [names of species to look at only],
+or python tools/bake_plants.py --slim old.bin
 """
 import multiprocessing, os, struct, sys
 import numpy as np
@@ -19,7 +22,7 @@ from PIL import Image
 from scipy.spatial import cKDTree
 
 NAT = r'F:\zaluskia\assets\nature'; GROK = r'F:\GrokExport\out'; HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(HERE, 'assets', 'beach', 'trees.bin'); PREVIEW = os.path.join(os.environ.get('TEMP', '.'), 'trees_preview.png')
+OUT = os.path.join(HERE, 'assets', 'beach', 'plants.bin'); PREVIEW = os.path.join(os.environ.get('TEMP', '.'), 'plants_preview.png')
 T = 'SM_PH_'
 # name, scale, cards near, cards middle, atlas size, pixels per card, trunk picture
 SPECIES = [
@@ -215,7 +218,30 @@ def build(name, scale, k0, k1, size, tile, tw):
 
 
 CODE = open(os.path.abspath(__file__), encoding='utf-8').read().split('SPECIES = [')[0][-200:] + '3'   # change the number when the code above changes
+KEEP = {12, 13, 14, 19, 20, 21, 22, 23}             # the kinds tree.comp takes from the file
+
+
+def slim(data):
+    """the file without the meshes and pictures of every kind that is not in KEEP. Kinds and pictures keep their numbers"""
+    h = np.frombuffer(data[:161 * 16], '<f4').reshape(161, 4).copy(); u = h.view('<u4'); start = int(h[0, 3]); v = np.frombuffer(data[161 * 16:start * 16], '<f4').reshape(-1, 8)
+    px = np.frombuffer(data[start * 16:], '<u4'); verts, used, first = [], set(), 0
+    for m in range(int(h[0, 1])):
+        a, n = int(h[1 + m, 0]), int(h[1 + m, 1])
+        if m // 3 not in KEEP: h[1 + m] = 0; continue
+        part = v[a:a + n]; used |= set(np.floor(part[:, 7]).astype(int).tolist()); h[1 + m, 0] = first; first += n; verts.append(part)
+    pics, at = [], 0
+    for k in range(int(h[0, 2])):
+        if k not in used: h[97 + k] = 0; continue
+        a, size = int(u[97 + k, 3]), int(h[97 + k, 1]); n = sum((size >> l) ** 2 for l in range(int(h[97 + k, 2]))); pics.append(px[a:a + n]); h[97 + k, 0] = at; u[97 + k, 3] = at; at += n
+    h[0, 3] = 161 + first * 2
+    return h.tobytes() + b''.join(p.tobytes() for p in verts) + b''.join(p.tobytes() for p in pics)
+
+
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--slim']:
+        with open(sys.argv[2], 'rb') as f: small = slim(f.read())
+        with open(OUT, 'wb') as f: f.write(small)
+        print(OUT, len(small) // 1048576, 'MB'); sys.exit()
     only = sys.argv[1:]; todo = [s for s in SPECIES if not only or any(o in s[0] for o in only)]
     with multiprocessing.Pool(3) as pool: made = pool.map(make, todo, 1)
     table, verts, first, shots = [], [], 0, []
@@ -230,8 +256,6 @@ if __name__ == '__main__':
     for L in levs: px.append((at, L[0].shape[0], len(L), 0)); at += sum(l.shape[0] ** 2 for l in L)
     start = 161 + first * 2; h = np.zeros((161, 4), '<f4'); h[0] = (1349, len(table), len(pics), start); h[1:1 + len(table)] = table; h[97:97 + len(px)] = px; assert at < 2 ** 27
     h.view('<u4')[97:97 + len(px), 3] = [p[0] for p in px]     # first texel again, as a whole number: a float cannot hold it exactly
-    with open(OUT, 'wb') as f:
-        f.write(h.tobytes()); [f.write(v.astype('<f4').tobytes()) for v in verts]
-        for L in levs:
-            for l in L: f.write((np.clip(l, 0, 1) * 255 + .5).astype(np.uint8).tobytes())
+    whole = h.tobytes() + b''.join(v.astype('<f4').tobytes() for v in verts) + b''.join((np.clip(l, 0, 1) * 255 + .5).astype(np.uint8).tobytes() for L in levs for l in L)
+    with open(OUT, 'wb') as f: f.write(slim(whole))
     print(OUT, os.path.getsize(OUT) // 1048576, 'MB', len(pics), 'pictures')

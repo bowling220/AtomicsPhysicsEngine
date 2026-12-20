@@ -43,11 +43,11 @@ void effects(ivec2 o) {
     int N_ = int(pc.g.opt[1].w); for (int k = 0; k < N_; k++) { float a = (float(k) + rnd.x) * 2.39996, s = rp * sqrt((float(k) + rnd.y) / float(N_)) + 1.0; vec3 v = placeOf(at + ivec2(vec2(cos(a), sin(a)) * s)) - P; float q = dot(v, v); sum += max(dot(v, N) - 0.012 * d * 0.15 - 0.01, 0.0) / (sqrt(q) + 1e-4) * clamp(1.0 - q / (R * R * 2.0), 0.0, 1.0); }
     open = mix(clamp(1.0 - 1.9 * pc.g.opt[1].z * sum / float(N_), 0.25 / max(pc.g.opt[1].z, 1.0), 1.0), 1.0, smoothstep(250.0, 400.0, d));
   }
-  if (MAP == 2 && !under && PL.alt < 1500.0 && !LUNA && pc.g.opt[2].z > 0.0) {
+  if (!under && PL.alt < 1500.0 && !LUNA && pc.g.opt[2].z > 0.0) {
     float sf = dot(pc.g.sun, pc.g.fwd); if (sf > 0.05) { vec2 su = 0.5 + 0.5 * vec2(dot(pc.g.sun, pc.g.right) * pc.g.fx, -dot(pc.g.sun, pc.g.up) * pc.g.fy) / sf; vec2 off = max(abs(su - 0.5) - 0.5, 0.0); float near = max(dot(normalize(dirOf(uv)), pc.g.sun), 0.0), gone = smoothstep(0.6, 0.1, length(off));
       if (gone > 0.0 && near > 0.5) { float w = 0.0; int N_ = int(pc.g.opt[2].w); for (int k = 0; k < N_; k++) { float f = (float(k) + rnd.z) / float(N_); vec2 q = mix(uv, su, f * 0.92); float e = exp(-1.2 * f); w += e; if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) { rays += e * 0.35; continue; } if (textureLod(smallZ, corner(q), 0.0).x == 0.0) { float b = dot(textureLod(small, corner(q), 0.0).rgb, vec3(0.3, 0.6, 0.1)); rays += e * smoothstep(0.45, 0.95, b); } } rays = rays / w * gone * pc.g.opt[2].z * (0.35 * pow(near, 6.0) + 0.65 * pow(near, 40.0)); } }
   }
-  float wet = water ? 1.0 : mine ? 0.0 : clamp((1.0 - kind) / 0.07, 0.0, 1.0); if (MAP == 2 && pc.g.opt[2].x > 0.0 && wet > 0.2 && z > 0.0 && !under && d < 900.0) {
+  float wet = water ? 1.0 : mine ? 0.0 : clamp((1.0 - kind) / 0.07, 0.0, 1.0); if (pc.g.opt[2].x > 0.0 && wet > 0.2 && z > 0.0 && !under && d < 900.0) {
     vec3 P = placeOf(at), D = normalize(P); vec2 g = P.xz + pc.g.cam.xz; float far = length(P), still = water ? 0.045 : 0.008; vec2 n = still * (vec2(vn(g * 2.1 + pc.g.time * 0.9), vn(g * 2.1 + 31.0 - pc.g.time * 0.8)) - 0.5) * 2.0 + still * (vec2(vn(g * 7.0 + 9.0 - pc.g.time), vn(g * 7.0 + 57.0 + pc.g.time)) - 0.5); vec3 N = normalize(vec3(n.x, 1.0, n.y)), R = reflect(D, N); R.y = max(R.y + (water ? 0.05 : 0.012) * (rnd.y - 0.5), 0.004);
     float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(-D, N), 0.0, 1.0), 5.0); if (!water) F *= 0.55 * wet; F = min(F * pc.g.opt[2].x, 1.0); if (F > 0.03) { float t = 0.25 + 0.004 * far, last = 0.0;
       int N_ = int(pc.g.opt[2].y); float grow = pow(1.24, 30.0 / float(N_)); for (int k = 0; k < N_; k++) { float s = t * (1.0 + 0.22 * rnd.x); vec3 q = P + R * s; float w = dot(q, pc.g.fwd); if (w < 0.05) break; vec2 p = 0.5 + 0.5 * vec2(dot(q, pc.g.right) * pc.g.fx, -dot(q, pc.g.up) * pc.g.fy) / w; if (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) break;
@@ -83,7 +83,9 @@ void cloudPass(ivec2 o) {
   }
   // where was this bit of cloud in the last picture?
   vec3 v = D * (mid > 0.0 ? mid : max(t0, 2000.0)) - pc.g.wasP.xyz; float f = dot(v, pc.g.wasF.xyz); vec4 ha, hb; if (pc.g.wasP.w > 0.5 && f > 0.0 && cloudOld(0.5 + 0.5 * vec2(dot(v, pc.g.wasR.xyz) * pc.g.fx, -dot(v, pc.g.wasU.xyz) * pc.g.fy) / f, info.y, ha, hb)) {
-    float new_ = pc.g.opt[9].w > 0.5 ? 0.4 : 0.10; if (hb.y < 0.75 * info.y && hb.y < 50000.0 || hb.y > 1.4 * info.y) new_ = max(new_, 0.5); if (hb.w < 0.5) new_ = 1.0; res = mix(ha, res, new_); info.xz = hb.x > 0.0 && hb.z < 1e6 ? (info.x > 0.0 ? mix(hb.xz, info.xz, new_) : hb.xz) : info.xz; }
+    float new_ = pc.g.opt[9].w > 0.5 ? 0.4 : 0.10; if (hb.y < 0.75 * info.y && hb.y < 50000.0 || hb.y > 1.4 * info.y) new_ = max(new_, 0.5); if (hb.w < 0.5) new_ = 1.0;
+    if (hb.x > 0.0) new_ = max(new_, min(1.0, 0.3 * float(n.y) * length(pc.g.wasP.xyz) * abs(1.0 / (mid > 0.0 ? mid : max(t0, 2000.0)) - 1.0 / hb.x)));   // a cloud nearer or further than was looked for: on a fast flight it would leave a trail of itself
+    res = mix(ha, res, new_); info.xz = hb.x > 0.0 && hb.z < 1e6 ? (info.x > 0.0 ? mix(hb.xz, info.xz, new_) : hb.xz) : info.xz; }
   info.w = 1.0; pc.g.FX.d[slot] = res; pc.g.FX.d[slot + 1] = info;
 }
 // the clouds between you and something dist metres away at the point x of the window
@@ -144,7 +146,7 @@ void main() {
     vec3 lo = min(min(n, s), min(w, r)), hi = max(max(n, s), max(w, r)), room = min(min(lo, c), 1.0 - max(hi, c)) / max(max(hi, c), 1e-3);   // little where it would clip to black or white
     float k = sqrt(clamp(min(room.r, min(room.g, room.b)), 0.0, 1.0)) * pc.g.res2.x; vec3 q = (c - k * (n + s + w + r)) / (1.0 - 4.0 * k);
     q = clamp(q, min(lo, c) * 0.92, min(max(hi, c) * 1.08, 1.0)); { float had = unpacked(imageLoad(after, o).a).x; if (pc.g.res2.y > 0.5 && had < 5.0) q = alongEdge(o, q, smoothstep(5.0, 3.2, had), e); }
-    vec2 y = (vec2(o) + 0.5) / full; if (MAP == 2 && pc.g.opt[9].x > 0.0) { vec4 c = cloudFront(y, pc.g.res2.y > 0.5 && pc.g.opt[3].w < 0.5 ? unpacked(imageLoad(after, o).a).y : -1.0); q = q * (1.0 - c.a) + c.rgb; } float ray = 0.0; if ((int(pc.g.res2.z) & 16) != 0 || MAP == 2 && pc.g.opt[2].z > 0.0 && dot(pc.g.sun, pc.g.fwd) > 0.05 && PL.alt < 1500.0 && !LUNA) for (int k = 0; k < 4; k++) ray += 0.25 * fxAt(y + (vec2(k & 1, k >> 1) - 0.5) * 5.0 / pc.g.res.xy).rays; if (ray > 0.001) { vec3 tint = sunlightOf(); q += (1.0 - q) * tint * min(ray * 0.55, 0.6); }
+    vec2 y = (vec2(o) + 0.5) / full; if (pc.g.opt[9].x > 0.0) { vec4 c = cloudFront(y, pc.g.res2.y > 0.5 && pc.g.opt[3].w < 0.5 ? unpacked(imageLoad(after, o).a).y : -1.0); q = q * (1.0 - c.a) + c.rgb; } float ray = 0.0; if ((int(pc.g.res2.z) & 16) != 0 || pc.g.opt[2].z > 0.0 && dot(pc.g.sun, pc.g.fwd) > 0.05 && PL.alt < 1500.0 && !LUNA) for (int k = 0; k < 4; k++) ray += 0.25 * fxAt(y + (vec2(k & 1, k >> 1) - 0.5) * 5.0 / pc.g.res.xy).rays; if (ray > 0.001) { vec3 tint = sunlightOf(); q += (1.0 - q) * tint * min(ray * 0.55, 0.6); }
     imageStore(shown, o, vec4(q, 1.0)); return;
   }
   vec2 x = (vec2(o) + 0.5) / full, at = x * low + pc.g.jit.xy, toFull = full / low; ivec2 mid = ivec2(floor(at)), last = ivec2(low) - 1;

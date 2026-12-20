@@ -71,7 +71,7 @@ bool gritLayer(vec3 P, vec3 V, vec3 N0, float cell, int size, float most, bool s
 // grains of sand. Close by each is a small ball of its own colour; further off only the speckle is left, always as fine as the picture can show
 vec3 sandGrain(vec3 h) { return h.x < 0.50 ? mix(vec3(0.60, 0.50, 0.36), vec3(0.78, 0.69, 0.54), h.y) : h.x < 0.82 ? mix(vec3(0.46, 0.31, 0.17), vec3(0.64, 0.46, 0.27), h.y) : h.x < 0.91 ? vec3(0.17, 0.125, 0.09) * (0.6 + h.y) : mix(vec3(0.74, 0.70, 0.62), vec3(0.88, 0.85, 0.80), h.y); }
 void sandGrains(vec3 P, vec3 V, vec3 N0, float wet, inout vec3 alb, inout vec3 N, inout float open, inout float glint) {
-  float ball = clamp(2.4 - px * 2600.0, 0.0, 1.0);
+  float ball = clamp(2.4 - px / pc.g.jit.z * 4000.0, 0.0, 1.0);   // by the true size of a pixel, whatever the ground detail is set to: drawn smaller than that, the rows of grains show as rings
   if (ball < 1.0) {                    // speckle: two sizes of it are mixed, so that none appears at once as you come closer
     float l = log2(max(px * 1.4, 0.0009) / 0.0009), f = fract(l); float k0 = 0.0009 * exp2(floor(l));
     for (int i = 0; i < 2; i++) { float c = k0 * (i == 0 ? 1.0 : 2.0), w = (i == 0 ? 1.0 - f : f) * (1.0 - ball) * clamp(0.0030 / c, 0.0, 1.0); if (w <= 0.005) continue; vec3 q = GRIT_TURN * (P / c); vec3 h = unit3(gritHash(ivec3(floor(q)), 77u)); alb *= mix(vec3(1.0), sandGrain(h) / vec3(0.60, 0.475, 0.325), w * 0.75); N += (unit3(pcg(gritHash(ivec3(floor(q)), 77u))) - 0.5) * 0.55 * w; glint = max(glint, w * step(0.985, h.z)); }
@@ -101,7 +101,7 @@ if (m.z > 0.01) { Moss g = mossAt(P, V, N0, 1.0, wet); hi.w = 0.30 + 0.70 * g.hi
       c2 = mix(STONE, vec3(0.15, 0.125, 0.095) * (0.7 + 0.6 * n3(P * 90.0)), clamp(1.8 - px * 70.0, 0.0, 1.0));
     }
     float wide = clamp(1.6 - px * 1.2, 0.0, 1.0); if (wide > 0.0) { c3 *= 1.0 + wide * (0.5 * vnoise(P.xz * 0.7 + 4.0) - 0.25); c1 *= 1.0 + wide * (0.36 * vnoise(P.xz * 0.8) - 0.18); c2 *= 1.0 + wide * (0.30 * vnoise(P.xz * 2.1 + 8.0) + 0.20 * vnoise(P.xz * 0.6) - 0.25); }
-    w /= max(w.x + w.y + w.z + w.w, 1e-5); float covered = MAP == 2 ? smoothstep(0.015, 0.09, 1.0 - grit) : 1.0; w = mix(vec4(1, 0, 0, 0), w, covered);
+    w /= max(w.x + w.y + w.z + w.w, 1e-5); float covered = smoothstep(0.015, 0.09, 1.0 - grit); w = mix(vec4(1, 0, 0, 0), w, covered);
     alb = alb * w.x + c1 * w.y + c2 * w.z + c3 * w.w; N = normalize(N0 + (N - N0) * w.x + (t1 - N0 * dot(t1, N0)) * w.y + (t3 - N0 * dot(t3, N0)) * w.w); open *= w.x + o1 * w.y + w.z + o3 * w.w; sun *= 1.0 - w.w + s3 * w.w; gloss *= w.x;
   }
   if (px > 0.030 || LUNA) return;

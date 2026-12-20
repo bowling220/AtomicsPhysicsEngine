@@ -19,7 +19,7 @@ bool alongX;
 Cell load(ivec2 c) {
   ivec2 lo = cellOf(uvec2(0)); c -= lo; bool wall = c.x < 0 || c.x >= NX;    // the seaward and landward edges are mirrors: solid walls (the swell overrides the sea side)
   if (wall) c.x = c.x < 0 ? -1 - c.x : 2 * NX - 1 - c.x;
-  if (MAP == 2 && (c.y < 0 || c.y >= NZ)) { c.y = c.y < 0 ? -1-c.y : 2*NZ-1-c.y; wall=true; }
+  if ((c.y < 0 || c.y >= NZ)) { c.y = c.y < 0 ? -1-c.y : 2*NZ-1-c.y; wall=true; }
   c += lo;
   int i = idx(c); vec4 q = pc.g.U[pc.u].d[i]; float h = q.x;
   float inv = h > 1e-4 ? 2.0 * h / (h * h + max(h * h, 4e-6)) : 0.0;   // 1/h, tamed in thin films
@@ -79,21 +79,18 @@ void main() {
       float wet = pc.g.S[pc.s].d[idx(c)].y, left = h - whole(min(h, pc.dt * (0.004 * (1.0 - wet) + 0.00012)));
       q.yz *= left / max(h, 1e-6); q.x = left;
     }
-    float x = (float(c.x) + 0.5) * DX; if (MAP == 1) { vec2 d = (vec2(c) + 0.5) * DX - SPRING; if (dot(d, d) < 0.36) q.x += whole(0.045 * pc.dt); }   // the spring
-    if (MAP == 2 && PL.falls.y == 1 && o.b > SEA() + 2.0) {   // the stream above a waterfall keeps coming
+    float x = (float(c.x) + 0.5) * DX; // the spring
+    if (PL.falls.y == 1 && o.b > SEA() + 2.0) {   // the stream above a waterfall keeps coming
       vec3 dl = chartStep((vec2(c) + 0.5) * DX); int fi; vec2 uv; if (fallHere(dl, fi, uv) && uv.x < -0.4) { float k = fallWater(uv); if (k > 0.0) { float H = whole(0.20 * k); vec2 go = vec2(dot(PL.fall[3 * fi + 1].xyz, PL.X), dot(PL.fall[3 * fi + 1].xyz, PL.Z)) * 1.9; q = mix(q, vec3(H, H * go), 1.0 - exp(-5.0 * pc.dt)); q.x = whole(q.x); } }
     }
-    if (MAP == 2 && !LUNA && q.x + o.b < SEA() + 2.5) {   // the window ends in the open: along its edge the water does what the formula of the ocean says, and swallows what runs out
+    if (!LUNA && q.x + o.b < SEA() + 2.5) {   // the window ends in the open: along its edge the water does what the formula of the ocean says, and swallows what runs out
       vec2 p = (vec2(c) + 0.5) * DX; float k = 1.0 - edgeOf(p) / 3.0; if (k > 0.0 && o.b < SEA() + 0.3) {
         vec3 dl = chartStep(p); Earth e = earthAt(dl, 4.0); Sea w = seaAt(dl, e, DX); float H = max(0.0, SEA() + w.e - o.b); k = k > 0.93 ? 1.0 : 1.0 - exp(-k * k * 12.0 * pc.dt); q = mix(q, vec3(H, H * clamp(w.v, vec2(-3.0), vec2(3.0))), k); q.x = whole(q.x);
       }
     }
-    if (MAP != 2 && x < 5.0 && pc.g.sea.w > 0.0) { // the incoming swell takes over towards the edge, and soaks up what is reflected
-      vec2 v; float e = swell((vec2(c) + 0.5) * DX, pc.t, v), H = max(0.0, e - o.b), k = 1.0 - x / 5.0;
-      k = c.x < 2 ? 1.0 : 1.0 - exp(-k * k * 6.0 * pc.dt); q = mix(q, vec3(H, H * v), k); q.x = whole(q.x);
-    }
+    
   }
-  if (MAP == 2 && (pc.k & 2u) != 0u && iceCell(pc.g.M[pc.s].d[idx(c)].w)) {   // on the ice water freezes; in a hole it comes up from below
+  if ((pc.k & 2u) != 0u && iceCell(pc.g.M[pc.s].d[idx(c)].w)) {   // on the ice water freezes; in a hole it comes up from below
     if (pc.g.S[pc.s].d[idx(c)].x > SEA() - 0.2) { q *= q.x > 0.3 ? 0.0 : exp(-0.4 * pc.dt); if (q.x < 4e-4) q = vec3(0.0); } else { float was = q.x; q.x = mix(q.x, max(0.0, SEA() - o.b), 1.0 - exp(-2.5 * pc.dt)); if (was > 1e-3) q.yz *= q.x / was * exp(-0.6 * pc.dt); } q.x = whole(q.x);
   }
   pc.g.U[1u - pc.u].d[idx(c)] = vec4(q, 0.0);

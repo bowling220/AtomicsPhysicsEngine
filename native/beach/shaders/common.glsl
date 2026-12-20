@@ -79,9 +79,7 @@ layout(buffer_reference, scalar) buffer Globals {
 layout(push_constant, scalar) uniform PC { Globals g; uint u, s, f, k, b; float t, dt; } pc;
 
 layout(constant_id = 0) const int NZ = 768;   // cells along the shore
-layout(constant_id = 2) const int MAP = 0;    // 0: Day at the Beach. 1: Mossbrook, a creek, pond and grassy banks. 2: the planet
-const bool MOSS_TREES = false;                // Mossbrook is an open meadow; keep the grass, not the grove
-const int NX = MAP == 2 ? NZ : (MAP == 0 ? 768 : 1536), NP = 65536;   // cells from sea to dunes, flying particles
+const int NX = NZ, NP = 65536;   // cells from sea to dunes, flying particles
 const float DX = 0.05;                 // cell size (m)
 #define LENZ (float(NZ) * DX)
 #define LEN (float(NX) * DX)
@@ -97,27 +95,27 @@ const int SKW = 256, SKH = 128, SCW = 1024, SCH = 256, CSN = 256, CDW = 1536, CD
 // On the planet the simulated window travels with you. Cell c always lives in the same place of the grid, c modulo its size, so when
 // the window moves nothing has to be copied: the cells that fall out on one side are the ones that come in on the other.
 int ring(ivec2 c) { c = (c + 1000000 * NZ) % NZ; return c.x + NX * c.y; }
-int idx(ivec2 c) { if (MAP == 2) return ring(clamp(c, pc.g.PLN.win.xy, pc.g.PLN.win.xy + NZ - 1)); return clamp(c.x, 0, NX - 1) + NX * ((c.y + 1000 * NZ) % NZ); }
-ivec2 cellOf(uvec2 at) { return MAP == 2 ? pc.g.PLN.win.xy + ivec2(at) : ivec2(at); }   // the cell a shader thread works on
-bool cellIn(ivec2 c) { if (MAP == 2) { c -= pc.g.PLN.win.xy; return c.x >= 0 && c.x < NX && c.y >= 0 && c.y < NZ; } return c.x >= 0 && c.x < NX; }
-vec2 winLo() { return MAP == 2 ? vec2(pc.g.PLN.win.xy) * DX : vec2(0.0); }
-bool insidePatch(vec2 p, float guard) { vec2 a = p - winLo(); return (MAP != 2 || pc.g.PLN.win.z == 1) && all(greaterThanEqual(a, vec2(guard))) && all(lessThan(a, vec2(LEN, LENZ) - guard)); }
-bool inWin(vec2 p) { return MAP == 2 ? insidePatch(p, 0.0) : p.x > 0.0 && p.x < LEN; }   // is there a simulated cell here?
-bool inWinBy(vec2 p, float lo, float hi) { return MAP == 2 ? insidePatch(p, max(lo, hi)) : p.x > lo && p.x < LEN - hi; }
+int idx(ivec2 c) { return ring(clamp(c, pc.g.PLN.win.xy, pc.g.PLN.win.xy + NZ - 1)); }
+ivec2 cellOf(uvec2 at) { return pc.g.PLN.win.xy + ivec2(at); }   // the cell a shader thread works on
+bool cellIn(ivec2 c) { c -= pc.g.PLN.win.xy; return c.x >= 0 && c.x < NX && c.y >= 0 && c.y < NZ; }
+vec2 winLo() { return vec2(pc.g.PLN.win.xy) * DX; }
+bool insidePatch(vec2 p, float guard) { vec2 a = p - winLo(); return (pc.g.PLN.win.z == 1) && all(greaterThanEqual(a, vec2(guard))) && all(lessThan(a, vec2(LEN, LENZ) - guard)); }
+bool inWin(vec2 p) { return insidePatch(p, 0.0); }   // is there a simulated cell here?
+bool inWinBy(vec2 p, float lo, float hi) { return insidePatch(p, max(lo, hi)); }
 float edgeOf(vec2 p) { vec2 a = p - winLo(), b = vec2(LEN, LENZ) - a; return min(min(a.x, a.y), min(b.x, b.y)); }   // metres to the edge of the window
-vec2 localDelta(vec2 d) { if (MAP != 2) d.y -= LENZ * round(d.y / LENZ); return d; }
+vec2 localDelta(vec2 d) { return d; }
 
 // Tiles of 8 x 8 cells where nothing moves go to sleep and cost nothing: no water on them, both copies of their ground the same.
 // While a tile is awake its neighbours two tiles away are too, farther than anything gets in one frame (tiles.comp). Whoever changes
 // something outside that wakes the place first.
 uint stepNow() { return uint(pc.t * 120.0 + 0.5); }
-int tileOf(ivec2 t) { const int w = NX / 8, h = NZ / 8; return MAP == 2 ? (t.x + 1000000 * w) % w + w * ((t.y + 1000000 * h) % h) : t.x + w * t.y; }
-int tileHere(uvec2 group) { return tileOf(MAP == 2 ? pc.g.PLN.win.xy / 8 + ivec2(group) : ivec2(group)); }
+int tileOf(ivec2 t) { const int w = NX / 8, h = NZ / 8; return (t.x + 1000000 * w) % w + w * ((t.y + 1000000 * h) % h); }
+int tileHere(uvec2 group) { return tileOf(pc.g.PLN.win.xy / 8 + ivec2(group)); }
 bool asleep(uvec2 group) { return pc.g.TILE.d[tileHere(group)] < stepNow(); }
-bool asleepAt(vec2 p) { ivec2 t = ivec2(floor(p / (8.0 * DX))); if (MAP != 2) t.y = (t.y + 1000 * (NZ / 8)) % (NZ / 8); return pc.g.TILE.d[tileOf(t)] < stepNow(); }
+bool asleepAt(vec2 p) { ivec2 t = ivec2(floor(p / (8.0 * DX))); return pc.g.TILE.d[tileOf(t)] < stepNow(); }
 // steep mountain sides are rock under whatever lies on them: how much of the cell c is, from the slope the ground was made with (M.w)
 float cragCell(ivec2 c, float over) { ivec2 x = ivec2(cellIn(c + ivec2(1, 0)) ? 1 : 0, 0), y = ivec2(0, cellIn(c + ivec2(0, 1)) ? 1 : 0); if (x.x == 0 || y.y == 0) return 0.0; float w = pc.g.M[pc.s].d[idx(c)].w; vec2 g = vec2(pc.g.M[pc.s].d[idx(c + x)].w - w, pc.g.M[pc.s].d[idx(c + y)].w - w) / DX; return smoothstep(0.60, 0.80, length(g)) * smoothstep(0.04, 0.0, over); }
-void wake(vec2 p) { ivec2 c = ivec2(floor(p / (8.0 * DX))); int w = NX / 8, h = NZ / 8; uint till = stepNow() + 12u; for (int z = -2; z <= 2; z++) for (int x = -2; x <= 2; x++) if (MAP == 2 || c.x + x >= 0 && c.x + x < w) pc.g.TILE.d[MAP == 2 ? tileOf(c + ivec2(x, z)) : c.x + x + w * ((c.y + z + 1000 * h) % h)] = till; }
+void wake(vec2 p) { ivec2 c = ivec2(floor(p / (8.0 * DX))); int w = NX / 8, h = NZ / 8; uint till = stepNow() + 12u; for (int z = -2; z <= 2; z++) for (int x = -2; x <= 2; x++) pc.g.TILE.d[tileOf(c + ivec2(x, z))] = till; }
 
 // Heights and everything that is exchanged are whole steps of 2^-20 m (about a micrometre). Sums of such numbers have no
 // rounding error in a float below 8 m, so what one cell gives is exactly what the next one gets.
@@ -131,24 +129,12 @@ float vnoise(vec2 p) {
   ivec2 i = ivec2(floor(p)); vec2 f = p - vec2(i); f = f * f * (3.0 - 2.0 * f); uvec2 a = uvec2(i) * 1664525u + 1013904223u, b = a + 1664525u; const uint z = 1013904223u;
   return mix(mix(pcgOne(a.x, a.y, z), pcgOne(b.x, a.y, z), f.x), mix(pcgOne(a.x, b.y, z), pcgOne(b.x, b.y, z), f.x), f.y);
 }
-float pnoise(vec2 p, int per) {        // the same, repeating every `per` units along the shore
-  ivec2 i = ivec2(floor(p)); vec2 f = p - vec2(i); f = f * f * (3.0 - 2.0 * f); int a = (i.y + 1000 * per) % per, b = (a + 1) % per;
-  return mix(mix(hash3(ivec2(i.x, a), 7).x, hash3(ivec2(i.x + 1, a), 7).x, f.x), mix(hash3(ivec2(i.x, b), 7).x, hash3(ivec2(i.x + 1, b), 7).x, f.x), f.y);
-}
 // The bubble pattern rides the water by remembering how far the water has drifted. Left alone, shear would smear it into
 // streaks, so there are two drifts, each starting over every DRIFT seconds, half a period apart; x, y: how settled each is.
 const float DRIFT = 1.7;
 vec2 driftAge(float t) { vec2 a = fract(t / DRIFT + vec2(0.0, 0.5)); return 1.0 - abs(2.0 * a - 1.0); }
-float splus(float x, float w) { return x > 20.0 * w ? x : w * log(1.0 + exp(max(x / w, -40.0))); }   // a ramp with a soft corner
 
 // ---- the land of map 1
-const vec2 POND = vec2(57.0, 30.0); const float PONDY = 1.42;   // middle of the pond, height of its water (m)
-const vec2 SPRING = vec2(61.5, 31.5);  // water wells up here, fills the pond and runs down the creek to the sea
-float alongZ(float z) { return z - LENZ * round(z / LENZ); }
-float creekZ(float x) { return 30.0 + 3.2 * sin((x - 52.0) * 0.21) + 1.3 * sin((x - 52.0) * 0.47); }
-float creekOff(vec2 p) { return p.x > 18.0 && p.x < 54.0 ? abs(alongZ(p.y - creekZ(p.x))) / sqrt(1.0 + 0.5 * pow(0.67 * cos((p.x - 52.0) * 0.21) + 0.61 * cos((p.x - 52.0) * 0.47), 2.0)) : 100.0; }   // metres from the middle of the creek
-float creekBed(float x) { return mix(-0.35, PONDY - 0.11, clamp((x - 20.0) / 31.0, 0.0, 1.0)); }
-float pondOff(vec2 p) { vec2 d = vec2(p.x - POND.x, alongZ(p.y - POND.y)); float a = atan(d.y, d.x); return length(d) / (1.0 + 0.16 * sin(2.0 * a + 0.6) + 0.07 * sin(3.0 * a + 2.0)); }
 
 // gusts: patches of faster and slower air that travel over the land with the wind. About 0.3 to 1.6, 0.9 on average
 float gustAt(vec2 p) { vec2 q = p - pc.g.wind.xy * pc.g.wind.w; return 0.35 + 0.85 * vnoise(q / 23.0 + 40.0) + 0.35 * vnoise(q / 6.5); }
@@ -161,46 +147,13 @@ vec2 grassAt(vec2 p) {
 vec2 windAt(vec2 p) { return pc.g.wind.xy * pc.g.wind.z * gustAt(p); }
 
 #include "planetground.glsl"
-float SEA() { return MAP == 2 ? PL.sea : 0.0; }   // height of the still sea
-bool iceCell(float made) { return MAP == 2 && !LUNA && PL.clime.w > 0.2 && abs(made - PL.sea - ICE) < 1e-3; }   // made: the height this cell had at first (M.w). Ice, or the hole somebody made in it
+float SEA() { return PL.sea; }   // height of the still sea
+bool iceCell(float made) { return !LUNA && PL.clime.w > 0.2 && abs(made - PL.sea - ICE) < 1e-3; }   // made: the height this cell had at first (M.w). Ice, or the hole somebody made in it
 
-// the untouched land. Sea level is y = 0, on the planet SEA().
-float sand0(vec2 p) {
-  if (MAP == 2) { Earth e = earthAt(chartStep(p), DX); shelf(e.y, e.g); return e.y + PL.sea; }
-  if (MAP == 0) {                      // a flat sea floor, a 1:11 beach face, a berm, then dunes
-    float b = -OFFSHORE + 0.094 * splus(p.x - 7.0, 1.2) - 0.052 * splus(p.x - 31.0, 1.5) - 0.042 * splus(p.x - 140.0, 10.0);
-    b += 0.16 * (pnoise(p / 4.8, NZ / 96) - 0.5) + 0.03 * (pnoise(p / 1.2, NZ / 24) - 0.5);
-    float dune = smoothstep(42.0, 75.0, p.x);
-    if (dune > 0.0) b += dune * (5.0 * pow(pnoise(p / 19.2 + vec2(3.0, 0.0), NZ / 384), 2.0) + 1.6 * pnoise(p / 6.4, NZ / 128));
-    return b;
-  }
-  // the same shore, then a low bank of earth, a rolling meadow with a pond, and wooded hills
-  float n = pnoise(p / 4.8, NZ / 96), b = -OFFSHORE + 0.094 * splus(p.x - 7.0, 1.2) - 0.058 * splus(p.x - 31.0, 1.5) - 0.022 * splus(p.x - 190.0, 20.0);
-  b += 0.16 * (n - 0.5) + 0.03 * (pnoise(p / 1.2, NZ / 24) - 0.5); if (p.x < 30.0 && creekOff(p) > 3.0) return b;
-  float roll = pnoise(p / 12.8 + vec2(3.0, 0.0), NZ / 256);
-  b += 0.50 * smoothstep(-0.45, 0.45, p.x - 35.5 - 3.4 * (roll - 0.5) - 1.6 * (n - 0.5)) + smoothstep(38.0, 52.0, p.x) * (1.5 * (roll - 0.45) + 0.35 * (n - 0.5));
-  float hill = smoothstep(68.0, 150.0, p.x);
-  if (hill > 0.0) b += hill * (17.0 * pow(pnoise(p / 38.4 + vec2(1.0, 0.0), NZ / 768), 1.5) + 4.0 * pnoise(p / 19.2 + vec2(5.0, 0.0), NZ / 384) + 1.0 * (roll - 0.5));
-  if (p.x > 18.0 && p.x < 75.0) {
-    float r = pondOff(p); b = mix(b, max(b, PONDY + 0.30 + 0.25 * (n - 0.5)), smoothstep(13.0, 8.5, r));
-    float o = creekOff(p), bed = creekBed(p.x) + 0.05 * (pnoise(p / 0.6, NZ / 12) - 0.5), v = bed + 0.75 * max(0.0, o - 0.42) + 0.10 * min(o * o, 1.0); b = b - splus(b - v, 0.06);
-    float bowl = PONDY - 1.15 + 1.15 * pow(r / 5.6, 2.5) + 0.06 * (n - 0.5); if (r < 9.0) b = b - splus(b - bowl, 0.08);
-  }
-  return b;
-}
+// the untouched land. Sea level is SEA().
+float sand0(vec2 p) { Earth e = earthAt(chartStep(p), DX); shelf(e.y, e.g); return e.y + PL.sea; }
 // what the untouched ground is made of, `depth` metres below its surface: dirt, gravel, moss; the rest is sand
-vec3 ground0(vec2 p, float depth) {
-  if (MAP == 2) { vec3 dl = chartStep(p), top, deep; Earth e = earthAt(dl, DX); strataAt(dl, DX, e, length(chartSlope(e.mg)), top, deep); return strataDepth(top, deep, depth); }
-  if (MAP == 0 || p.x < 30.0 && creekOff(p) > 2.5) return vec3(0.0);
-  float n = pnoise(p / 4.8, NZ / 96), f = pnoise(p / 0.8, NZ / 16), roll = pnoise(p / 12.8 + vec2(3.0, 0.0), NZ / 256);
-  float earth = smoothstep(-0.5, 0.35, p.x - 35.3 - 3.4 * (roll - 0.5) - 1.6 * (n - 0.5) - 1.4 * (f - 0.5)), o = creekOff(p), r = pondOff(p);
-  float sand = smoothstep(0.70, 0.80, pnoise(p / 9.6 + vec2(5.0, 0.0), NZ / 192) + 0.10 * (f - 0.5) - 0.10 * smoothstep(50.0, 66.0, p.x)), pond = smoothstep(6.5, 5.6, r + 1.3 * (f - 0.5) + 0.8 * (n - 0.5));
-  float gravel = max(max(smoothstep(1.10, 0.55, o + 0.8 * (f - 0.5)), pond * 0.85), smoothstep(0.76, 0.84, pnoise(p / 6.4 + vec2(17.0, 0.0), NZ / 128) + 0.16 * (f - 0.5) - 0.12 * smoothstep(62.0, 80.0, p.x)) * earth);
-  earth *= 1.0 - 0.95 * sand;
-  float moss = smoothstep(0.34, 0.54, 0.16 * smoothstep(60.0, 85.0, p.x) + n * 0.55 + pnoise(p / 2.4 + vec2(9.0, 0.0), NZ / 48) * 0.45 + 0.22 * (f - 0.5)) * smoothstep(0.045, 0.015, depth);
-  if (depth > 0.35) gravel = max(gravel, 0.30 * earth);   // stony further down
-  vec3 m = vec3(earth * (1.0 - moss), 0.0, earth * moss) * (1.0 - gravel); m.y = gravel * (depth > 0.6 ? 0.5 : 1.0); return m;
-}
+vec3 ground0(vec2 p, float depth) { vec3 dl = chartStep(p), top, deep; Earth e = earthAt(dl, DX); strataAt(dl, DX, e, length(chartSlope(e.mg)), top, deep); return strataDepth(top, deep, depth); }
 // the ground keeps track of what its top few centimetres are: what lands on it mixes in, what leaves it uncovers what was below
 const float SKIN = 0.04;
 void gained(inout vec4 m, vec3 what, float d) { m.xyz = mix(m.xyz, what, clamp(d / SKIN, 0.0, 1.0)); }

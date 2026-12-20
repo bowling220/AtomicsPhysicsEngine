@@ -33,7 +33,7 @@ bool rockAt(ivec2 c, int id, out Body b) {
   b.r.y *= size > 0.4 ? 1.12 : 0.95; b.m = volume(b) * 2600.0; float g = e.y; vec3 gg = e.g; shelf(g, gg); b.p.y = g + PL.sea + b.r.y * (size > 0.34 ? 0.18 + 0.30 * q.z : 0.62); return true;
 }
 bool ownRock(ivec2 c) { vec3 h = hash3(c, 811 + int(phash(floatBitsToUint(PL.N.x) ^ phash(floatBitsToUint(PL.N.z))) & 0xFFFFFFu)); return insidePatch((vec2(c) + 0.15 + 0.70 * h.xy) * ROCK_CELL, 1.7); }
-bool anchored(Body b) { return MAP == 2 && b.type == ROCK && b.m > 700.0 && sandAt(b.p.xz).x > b.p.y - 0.55 * b.r.y; }   // a boulder that stands in the ground stays there, until you dig it out
+bool anchored(Body b) { return b.type == ROCK && b.m > 700.0 && sandAt(b.p.xz).x > b.p.y - 0.55 * b.r.y; }   // a boulder that stands in the ground stays there, until you dig it out
 void surfacePoints() {
   int n = 0;
   for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) if (x != 0 || y != 0 || z != 0) { vec3 d = normalize(vec3(x, y, z)); pts[n++] = d / gauge(a, d).w * a.r; }
@@ -117,7 +117,7 @@ void burst(int self, float speed) {
   for (int k = 0; k < n; k++) {
     vec3 q = hash3(ivec2(k, t), 51 + self), r = hash3(ivec2(k, t), 151 + self); float y = 2.0 * q.x - 1.0, an = q.y * 6.2832, c = sqrt(1.0 - y * y), l = pow(q.z, 0.4); vec3 d = vec3(c * cos(an), y, c * sin(an)), at = a.p + (a.r.x == a.r.y ? d * a.r : rot(a.q) * (d * a.r)) * l * 0.9; at.y = max(at.y, sandAt(at.xz).x + 0.015);
     vec3 v = water ? a.v * 0.35 * vec3(1, 0.1, 1) + vec3(d.x, 0.0, d.z) * (0.4 + 0.75 * hit) * (0.35 + r.x) + vec3(0, (0.25 + 0.42 * hit) * r.y * r.y * 1.3, 0) : a.v * 0.22 * vec3(1, 0.1, 1) + vec3(d.x, 0.0, d.z) * (0.15 + 0.22 * hit) * (0.2 + r.x * r.x * 1.6) * (1.0 - hold) + vec3(0, 0.2 + 0.26 * hit * r.y * r.y, 0);
-    if (MAP != 2) at.x = clamp(at.x, 0.05, LEN - 0.05); send(at, v, each + (k == 0 ? rest : 0.0), water ? 1.0 : kindOf(is.xyz, r.z));
+    send(at, v, each + (k == 0 ? rest : 0.0), water ? 1.0 : kindOf(is.xyz, r.z));
   }
   if (!water) { float dry = 1.0 - smoothstep(0.15, 0.75, a.wet); int m = int((14.0 + 6.0 * hit) * dry * (1.0 - 0.6 * is.y)); for (int k = 0; k < m; k++) { vec3 q = hash3(ivec2(k, t), 251 + self); float an = q.x * 6.2832; dust(a.p + vec3(cos(an), 0.1, sin(an)) * a.r.x * q.y, a.v * 0.15 + vec3(cos(an), 0.35 + 0.5 * q.z, sin(an)) * (0.4 + 0.28 * hit) * (0.4 + q.y), is.xyz); } }
   atomicMax(pc.g.CNT.d[water ? 9 : 8], uint(min((1.0 + hit) * (water ? 900.0 : 350.0) / (1.0 + distance(pc.g.cam, near(a.p, pc.g.cam)) * 0.3), 60000.0))); a.type = 0;
@@ -153,11 +153,11 @@ void clumpStep(int self, float h, bool held) {
         float k = (units - 4.0 * lot) / units, q = pow(k, 1.0 / 3.0); pc.g.RK.d[self * 12 + 1].x = units - 4.0 * lot; pc.g.RK.d[self * 12 + 1].y *= q; a.r *= q; a.m *= k; rb *= q; }
     }
     float fall = 1.0; if (anyPower()) { a.v += powers(a.p, a.v, 0.4, fall) * h; if (swallowed(a.p)) { a.type = 0; return; } } a.v.y -= GRAV * fall * h; a.v *= 1.0 - 0.06 * h; if (!water && a.wet < 0.5 && hash3(ivec2(self, int(pc.t * 240.0)), 62).x < h * 26.0) dust(a.p, a.v * 0.5, is.xyz); }
-  a.p += a.v * h; a.q = turn(a.q, a.w * h); if (MAP == 2) { vec2 keep = clamp(a.p.xz, winLo() + 0.35, winLo() + LEN - 0.35); if (keep.x != a.p.x) a.v.x=0; if (keep.y != a.p.z) a.v.z=0; a.p.xz=keep; } else a.p.z -= LENZ * floor(a.p.z / LENZ); if (MAP != 2) a.p.x = clamp(a.p.x, 0.3, 120.0);
+  a.p += a.v * h; a.q = turn(a.q, a.w * h); { vec2 keep = clamp(a.p.xz, winLo() + 0.35, winLo() + LEN - 0.35); if (keep.x != a.p.x) a.v.x=0; if (keep.y != a.p.z) a.v.z=0; a.p.xz=keep; } 
   vec2 s = sandAt(a.p.xz).xw; float ground = s.x, vertical = clumpExtent(a,vec3(0,1,0));
-  if (held) { if (MAP == 2 || a.p.x < LEN) a.p.y = max(a.p.y, ground + (morph ? 1.06 : 0.8) * vertical); return; }
-  if (MAP != 2 && a.p.x >= LEN - 0.2 && a.p.y - 0.7 * vertical < ground) { a.p.x = LEN - 0.2; a.p.y = sandAt(a.p.xz).x + vertical; burst(self, length(a.v)); return; }   // beyond the simulated land
-  float deep = MAP == 2 || a.p.x < LEN ? pc.g.U[pc.u].d[idx(ivec2(floor(a.p.xz / DX)))].x : 0.0;
+  if (held) { a.p.y = max(a.p.y, ground + (morph ? 1.06 : 0.8) * vertical); return; }
+  // beyond the simulated land
+  float deep = pc.g.U[pc.u].d[idx(ivec2(floor(a.p.xz / DX)))].x;
   for (int i = 0; i < NB; i++) { if (i == self) continue; Body b = getBody(pc.g.B[pc.b], i); if (b.type == 0) continue; b.p = near(b.p, a.p); if (isBin(b.type) && dot(a.p.xz - b.p.xz, a.p.xz - b.p.xz) < 0.5) { if (binCatch(self, i, b, h)) return; vec3 x = (a.p - b.p) * rot(b.q); if (x.y > 0.0 && length(x.xz) < b.r.x + 0.5 * rb) continue; } vec3 d = a.p - b.p; float l = length(d); if (l > rb + reach(b)) continue; if (b.type == ROCK) for (int k = 0; k < 12; k++) otherF[k] = pc.g.RK.d[i * 12 + k].xyz; float support = l > 1e-3 ? clumpExtent(a,d/l) : rb; vec3 x = (d * (1.0 - 0.8 * support / max(l, 1e-3)) * rot(b.q)) / b.r; if (gauge(b, x).w < 1.0 && solidAt(b, x)) { burst(self, length(a.v - b.v)); return; } }
   if (a.p.y - 0.7 * vertical < ground || deep > 0.04 && a.p.y - (water ? 0.6 : -0.3) * vertical < ground + deep) { burst(self, length(a.v)); return; }
 }
@@ -226,33 +226,33 @@ void step_(int self, float h) {
     a.p = pc.g.cam + 0.64 * pc.g.fwd - 0.25 * pc.g.up - 0.25 * pc.g.right;
     vec4 tip = pc.g.ST.d[15];
     if (pc.g.tool.w > 0.5 && tip.w > 0.5) { a.p = tip.xzy + axis * a.r.x; }
-    if (MAP == 2) { vec2 keep = clamp(a.p.xz, winLo() + 0.35, winLo() + LEN - 0.35); if (keep.x != a.p.x) a.v.x=0; if (keep.y != a.p.z) a.v.z=0; a.p.xz=keep; } else a.p.z -= LENZ * floor(a.p.z / LENZ);
+    { vec2 keep = clamp(a.p.xz, winLo() + 0.35, winLo() + LEN - 0.35); if (keep.x != a.p.x) a.v.x=0; if (keep.y != a.p.z) a.v.z=0; a.p.xz=keep; }
     a.q = normalize(vec4(0, -axis.z, axis.y, 1 + axis.x)); // rotate the local +X end toward the hand
     a.v = a.w = vec3(0); return;
   }
-  if (held && a.type == SHOVEL && pc.g.tool.x > 0.5) { a.p = pc.g.holdP.xyz; if (MAP == 2) { vec2 keep = clamp(a.p.xz, winLo() + 0.35, winLo() + LEN - 0.35); if (keep.x != a.p.x) a.v.x=0; if (keep.y != a.p.z) a.v.z=0; a.p.xz=keep; } else a.p.z -= LENZ * floor(a.p.z / LENZ); a.q = pc.g.holdQ; a.v = a.w = vec3(0.0); R = rot(a.q);
+  if (held && a.type == SHOVEL && pc.g.tool.x > 0.5) { a.p = pc.g.holdP.xyz; { vec2 keep = clamp(a.p.xz, winLo() + 0.35, winLo() + LEN - 0.35); if (keep.x != a.p.x) a.v.x=0; if (keep.y != a.p.z) a.v.z=0; a.p.xz=keep; } a.q = pc.g.holdQ; a.v = a.w = vec3(0.0); R = rot(a.q);
     vec3 tip = a.p + R * vec3(-0.65 * a.r.x, 0.0, 0.0); if (inWin(tip.xz)) { int i = idx(ivec2(floor(tip.xz / DX))); float w = pc.g.U[pc.u].d[i].x; vec4 s = pc.g.S[pc.s].d[i]; if (w > 0.01 && tip.y < s.x + s.z + w) { a.seed = max(0.0, a.seed - 1.2 * h); a.wet = 1.0; } else a.wet = max(0.0, a.wet - h / 25.0); }   // the sea rinses the blade
     if (pc.g.tool.y > 0.0) a.seed = 1.0; return; }   // your hands move it
   float rb = reach(a), vol = volume(a), bounce = a.type == BALL ? 0.55 : a.type == CRATE ? 0.15 : a.type == CAN ? 0.2 : 0.05; bounce = min(bounce * pc.g.opt[5].z, 0.92);
   // the water round the body: a plane through the surface at eight points just outside it, so it never feels its own displacement
   float sub = 0.0, level = 0.0, n = 0.0; vec2 slope = vec2(0.0), flow = vec2(0.0); float ring = rb + 0.10;
-  if ((MAP == 2 && insidePatch(a.p.xz,0.0)) || (a.p.x > 0.5 && a.p.x < LEN)) {
+  if ((insidePatch(a.p.xz,0.0)) || (a.p.x > 0.5 && a.p.x < LEN)) {
     float e[8]; vec2 d[8];
     for (int k = 0; k < 8; k++) { float t = float(k) * PI / 4.0; d[k] = vec2(cos(t), sin(t)); int i = idx(ivec2(floor((a.p.xz + d[k] * ring) / DX))); vec4 u = pc.g.U[pc.u].d[i], s = pc.g.S[pc.s].d[i]; e[k] = -100.0; if (u.x > 0.01) { e[k] = s.x + s.z + u.x; level += e[k]; flow += u.yz / u.x; n += 1.0; } }
     if (n > 0.0) { level /= n; flow /= n; for (int k = 0; k < 8; k++) if (e[k] > -50.0) slope += (e[k] - level) * d[k] * 2.0 / (n * ring); slope = clamp(slope, vec2(-1.5), vec2(1.5)); }
-  } else if (MAP != 2 && a.p.x <= 0.5) { vec2 v; level = swell(a.p.xz, pc.t, v); flow = v; n = 8.0; }
+  }
   float wetPart[NP_]; if (n > 0.0) for (int k = 0; k < 26; k++) { vec3 r = R * pts[k] * 0.7; float y = level + dot(slope, r.xz); wetPart[k] = clamp((y - a.p.y - r.y) / (0.35 * rb) + 0.5, 0.0, 1.0); sub += wetPart[k] / 26.0; }
   invM = 1.0 / (a.m + 500.0 * vol * sub);   // a body under water has to move some water along with it
   invI = 1.0 / (bodyInertia(a) * (1.0 + 0.5 * sub));
   bool discFlight = a.type == DISC && self == DISC_SLOT && !held && pc.g.ST.d[8].x == 1.0;
   if (discFlight) {
     pc.g.ST.d[8].z += h;
-    if (sub > 0.24) pc.g.ST.d[8].xy = vec2(3.0, discTargetDistance(a.p.xz));
+    if (sub > 0.24) pc.g.ST.d[8].xy = vec2(3.0, 0.0);
   }
 
   if (held) { vec3 to = pc.g.ctl.w > 0.5 ? pc.g.cam + pc.g.aim.xyz * pc.g.ST.d[2].y + pc.g.ST.d[7].xyz : pc.g.cam + pc.g.fwd * (1.1 + rb) - pc.g.up * 0.25, d = near(to, a.p) - a.p; a.v = d * min(14.0, 8.0 / max(length(d), 1e-3)); if (!isBin(a.type)) a.w *= exp(-6.0 * h); }
   else { float fall = 1.0; if (anyPower()) { a.v += powers(a.p, a.v, clamp(60.0 * pow(vol, 2.0 / 3.0) / a.m, 0.03, 0.8), fall) * h; if (swallowed(a.p)) { a.type = 0; return; } } a.v.y -= GRAV * fall * h * a.m * invM; if (a.type == DISC && sub < 0.15) discAir(h);
-    else if (MAP == 2 && !LUNA && sub < 0.6 && a.type != DISC && !anchored(a)) {   // the wind leans on it, weaker close to the ground
+    else if (!LUNA && sub < 0.6 && a.type != DISC && !anchored(a)) {   // the wind leans on it, weaker close to the ground
       vec2 wd = windAt(a.p.xz) * smoothstep(-0.2, 2.5, a.p.y - sandAt(a.p.xz).x) ; vec3 rel = vec3(wd.x, 0.0, wd.y) - a.v; a.v += rel * min(0.30 * 3.2 * a.r.x * max(a.r.y, a.r.z) * length(rel) * invM * h, 0.2); } }
   if (sub > 0.0) {
     if (!held) for (int k = 0; k < 26; k++) if (wetPart[k] > 0.0) push(R * pts[k] * 0.7, vec3(-slope.x, 1.0, -slope.y) * (1000.0 * GRAV * vol / 26.0 * wetPart[k] * h));
@@ -268,9 +268,9 @@ void step_(int self, float h) {
     vec3 v = a.v + cross(a.w, r); float vn = dot(v, N), w = give(r, N), K = SAND_K * share * (1.0 + 1.5 * s.w), c = 1300.0 * share * abs(vn) + 0.35 * sqrt(K * a.m / 6.0);
     float j = h * (K * min(pen, 0.25) * (vn > 0.0 ? max(0.0, 1.0 - vn / 0.05) : 1.0) - (K * h + c) * vn) / (1.0 + h * (K * h + c) * w); if (j <= 0.0) continue;
     if (a.type == BALL && vn < -0.6) j = max(j, -(1.0 + bounce) * vn / w);
-    if (discFlight && pc.g.ST.d[8].x == 1.0) pc.g.ST.d[8].xy = vec2(2.0, discTargetDistance(a.p.xz));
-    if (MAP == 2 && vn < -1.5 && PL.clime.w > 0.2 && inWin(at) && !iceBody(self) && iceCell(pc.g.M[pc.s].d[idx(ivec2(floor(at / DX)))].w)) { float e = 0.5 * a.m * vn * vn; if (e > 10.0) pc.g.ST.d[256] = vec4(at.x, at.y, e, pc.g.time + 1.0); }   // a blow on the ice: the program makes cracks of it
-    hard = max(hard, -vn); if (MAP == 2 && vn < -5.0 && inWin(at)) { ivec2 c = ivec2(floor(at / DX)); bool rock = LUNA ? vn < -9.0 : PL.falls.z == 1 && cragCell(c, s.x - pc.g.M[pc.s].d[idx(c)].w) > 0.5 || iceCell(pc.g.M[pc.s].d[idx(c)].w); crack = max(crack, 0.5 * vn * vn * (rock ? 1.0 : 0.12)); } push(r, N * j); rub(r, v, N, j, MAP == 2 && PL.clime.w > 0.2 && inWin(at) && iceCell(pc.g.M[pc.s].d[idx(ivec2(floor(at / DX)))].w) ? 0.04 : 0.65); touch += 1.0;
+    if (discFlight && pc.g.ST.d[8].x == 1.0) pc.g.ST.d[8].xy = vec2(2.0, 0.0);
+    if (vn < -1.5 && PL.clime.w > 0.2 && inWin(at) && !iceBody(self) && iceCell(pc.g.M[pc.s].d[idx(ivec2(floor(at / DX)))].w)) { float e = 0.5 * a.m * vn * vn; if (e > 10.0) pc.g.ST.d[256] = vec4(at.x, at.y, e, pc.g.time + 1.0); }   // a blow on the ice: the program makes cracks of it
+    hard = max(hard, -vn); if (vn < -5.0 && inWin(at)) { ivec2 c = ivec2(floor(at / DX)); bool rock = LUNA ? vn < -9.0 : PL.falls.z == 1 && cragCell(c, s.x - pc.g.M[pc.s].d[idx(c)].w) > 0.5 || iceCell(pc.g.M[pc.s].d[idx(c)].w); crack = max(crack, 0.5 * vn * vn * (rock ? 1.0 : 0.12)); } push(r, N * j); rub(r, v, N, j, PL.clime.w > 0.2 && inWin(at) && iceCell(pc.g.M[pc.s].d[idx(ivec2(floor(at / DX)))].w) ? 0.04 : 0.65); touch += 1.0;
   }
 
   // the other bodies: points of one inside the other, both ways round
@@ -283,15 +283,12 @@ void step_(int self, float h) {
       else { int e = k - NP_; float y = 1.0 - (float(e) + 0.5) / 21.0, t = float(e) * 2.39996, c = sqrt(1.0 - y * y); vec3 u = vec3(c * cos(t), y, c * sin(t)); r = d + Q * (u / gauge(b, u).w * b.r); vec3 x = (r * R) / a.r; if (dot(x, x) > 1.9 && a.type != CRATE && a.type != SHOVEL) continue; vec4 f = gauge(a, x); if (f.w >= 1.0) continue; N = -(R * (f.xyz / a.r)); float l = length(N); N /= l; pen = (1.0 - f.w) / l; }
       vec3 rb2 = r - d, rel = a.v + cross(a.w, r) - b.v - cross(b.w, rb2), q = cross(rb2, N); float vn = dot(rel, N), w = give(r, N) + 1.0 / b.m + dot(N, cross(Q * (bi * (q * Q)), rb2));
       float want = max(min(0.15 * max(pen - 0.003, 0.0) / h, 1.0), vn < -0.6 ? -bounce * vn : 0.0), j = (want - vn) / w; if (j <= 0.0) continue;
-      if (MAP == 2 && vn < -3.0 && b.type != BALL && b.type != CLUMP && b.type != DISC && a.type != BALL && a.type != DISC) { float e = 0.5 * vn * vn; crack = max(crack, e * min(1.0, b.m / a.m)); if (isShelf(b.type) && e * min(1.0, a.m / b.m) > (b.type == ROCK ? 18.0 : 30.0)) { pc.g.RK.d[i * 12 + 6].w = max(pc.g.RK.d[i * 12 + 6].w, -vn); wake(b.p.xz); } }
+      if (vn < -3.0 && b.type != BALL && b.type != CLUMP && b.type != DISC && a.type != BALL && a.type != DISC) { float e = 0.5 * vn * vn; crack = max(crack, e * min(1.0, b.m / a.m)); if (isShelf(b.type) && e * min(1.0, a.m / b.m) > (b.type == ROCK ? 18.0 : 30.0)) { pc.g.RK.d[i * 12 + 6].w = max(pc.g.RK.d[i * 12 + 6].w, -vn); wake(b.p.xz); } }
       hard = max(hard, -vn * 1.5); push(r, N * j); rub(r, rel, N, j, 0.55); touch += 1.0;
     }
   }
-  if (MOSS_TREES && MAP == 1 && a.p.x > 37.0 && !held) {   // tree trunks and stumps
-    ivec2 c = ivec2(floor(a.p.xz / TREE_CELL)); for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) { vec3 q = hash3(ivec2(c.x + x, (c.y + z + 1000 * (NZ / 96)) % (NZ / 96)), 301); vec2 d = a.p.xz - (vec2(c + ivec2(x, z)) + 0.5 + (q.xy - 0.5) * 0.72) * TREE_CELL; float l = length(d); if (l > 0.5 + rb) continue; Plant t = treeAt(c + ivec2(x, z)); if (t.kind < 0 || t.kind > 9) continue;
-      float gap = l - TRUNK[t.kind] * t.size - 0.85 * rb; if (gap > 0.0 || t.kind == 9 && a.p.y > landAt(t.p.xz) + 0.4 || t.kind == 8) continue; vec3 N = vec3(d.x, 0.0, d.y) / max(l, 1e-3); float vn = dot(a.v, N), want = max(min(-gap * 0.15 / h, 1.5), vn < -0.6 ? -bounce * vn : 0.0), j = want - vn; if (j > 0.0) { a.v += N * j; hard = max(hard, -vn); touch += 1.0; } }
-  }
-  if (MAP == 2 && !held && !LUNA && PL.alt < 900.0 && !(a.type == LOG && pc.g.RK.d[self * 12 + 7].y > 0.5)) trunks(self, h, bounce);
+  
+  if (!held && !LUNA && PL.alt < 900.0 && !(a.type == LOG && pc.g.RK.d[self * 12 + 7].y > 0.5)) trunks(self, h, bounce);
   if (a.type == LOG && pc.g.RK.d[self * 12].w > 0.5) crownOnGround(self, h);
   // you can shove things by walking into them
   if (pc.g.ctl.z > 0.5 && !held) { vec3 c = near(pc.g.cam, a.p); vec2 d = a.p.xz - c.xz; float l = length(d), gap = l - rb - 0.28; if (gap < 0.0 && l > 1e-3 && a.p.y < c.y && a.p.y > c.y - 2.2) { float vn = dot(a.v.xz, d / l); a.v.xz += d / l * clamp(min(2.5, -gap * 20.0) - vn, 0.0, 700.0 * h * invM); } }
@@ -300,16 +297,16 @@ void step_(int self, float h) {
   a.w /= 1.0 + h * (touch > 0.0 ? 1.5 : 0.1); float sp = length(a.v); if (sp > 40.0) a.v *= 40.0 / sp; float ws = length(a.w), maxSpin = a.type == DISC ? 55.0 : 30.0; if (ws > maxSpin) a.w *= maxSpin / ws;
   if (held && isBin(a.type)) a.w = steer;
   else if (isBin(a.type) && dot(a.v, a.v) < 2.5) { vec3 up = rot(a.q) * vec3(0, 1, 0); if (up.y > 0.35) a.w = a.w * exp(-5.0 * h) + cross(up, vec3(0, 1, 0)) * 40.0 * h; }   // a weighted bottom: put down on a slope it stays standing, thrown or knocked hard it still falls over
-  a.p += a.v * h; a.q = turn(a.q, a.w * h); R = rot(a.q); if (MAP != 2) { if (a.p.x < 1.0) { a.p.x = 1.0; a.v.x = max(a.v.x, 0.0); } if (a.p.x > 120.0) { a.p.x = 120.0; a.v.x = 0.0; } }
+  a.p += a.v * h; a.q = turn(a.q, a.w * h); R = rot(a.q); 
   if (a.type == SHOVEL && sub > 0.3) a.seed = max(0.0, a.seed - 0.5 * h);
-  if (MAP == 2) { vec2 keep = clamp(a.p.xz, winLo() + 0.35, winLo() + LEN - 0.35); if (keep.x != a.p.x) a.v.x=0; if (keep.y != a.p.z) a.v.z=0; a.p.xz=keep; } else a.p.z -= LENZ * floor(a.p.z / LENZ); a.wet = sub > 0.3 ? 1.0 : max(0.0, a.wet - h / 25.0);
+  { vec2 keep = clamp(a.p.xz, winLo() + 0.35, winLo() + LEN - 0.35); if (keep.x != a.p.x) a.v.x=0; if (keep.y != a.p.z) a.v.z=0; a.p.xz=keep; } a.wet = sub > 0.3 ? 1.0 : max(0.0, a.wet - h / 25.0);
   if (sub > 0.05 && sub < 0.7 && a.v.y < -1.0) atomicMax(pc.g.CNT.d[9], uint(min(-a.v.y * sqrt(a.m) * 40.0 / (1.0 + distance(pc.g.cam, near(a.p, pc.g.cam)) * 0.3), 60000.0)));   // splash, for the sound
 }
 
 void main() {
   int i = int(gl_GlobalInvocationID.x); V4 B = pc.g.B[pc.b];
   if (pc.k == 5u) {                    // whose square came into the window gets its rock, unless the old one has been moved and is still about
-    if (MAP != 2 || i >= 64) return; Body old = getBody(B, i); ivec2 lo = ivec2(floor(winLo() / ROCK_CELL)), c = lo; bool found = false;
+    if (i >= 64) return; Body old = getBody(B, i); ivec2 lo = ivec2(floor(winLo() / ROCK_CELL)), c = lo; bool found = false;
     for (int z = 0; z <= 8 && !found; z++) for (int x = 0; x <= 8; x++) { c = lo + ivec2(x, z); if ((c.x & 7) + 8 * (c.y & 7) == i && ownRock(c)) { found = true; break; } }
     vec4 f0 = pc.g.RK.d[i * 12], f1 = pc.g.RK.d[i * 12 + 1], f2 = pc.g.RK.d[i * 12 + 2], f3 = pc.g.RK.d[i * 12 + 3]; float here = PL.N.x * 1000.0 + 5000.0; if (found && f0.w == float(c.x) && f1.w == float(c.y) && pc.g.RK.d[i * 12 + 4].w == here) return;
     bool held = int(pc.g.ST.d[2].x) == i + 1; if (old.type != 0 && (held || distance(old.p.xz, vec2(f2.w, f3.w)) > 0.4 && insidePatch(old.p.xz, 1.0) && pc.g.RK.d[i * 12 + 4].w == here)) return;
@@ -337,7 +334,7 @@ void main() {
   }
   if (pc.k == 2u) {                    // big rocks where the waves break, smaller ones round them, pebbles between; none in the still-water test
     if (i == 0) { pc.g.ST.d[2] = vec4(0.0); pc.g.ST.d[8] = vec4(0.0); }
-    if (MAP == 2) {                    // the tools lie where you landed, with a few rocks round about
+    {                    // the tools lie where you landed, with a few rocks round about
       vec2 at = PL.spot.xy, ahead = vec2(sin(PL.spot.z), cos(PL.spot.z)), side = vec2(-ahead.y, ahead.x); Body q;
       if (i == 93) { at += 1.75 * ahead + 0.75 * side; q = makeBody(i, STICK, vec3(at.x, sand0(at) + 0.045, at.y), vec3(0), 0.36, 0.5); q.q = normalize(vec4(0, 0.50, 0, 0.87)); }
       else if (i == 96) { at += 1.9 * ahead - 0.55 * side; q = makeBody(i, SHOVEL, vec3(at.x, sand0(at) + 0.08, at.y), vec3(0), 0.30, 0.5); q.q = normalize(vec4(0, 0.45, 0.08, 0.9)); }
@@ -348,21 +345,10 @@ void main() {
       }
       q.w = vec3(0); if (pc.g.sea.w < 0.0) q.type = 0; putBody(pc.g.B[0], i, q); putBody(pc.g.B[1], i, q); return;
     }
-    if (i == 93 && pc.g.sea.w >= 0.0) { // one stick by each starting viewpoint, outside the dynamic prop slots
-      vec2 at = MAP == 0 ? vec2(28.25, 12.05) : vec2(34.45, 22.55);
-      Body q = makeBody(i, STICK, vec3(at.x, sand0(at) + 0.045, at.y), vec3(0), 0.36, 0.5);
-      q.q = normalize(vec4(0, 0.50, 0, 0.87)); q.w = vec3(0);
-      putBody(pc.g.B[0], i, q); putBody(pc.g.B[1], i, q); return;
-    }
-    if (i == 96 && pc.g.sea.w >= 0.0) { vec2 at = vec2(28.1, MAP == 0 ? 12.7 : 18.5); Body q = makeBody(i, SHOVEL, vec3(at.x, sand0(at) + 0.08, at.y), vec3(0.0), 0.30, 0.5); q.q = normalize(vec4(0.0, 0.45, 0.08, 0.9)); q.w = vec3(0.0); putBody(pc.g.B[0], i, q); putBody(pc.g.B[1], i, q); return; }   // the shovel waits for you on the sand
-    if (i >= 94 && i < 96 && pc.g.sea.w >= 0.0) { vec2 at = i == 94 ? vec2(28.9, MAP == 0 ? 12.2 : 18.0) : vec2(28.7, MAP == 0 ? 11.6 : 17.4); Body q = makeBody(i, i == 94 ? BUCKET : CUP, vec3(at.x, sand0(at) + 0.17, at.y), vec3(0.0), i == 94 ? 0.15 : 0.048, 1.0); if (i == 95) q.p.y = sand0(at) + 0.065; putBody(pc.g.B[0], i, q); putBody(pc.g.B[1], i, q); return; }   // a bucket and a cup
-    vec3 h = hash3(ivec2(i, 3), 9); int lead = i < 12 ? i : int(h.z * 12.0); vec3 l = hash3(ivec2(lead, 3), 9); vec2 c = vec2(17.0 + 11.0 * l.x, LENZ * (float(lead) + 0.2 + 0.6 * l.y) / 12.0);
-    float size = i < 12 ? 0.30 + 0.22 * h.z : i < 44 ? 0.12 + 0.14 * h.x * h.x : 0.05 + 0.05 * h.x; if (i >= 12) { float t = h.y * 6.283, d = (i < 44 ? 0.6 : 0.9) + 1.8 * hash3(ivec2(i, 4), 9).x; c += d * vec2(cos(t), sin(t)); }
-    Body b = makeBody(i, ROCK, vec3(c.x, sand0(c) + size * 1.4, c.y), vec3(0.0), size, float(i + 1)); b.w = vec3(0.0); if (i >= 96 || pc.g.sea.w < 0.0) b.type = 0; putBody(pc.g.B[0], i, b); putBody(pc.g.B[1], i, b); return;
   }
   if (pc.k == 8u) {                    // a blast: everything loose is thrown away from a point a little under the ground. Light things fly, boulders only rock
-    vec4 x = pc.g.opt[6]; a = getBody(B, i); if (a.type == 0 || x.w <= 0.0 || int(pc.g.ST.d[2].x) == i + 1 || MAP == 2 && !insidePatch(a.p.xz, 0.5)) return;
-    float R = BLAST_R(x.w); vec3 d = near(a.p, x.xyz) - x.xyz + vec3(0.0, 0.35 * R, 0.0); float l = length(d), f = clamp(1.0 - l / (4.5 * R), 0.0, 1.0); if (f <= 0.0) return; wake(a.p.xz); if (MAP == 2 && isShelf(a.type) && x.w * f * f > (a.m > 700.0 ? 0.45 : 0.22)) pc.g.RK.d[i * 12 + 6].w = 5.0 + 10.0 * f; if (anchored(a)) return;
+    vec4 x = pc.g.opt[6]; a = getBody(B, i); if (a.type == 0 || x.w <= 0.0 || int(pc.g.ST.d[2].x) == i + 1 || !insidePatch(a.p.xz, 0.5)) return;
+    float R = BLAST_R(x.w); vec3 d = near(a.p, x.xyz) - x.xyz + vec3(0.0, 0.35 * R, 0.0); float l = length(d), f = clamp(1.0 - l / (4.5 * R), 0.0, 1.0); if (f <= 0.0) return; wake(a.p.xz); if (isShelf(a.type) && x.w * f * f > (a.m > 700.0 ? 0.45 : 0.22)) pc.g.RK.d[i * 12 + 6].w = 5.0 + 10.0 * f; if (anchored(a)) return;
     if (a.type == CLUMP) { burst(i, 8.0 * f); putBody(B, i, a); return; }
     vec3 h = hash3(ivec2(i, int(pc.g.time * 60.0)), 401) - 0.5; float go = min(30.0, 15.0 * sqrt(x.w) * f * min(1.3, sqrt(45.0 / a.m))); a.v += d / max(l, 0.05) * go + vec3(0.0, 0.25 * go, 0.0); a.w += h * 2.2 * go; putBody(B, i, a); return;
   }
@@ -396,7 +382,7 @@ void main() {
     else if (cmd == 11 || cmd == 12) { if (held >= 0) { Body b = getBody(B, held); if (b.type != SHOVEL) { if (cmd == 12) b.v = pc.g.fwd * pc.g.opt[0].w * (b.type == CLUMP ? 8.0 : min(10.0, 45.0 / sqrt(b.m))) + vec3(0, 1, 0); else { float l = length(b.v); if (l > 8.0) b.v *= 8.0 / l; } putBody(B, held, b); held = -1; } } }
     else if (cmd > 0 && !(cmd == 10 && held >= 0)) {
       if (held >= 0 && cmd != 3) { Body b = getBody(B, held); b.v = pc.g.ctl.x > 1.5 ? pc.g.fwd * pc.g.opt[0].w * (b.type == DISC ? 13.0 : min(10.0, 45.0 / sqrt(b.m))) + vec3(0, 1, 0) : b.v * 0.2; if (b.type == DISC && cmd == 2) launchDisc(b); putBody(B, held, b); held = -1; }
-      else { float best = min(ed ? 60.0 : 4.0, distance(pc.g.ST.d[0].xyz, pc.g.cam) + 0.3); held = -1; slack = 0.5; for (int k = 0; k < NB; k++) { Body b = getBody(B, k); me = -1; for (int n = 0; n < 12; n++) otherF[n] = pc.g.RK.d[k * 12 + n].xyz; float t; vec3 x; if (b.type != 0 && (b.type != LOG || pc.g.RK.d[k * 12 + 7].z < 1.5 && pc.g.RK.d[k * 12].w < 0.5) && (ed || b.m < (MAP == 2 ? 650.0 : 160.0)) && (cmd != 10 || b.type != CLUMP) && rayBody(b, pc.g.cam, pc.g.aim.xyz, t, x) && t < best) { best = t; held = k; } }
+      else { float best = min(ed ? 60.0 : 4.0, distance(pc.g.ST.d[0].xyz, pc.g.cam) + 0.3); held = -1; slack = 0.5; for (int k = 0; k < NB; k++) { Body b = getBody(B, k); me = -1; for (int n = 0; n < 12; n++) otherF[n] = pc.g.RK.d[k * 12 + n].xyz; float t; vec3 x; if (b.type != 0 && (b.type != LOG || pc.g.RK.d[k * 12 + 7].z < 1.5 && pc.g.RK.d[k * 12].w < 0.5) && (ed || b.m < 650.0) && (cmd != 10 || b.type != CLUMP) && rayBody(b, pc.g.cam, pc.g.aim.xyz, t, x) && t < best) { best = t; held = k; } }
         if (ed) { sel = held; if (held >= 0) { away = best; pc.g.ST.d[7] = vec4(near(getBody(B, held).p, pc.g.cam) - pc.g.cam - pc.g.aim.xyz * best, 0.0); } } }
     }
     if (cmd == 10) {                   // nothing loose there: a clump of what you point at, water first
@@ -406,11 +392,11 @@ void main() {
     pc.g.ST.d[2] = vec4(float(held + 1), away, float(sel + 1), held >= 0 ? float(getBody(B, held).type) : 0.0); return;
   }
   a = getBody(B, i); if (int(pc.g.ST.d[2].x) != i + 1 && a.type == ROCK && anchored(a)) { a.v = a.w = vec3(0); putBody(pc.g.B[1u - pc.b], i, a); return; }
-  if (MAP == 2 && a.type != 0 && int(pc.g.ST.d[2].x) != i + 1 && !insidePatch(a.p.xz, 0.5)) { putBody(pc.g.B[1u - pc.b], i, a); return; }   // left behind outside the window: it waits there as it is
+  if (a.type != 0 && int(pc.g.ST.d[2].x) != i + 1 && !insidePatch(a.p.xz, 0.5)) { putBody(pc.g.B[1u - pc.b], i, a); return; }   // left behind outside the window: it waits there as it is
   bool restless = a.type == LOG && pc.g.RK.d[i * 12 + 7].x < 60.0;   // a trunk about to fall is hardly moving yet
   if (a.type != 0) { if (restless || dot(a.v, a.v) + dot(a.w, a.w) * 0.02 > 1e-3 || int(pc.g.ST.d[2].x) == i + 1) wake(a.p.xz); else if (!isBin(a.type) && inWinBy(a.p.xz, 1.0, 1.0) && asleepAt(a.p.xz)) { putBody(pc.g.B[1u - pc.b], i, a); return; }   // lies still on ground where nothing happens
     if (a.type == ROCK && (stepNow() & 1u) == 0u && dot(a.v, a.v) + dot(a.w, a.w) * a.r.x * a.r.x < 0.002 && int(pc.g.ST.d[2].x) != i + 1) { putBody(pc.g.B[1u - pc.b], i, a); return; }   // a rock that lies in the surf is looked at every second step
-    me = i; for (int k = 0; k < 12; k++) mineF[k] = pc.g.RK.d[i * 12 + k].xyz; R = rot(a.q); touch = 0.0; hard = 0.0; crack = 0.0; surfacePoints(); step_(i, pc.dt * 0.5); step_(i, pc.dt * 0.5); if (!(dot(a.p, a.p) + dot(a.v, a.v) + dot(a.w, a.w) + dot(a.q, a.q) < (MAP == 2 ? 1e8 : 1e6))) a.type = 0;   // not a number: take it away before it spreads
+    me = i; for (int k = 0; k < 12; k++) mineF[k] = pc.g.RK.d[i * 12 + k].xyz; R = rot(a.q); touch = 0.0; hard = 0.0; crack = 0.0; surfacePoints(); step_(i, pc.dt * 0.5); step_(i, pc.dt * 0.5); if (!(dot(a.p, a.p) + dot(a.v, a.v) + dot(a.w, a.w) + dot(a.q, a.q) < 1e8)) a.type = 0;   // not a number: take it away before it spreads
     if (isShelf(a.type) && crack > (a.type == ROCK ? 18.0 : 30.0) && int(pc.g.ST.d[2].x) != i + 1) pc.g.RK.d[i * 12 + 6].w = sqrt(2.0 * crack);   // too hard: power.comp takes it apart
     if (hard > 0.7 && a.type != 0) atomicMax(pc.g.CNT.d[a.type == ROCK || a.type == CAN ? 7 : 8], uint(min(hard * sqrt(a.type == LOG ? 3.0 * a.m : a.m) * 60.0 / (1.0 + distance(pc.g.cam, near(a.p, pc.g.cam)) * 0.3), 60000.0))); }
   putBody(pc.g.B[1u - pc.b], i, a);

@@ -17,10 +17,11 @@ bool fly(vec3 p, vec3 v, float amount, float kind) {
 }
 void both(int i, Body b) { putBody(pc.g.B[0], i, b); putBody(pc.g.B[1], i, b); }
 Body at(int i) { return getBody(pc.g.B[pc.b], i); }
-// a place for a piece: a free one, else that of the smallest loose rock
+// a place for a piece: a free one, else that of the smallest loose rock or board. What lies far off counts as smaller: a wide piece of ground has
+// stones enough to fill every place, and without one for its pieces a rock would go to gravel at a blow
 int freePlace() {
   int from = int(pc.g.CNT.d[41] % 96u), least = -1; float kg = 6.0;
-  for (int k = 0; k < 96; k++) { int i = 128 + (from + k) % 96; float type = pc.g.B[pc.b].d[i * BV].w, m = pc.g.B[pc.b].d[i * BV + 4].w; if (type < 0.5) { pc.g.CNT.d[41] = uint(i - 127); return i; } if (int(type) == ROCK && m < kg && int(pc.g.ST.d[2].x) != i + 1) { kg = m; least = i; } } return least;
+  for (int k = 0; k < 96; k++) { int i = 128 + (from + k) % 96; float type = pc.g.B[pc.b].d[i * BV].w, m = pc.g.B[pc.b].d[i * BV + 4].w; if (type < 0.5) { pc.g.CNT.d[41] = uint(i - 127); return i; } if (int(type) != ROCK && int(type) != CRATE) continue; Body b = at(i); float l = distance(b.p, pc.g.cam) / 7.0; m /= 1.0 + l * l; if (int(type) == CRATE && min(b.r.y, min(b.r.x, b.r.z)) > 0.25 * max(b.r.x, b.r.z)) continue; if (m < kg && int(pc.g.ST.d[2].x) != i + 1) { kg = m; least = i; } } return least;
 }
 void grains(Body b, float litres, float kind, float speed) {   // litres of it fly off as grains
   float all = litres * 0.001 / (DX * DX); int n = int(clamp(all / 0.003, 4.0, 110.0)); if (!insidePatch(b.p.xz, 0.3)) return;

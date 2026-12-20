@@ -6,14 +6,14 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 void main() {
   ivec2 c = cellOf(gl_GlobalInvocationID.xy); int i = idx(c); vec2 p = (vec2(c) + 0.5) * DX; float b = whole(sand0(p)), h = max(0.0, SEA() - b); vec2 hv = vec2(0.0); float white = 0.0;
-  if (MAP == 2) {
+  {
     ivec2 o = c - PL.old.xy; if (PL.win.w == 0 && PL.old.z == 1 && o.x >= 0 && o.x < NX && o.y >= 0 && o.y < NZ) return;   // it was in the window already
     if (gl_LocalInvocationIndex == 0u) { int t = tileHere(gl_WorkGroupID.xy); pc.g.TILE.d[t] = stepNow() + 24u; pc.g.TILE.d[(NX / 8) * (NZ / 8) + t] = 0u; }
     vec3 dl = chartStep(p); Earth e = earthAt(dl, 4.0); Sea s = seaAt(dl, e, DX); h = whole(h > 0.0 ? max(0.0, h + s.e) : 0.0); white = s.foam; int fi; vec2 uv; if (PL.falls.y == 1 && fallHere(dl, fi, uv)) { float q = fallWater(uv) * step(0.3, b - SEA()); if (q > 0.0) { h = max(h, whole(0.14 * q)); s.v = vec2(dot(PL.fall[3 * fi + 1].xyz, PL.X), dot(PL.fall[3 * fi + 1].xyz, PL.Z)) * 2.0; } } hv = h * clamp(s.v, vec2(-3.0), vec2(3.0));
   }
-  if (MAP == 1) { if (pondOff(p) < 9.0) h = max(h, PONDY - b); else if (p.x > 23.0 && creekOff(p) < 0.9) h = max(h, 0.05 + creekBed(p.x) - b); h = whole(h); }
-  if (MAP == 2) unmark(c); pc.g.TP[0].d[i] = pc.g.TP[1].d[i] = vec4(0); for (int k = 0; k < 4; k++) pc.g.TDEP.d[4 * i + k] = 0u;
-  for (int k = 0; k < 5; k++) pc.g.DEP.d[5 * i + k] = 0u; if (MAP != 2 || PL.win.w == 1) { if (i < NP) pc.g.PT.d[2 * i] = vec4(0);
+  
+  unmark(c); pc.g.TP[0].d[i] = pc.g.TP[1].d[i] = vec4(0); for (int k = 0; k < 4; k++) pc.g.TDEP.d[4 * i + k] = 0u;
+  for (int k = 0; k < 5; k++) pc.g.DEP.d[5 * i + k] = 0u; if (PL.win.w == 1) { if (i < NP) pc.g.PT.d[2 * i] = vec4(0);
   if (i < 64) pc.g.CNT.d[i] = 0u; if (i == 0) pc.g.ST.d[2] = vec4(0); }
-  vec4 m = vec4(ground0(p, 0.0), b); for (int k = 0; k < 2; k++) { pc.g.M[k].d[i] = m; pc.g.U[k].d[i] = vec4(h, hv, 0); pc.g.S[k].d[i] = vec4(b, h > 0.0 ? 1.0 : MAP == 2 ? 0.65 * smoothstep(0.45, 0.05, b - SEA()) : 0.0, 0, 0); pc.g.F[k].d[i + NX * NZ] = vec4(0); pc.g.F[k].d[i] = vec4(white, 0, 0, 0); }
+  vec4 m = vec4(ground0(p, 0.0), b); for (int k = 0; k < 2; k++) { pc.g.M[k].d[i] = m; pc.g.U[k].d[i] = vec4(h, hv, 0); pc.g.S[k].d[i] = vec4(b, h > 0.0 ? 1.0 : 0.65 * smoothstep(0.45, 0.05, b - SEA()), 0, 0); pc.g.F[k].d[i + NX * NZ] = vec4(0); pc.g.F[k].d[i] = vec4(white, 0, 0, 0); }
 }

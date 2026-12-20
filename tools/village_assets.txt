@@ -1,7 +1,0 @@
-# name        glb              size_cm  [exclude=Node|Node ...] [scene=Name]   # source assets live in F:\zaluskia\assets
-cathedral     cathedral.glb       88    scene=ZCathedral
-longhouse     longhouse.glb       66
-barn          barn.glb            58
-well          well.glb            24
-stall         stall.glb           24
-boat          boat.glb            56

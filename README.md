@@ -64,6 +64,7 @@ Download the zip from the [Releases](../../releases) page, unzip it anywhere and
 You need:
 - Windows 10 or 11, 64 bit
 - A graphics card with Vulkan 1.3 (most NVIDIA, AMD and Intel cards from the last few years)
+- The game looks at your graphics card, processor and memory when it starts, times a few seconds of real frames and picks the quality level that holds 60 frames a second. Change a quality setting yourself and it leaves them alone; the checkbox is on the Picture page of the Esc menu
 - A processor with AVX
 
 ![The main menu](docs/images/menu.jpg)
@@ -94,6 +95,7 @@ You need:
 | K | Next kind of weather |
 | Shift | Faster |
 | U | Picture quality |
+| F9 | Record a film: the game slows down, the film is smooth at the best quality (needs [ffmpeg](https://ffmpeg.org)); choose size and folder in Esc, Record |
 | Esc | Settings: graphics from Potato to Max, upscaling, view distance, and a Showcase page with ready-made scenes |
 | M | Main menu |
 | Delete | Editor |
@@ -104,7 +106,7 @@ You need:
 2. Install the [Vulkan SDK](https://vulkan.lunarg.com/).
 3. NVIDIA DLSS: the NVIDIA files are not in this repository. Download the [DLSS SDK](https://github.com/NVIDIA/DLSS) and copy the files from its `include` folder, `nvsdk_ngx_s.lib` from `lib/Windows_x86_64/x64` and `nvngx_dlss.dll` from `lib/Windows_x86_64/rel` into `native/dlss`.
 4. Run `native/build.bat`. The program is written to `native/bin/AtomicsVoxelEngine.exe`.
-5. Large assets that are not in the repository (`assets/beach/trees.bin`, the trees) come with the release zip: copy that file into `assets/beach`.
+5. Large assets that are not in the repository (`assets/beach/plants.bin`, the small plants) come with the release zip: copy that file into `assets/beach`.
 
 How the engine works, file by file, is in [docs/DIRECTION.md](docs/DIRECTION.md).
 
@@ -115,5 +117,5 @@ Free and open source. The code is under the [MIT licence](LICENSE). NVIDIA DLSS 
 ## Credits
 
 - NVIDIA DLSS by NVIDIA. It is a choice on the Picture page of the Esc menu and works on NVIDIA RTX cards; on other cards the engine uses its own upscaler.
-- Trees from Poly Haven (CC0) and plants from Geo-Scatter.
+- Small plants from Geo-Scatter.
 - Bucket, cup, stick and crate models generated with Meshy AI.

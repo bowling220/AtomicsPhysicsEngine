@@ -29,7 +29,7 @@ void main() {
   if (fineGrass(vL.y)) {               // vH: how tall, tint, size of the tuft; vW: the tuft's own numbers, the blade's
     vec3 S = pc.g.sun, N = normalize(vN), V = normalize(pc.g.cam - vP); if (dot(N, V) < 0.0) N = -N; float s = vT.y, tall = smoothstep(1.6, 2.6, vH.z), low = smoothstep(0.0, 0.55, s);
     float dry = max(step(mix(0.80, 0.52, tall), vW.w), smoothstep(0.62 + 0.5 * vH.y, 1.15, s + 0.25 * vW.x)), old_ = step(0.93, vW.w); vec3 green = mix(vec3(0.075, 0.105, 0.030), vec3(0.120, 0.145, 0.060), tall * 0.8 + 0.2 * vW.y); green *= mix(vec3(1.18, 1.00, 0.72), vec3(0.82, 1.00, 0.95), vH.y);
-    { vec4 c = PL.clime; if (MAP == 2) { green *= mix(mix(vec3(1.0), vec3(0.68, 0.95, 0.70), c.y), vec3(0.95, 1.10, 0.85), c.z); dry = max(dry * (1.0 - 0.75 * max(c.y, c.z)), c.x * step(vW.w, 0.75)); } }
+    { vec4 c = PL.clime; green *= mix(mix(vec3(1.0), vec3(0.68, 0.95, 0.70), c.y), vec3(0.95, 1.10, 0.85), c.z); dry = max(dry * (1.0 - 0.75 * max(c.y, c.z)), c.x * step(vW.w, 0.75)); }
     vec3 straw = mix(vec3(0.285, 0.225, 0.118), vec3(0.200, 0.160, 0.095), old_); vec3 alb = mix(green, straw, 0.85 * dry); alb = mix(vec3(0.190, 0.165, 0.092), alb, smoothstep(0.02, 0.30, s)) * (0.80 + 0.40 * vH.x) * (1.0 - 0.18 * smoothstep(0.35, 0.0, abs(vT.x)));
     if (vL.x > 0) {                    // a crop: wheat with its ears, lavender, young leaves, stubble
       if (vL.x == 1) { alb = mix(vec3(0.235, 0.185, 0.075), vec3(0.430, 0.310, 0.120), smoothstep(0.1, 0.8, s)); alb = mix(alb, vec3(0.470, 0.335, 0.140) * (0.75 + 0.5 * step(0.5, fract(s * 34.0 + 0.5 * sign(vT.x)))), smoothstep(0.70, 0.78, s)); } else if (vL.x == 2) alb = mix(vec3(0.105, 0.130, 0.070), mix(vec3(0.185, 0.105, 0.330), vec3(0.300, 0.190, 0.470), vW.w), smoothstep(0.52, 0.64, s)); else if (vL.x == 3) alb = mix(vec3(0.050, 0.095, 0.022), vec3(0.120, 0.190, 0.045), 0.5 * s + 0.5 * vW.w); else alb = mix(vec3(0.250, 0.190, 0.095), vec3(0.420, 0.335, 0.180), vW.w);
@@ -49,10 +49,10 @@ void main() {
   if (!wood && vL.y != 23 && (vL.y < 20 || vL.y > 22)) {   // the pictures come from many places: pull their greens together
     float grey = dot(alb, vec3(0.3, 0.6, 0.1)), bright = vL.y < 6 ? 1.05 : vL.y == 7 ? 0.46 : vL.y < 8 ? 0.66 : vL.y < 12 ? 0.52 : vL.y < 15 ? 0.46 : 0.80; alb = mix(alb, (vL.y < 10 ? vec3(0.82, 1.10, 0.36) : vec3(0.84, 1.04, 0.46)) * grey, vL.y < 6 ? 0.35 : 0.80) * mix(vec3(0.78, 0.90, 0.80), vec3(1.22, 1.06, 0.82), vH.x) * bright; }
   if (wood && vL.x <= 4) { float grey = dot(alb, vec3(0.3, 0.6, 0.1)); alb = mix(alb, vec3(1.06, 1.0, 0.88) * grey, 0.65) * (vL.x == 3 ? 1.7 : 0.85); }
-  if (MAP == 2) alb *= mix(vec3(1.0), vec3(0.40, 0.47, 0.50), smoothstep(60.0, 120.0, far));   // far crowns are flat pictures without the shade between the leaves
+  alb *= mix(vec3(1.0), vec3(0.40, 0.47, 0.50), smoothstep(60.0, 120.0, far));   // far crowns are flat pictures without the shade between the leaves
   vec2 lit = landLight(vP.xz);   // a tree in a mountain's shadow, or deep in a valley
   float sun = 0.0, through = 0.0; if (S.y > 0.01) {
-    float v = far < 45.0 ? treeShadeAt(vP, kind < 8 ? 0.55 : 0.10) : treeShade1(vP, kind < 8 ? 0.8 : 0.2); if (MAP == 2 ? kind < 12 : vP.x > 115.0) v = 0.35 + 0.65 * open; if (kind >= 12) v *= 0.45 + 0.55 * open; v *= lit.x;
+    float v = far < 45.0 ? treeShadeAt(vP, kind < 8 ? 0.55 : 0.10) : treeShade1(vP, kind < 8 ? 0.8 : 0.2); if (kind < 12) v = 0.35 + 0.65 * open; if (kind >= 12) v *= 0.45 + 0.55 * open; v *= lit.x;
     float d = dot(N, S); sun = v * (wood ? max(d, 0.0) : clamp((d + 0.35) / 1.35, 0.0, 1.0)); if (!wood) through = v * (0.25 + 0.75 * max(-d, 0.0)) * (0.35 + 0.65 * pow(max(dot(-V, S), 0.0), 3.0));
   }
   float sky = (0.30 + 0.70 * open) * (0.60 + 0.40 * N.y); if (kind < 8) sky *= 0.65 + 0.35 * smoothstep(0.0, 6.0, vP.y - vH.w); sky *= lit.y;

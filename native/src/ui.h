@@ -15,6 +15,19 @@ typedef unsigned GLuint;
 #include <cmath>
 #include <initializer_list>
 
+#ifndef UI_NO_GL
+inline GLuint compileProgram(const char* vs, const char* fs, std::string& err) {
+  auto sh = [&](GLenum t, const char* s) -> GLuint {
+    GLuint o = glCreateShader(t); glShaderSource(o, 1, &s, nullptr); glCompileShader(o); GLint ok; glGetShaderiv(o, GL_COMPILE_STATUS, &ok);
+    if (!ok) { char log[4096]; glGetShaderInfoLog(o, 4096, nullptr, log); err += log; } return o;
+  };
+  GLuint p = glCreateProgram(), a = sh(GL_VERTEX_SHADER, vs), b = sh(GL_FRAGMENT_SHADER, fs);
+  glAttachShader(p, a); glAttachShader(p, b); glLinkProgram(p); glDeleteShader(a); glDeleteShader(b);
+  GLint ok; glGetProgramiv(p, GL_LINK_STATUS, &ok); if (!ok) { char log[4096]; glGetProgramInfoLog(p, 4096, nullptr, log); err += log; glDeleteProgram(p); return 0; }
+  return p;
+}
+#endif
+
 struct UI {
   GLuint prog = 0, vao = 0, vbo = 0, fontTex = 0;
   int atlasW = 1024, atlasH = 512, lineH = 16, ascent = 12;
@@ -26,7 +39,6 @@ struct UI {
     int w, h;
     int dockW() const { return std::clamp(w / 3, 254, 354); }
     int dockX() const { return w - dockW(); }
-    int viewW() const { return std::max(64, dockX() - rail); }
     int viewH() const { return std::max(64, h - top - bottom); }
   };
   bool clipped = false; float clipX0 = 0, clipY0 = 0, clipX1 = 0, clipY1 = 0;
@@ -178,7 +190,6 @@ in vec2 vUV; in vec4 vC; uniform sampler2D uTex, uCards; out vec4 o; void main()
       const Glyph& G = face[f][ch - 32]; const float h = (G.v1 - G.v0) * atlasH; quad(x, y, x + G.w, y + h, G.u0, G.v0, G.u1, G.v1, c); x += G.w + track;
     }
   }
-  void textf(float x, float y, const char* fmt, ...) { char buf[2048]; va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap); text(x, y, buf); }
   bool over(float x, float y, float w, float h) const { return (!clipped || (mx >= clipX0 && mx < clipX1 && my >= clipY0 && my < clipY1)) && mx >= x && mx < x + w && my >= y && my < y + h; }
 
   void editorShell(const Workbench& pane, const char* name, const char* detail, int& tab) {
@@ -254,7 +265,6 @@ in vec2 vUV; in vec4 vC; uniform sampler2D uTex, uCards; out vec4 o; void main()
     char buf[64]; snprintf(buf, sizeof buf, fmt, v); text((float)(x + sw + 10), (float)y, buf, WHITE.r, WHITE.g, WHITE.b);
     cy += lineH + 6; return changed;
   }
-  bool sliderI(const char* name, int& v, int a, int b) { double d = v; bool c = sliderD(name, d, a, b, "%.0f", (uintptr_t)&v); int nv = (int)std::lround(d); if (nv != v) { v = nv; return true; } return c && false; }
   bool sliderF(const char* name, float& v, float a, float b, const char* fmt = "%.2f") { double d = v; bool c = sliderD(name, d, a, b, fmt, (uintptr_t)&v); v = (float)d; return c; }
   bool checkbox(const char* name, bool& v) {
     bool h = over((float)cx, (float)cy, (float)cw, (float)lineH), clicked = false;

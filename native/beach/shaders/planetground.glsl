@@ -63,7 +63,7 @@ float fallWater(vec2 uv) { float w = fallBend(uv.x, uv.y), b = uv.x < 0.0 ? 1.0 
 
 // ---- the moon (planet.h has the same sums). Plains of old lava between highlands, and bowls of every size from 6 km to a hand's breadth.
 // An octave of craters is a lattice of cells: a cell may hold one bowl, its middle, size and age out of the cell's numbers
-#define LUNA (MAP == 2 && PL.falls.w == 1)
+#define LUNA (PL.falls.w == 1)
 const float RMOON = 31700.0, MOONUP = 2200.0;   // radius, and how far the ground lies above it, so that nothing is ever below the level the sea would have
 const int CRAT[11] = int[](4, 5, 6, 15, 16, 17, 18, 19, 20, 21, 22);
 const float MF[24] = float[](3.52, 9.06, 24.4, 63.4, 1.585, 3.96, 9.9, 792.5, 2641.7, 6604.0, 26417.0, 191.0, 38.0, 11321.0, 4403.0, 24.77, 62.2, 154.6, 386.6, 960.6, 2438.0, 6096.0, 15095.0, 13.8);
@@ -192,10 +192,10 @@ vec2 farmCell(vec3 dl, out ivec2 whole) {
 }
 struct Farm { float in_; int crop; vec2 at; float edge, seed; };   // how much this is farmland; what grows; metres from the corner of the plot; metres to its edge; a number of the plot
 // farming country: a few broad valleys far apart. Everywhere else the land is left alone (rural in planet.h)
-float ruralOf(float broad, float local) { return smoothstep(0.16, 0.28, 0.62 * broad + 0.52 * local); }
+float ruralOf(float broad, float local) { return smoothstep(0.0, 0.12, 0.62 * broad + 0.52 * local); }
 float farmIn(vec4 c, float g, float y, float grade) { return ruralOf(eO[3], eO[4]) * (1.0 - c.x) * (1.0 - c.y) * (1.0 - c.z) * (1.0 - c.w) * smoothstep(10.0, 13.0, y) * (1.0 - smoothstep(55.0, 70.0, y)) * (1.0 - smoothstep(-0.10, 0.05, g)) * (1.0 - smoothstep(0.13, 0.20, grade)); }
 Farm farmOf(vec3 dl, vec4 c, float g, float y, float grade) {
-  Farm f; f.crop = -1; f.at = vec2(0.0); f.edge = f.seed = 0.0; f.in_ = LUNA || MAP != 2 || y < 10.0 || y > 70.0 ? 0.0 : farmIn(c, g, y, grade); if (f.in_ < 0.02) { f.in_ = 0.0; return f; }
+  Farm f; f.crop = -1; f.at = vec2(0.0); f.edge = f.seed = 0.0; f.in_ = LUNA || y < 10.0 || y > 70.0 ? 0.0 : farmIn(c, g, y, grade); if (f.in_ < 0.02) { f.in_ = 0.0; return f; }
   ivec2 w; vec2 r = farmCell(dl, w); ivec2 P = w / ivec2(PLOT); uint h = phash(phash(uint(P.x) * 0x9e3779b9u) ^ phash(uint(P.y) + 0x85ebca6bu) ^ uint(2 * PL.farmI.x + PL.farmI.y)), k = h & 255u; if ((h >> 18 & 255u) < 96u) { f.in_ = 0.0; return f; } f.crop = k < 76u ? 0 : k < 112u ? 1 : k < 160u ? 2 : k < 190u ? 3 : 4; f.seed = float(h >> 8 & 1023u) / 1023.0;
   f.at = (vec2(w - P * ivec2(PLOT)) + r) * SQUARE; vec2 e = min(f.at, PLOT * SQUARE - f.at); f.edge = min(e.x, e.y); return f;
 }

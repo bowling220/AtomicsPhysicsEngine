@@ -12,29 +12,19 @@ void earthFine(vec2 p) { if (eFine) { earthHere(p); return; } eFine = true; eAt 
 Sea seaHere(vec2 p) { if (p == wAt) return wHere; wAt = p; earthHere(p); wHere = seaAt(eDl, eHere, footG); return wHere; }
 vec4 sandAt(vec2 p) {                  // height, slope x, slope z, wetness
   if (inWin(p)) return bil(pc.g.DS, p);
-  if (MAP == 2) { earthHere(p); float y = eHere.y; vec3 g = eHere.g; shelf(y, g); return vec4(y + PL.sea, chartSlope(g), y < 0.0 ? 1.0 : 0.65 * smoothstep(0.45, 0.05, y)); }
-  float e = 0.1, b = sand0(p); if (p.x < 0.0) return vec4(b, 0.0, 0.0, 1.0);   // the sea floor out there is seen through 1.6 m of water
-  return vec4(b, (sand0(p + vec2(e, 0)) - b) / e, (sand0(p + vec2(0, e)) - b) / e, b < 0.0 ? 1.0 : 0.0);
+  { earthHere(p); float y = eHere.y; vec3 g = eHere.g; shelf(y, g); return vec4(y + PL.sea, chartSlope(g), y < 0.0 ? 1.0 : 0.65 * smoothstep(0.45, 0.05, y)); }
 }
 vec4 waterAt(vec2 p, float b) {        // depth, surface slope x, slope z, speed
-  if (MAP == 2) {
+  {
     float in_ = inWin(p) ? clamp(edgeOf(p) / 1.5, 0.0, 1.0) : 0.0; vec4 o = vec4(0.0);
     if (in_ < 1.0) { Sea s = seaHere(p); float h = b < SEA() ? max(0.0, SEA() + s.e - b) : 0.0; o = h > 0.0 ? vec4(h, s.g, length(s.v)) : vec4(0.0);
       int fi; vec2 uv; if (h <= 0.0 && PL.falls.x > 0 && fallHere(eDl, fi, uv)) { float q = fallWater(uv); if (q > 0.0) o = vec4(0.10 * q, chartSlope(eHere.g), 4.0); }
       if (in_ <= 0.0) return o; }
     vec4 w = bil(pc.g.DW, p); return in_ >= 1.0 ? w : mix(o, w, in_);
   }
-  if (p.x > LEN) return vec4(0.0);
-  vec4 w = p.x > 0.0 ? bil(pc.g.DW, p) : vec4(0.0);
-  if (p.x < 1.5) {
-    vec2 v; float a = swell(p, pc.t, v), e = 0.1;
-    vec4 o = vec4(max(0.0, a - b), (swell(p + vec2(e, 0), pc.t, v) - a) / e, (swell(p + vec2(0, e), pc.t, v) - a) / e, 0.3);
-    w = mix(o, w, clamp(p.x / 1.5, 0.0, 1.0));
-  }
-  return w;
 }
 vec3 dome(V4 T, int W, int H, vec3 d) {     // a table over the sky: direction round, square root of height up
-  float v = sqrt(MAP == 2 ? clamp((d.y - PL.y0) / (1.0 - PL.y0), 0.0, 1.0) : clamp(d.y, 0.0, 1.0)) * float(H - 1), a = atan(d.z, d.x) / (2.0 * PI); a = (a < 0.0 ? a + 1.0 : a) * float(W) - 0.5;
+  float v = sqrt(clamp((d.y - PL.y0) / (1.0 - PL.y0), 0.0, 1.0)) * float(H - 1), a = atan(d.z, d.x) / (2.0 * PI); a = (a < 0.0 ? a + 1.0 : a) * float(W) - 0.5;
   int y = min(int(v), H - 2), x = int(floor(a)); float fy = v - float(y), fx = a - float(x); int x0 = (x + W) % W, x1 = (x + 1) % W;
   return mix(mix(T.d[x0 + W * y].rgb, T.d[x1 + W * y].rgb, fx), mix(T.d[x0 + W * (y + 1)].rgb, T.d[x1 + W * (y + 1)].rgb, fx), fy);
 }
@@ -112,7 +102,7 @@ vec4 cloudsSeen(vec3 D, float dist, out float lit) {
 vec2 cloudMid() { return (floor((pc.g.cam.xz + pc.g.sun.xz / max(pc.g.sun.y, 0.2) * CLOUDY) / CSM) - float(CSN / 2)) * CSM; }
 float cloudThrough(vec3 dl) { float less; dl = cloudFrom(dl, less); float wide = planetNoise(O_CLOUD, dl).x; return 1.0 - (0.78 + 0.18 * pc.g.weather.y) * smoothstep(0.56, 0.86, cloudField(dl, 1, 5) - less + 0.42 * wide + 0.35 * pc.g.opt[3].y); }
 float cloudLight(vec3 P) {
-  if (MAP != 2 || PL.alt > 9e5 || LUNA) return 1.0; vec2 q = P.xz + pc.g.sun.xz / max(pc.g.sun.y, 0.2) * max(CLOUDY - (P.y - PL.sea), 0.0), c = (q - cloudMid()) / CSM - 0.5; ivec2 i = ivec2(floor(c)); vec2 t = c - vec2(i);
+  if (PL.alt > 9e5 || LUNA) return 1.0; vec2 q = P.xz + pc.g.sun.xz / max(pc.g.sun.y, 0.2) * max(CLOUDY - (P.y - PL.sea), 0.0), c = (q - cloudMid()) / CSM - 0.5; ivec2 i = ivec2(floor(c)); vec2 t = c - vec2(i);
   if (any(lessThan(i, ivec2(0))) || any(greaterThan(i, ivec2(CSN - 2)))) return cloudThrough(stepAt(q)); int k = i.x + CSN * i.y; V4 b = pc.g.CLD; return mix(mix(b.d[k].x, b.d[k + 1].x, t.x), mix(b.d[k + CSN].x, b.d[k + CSN + 1].x, t.x), t.y);
 }
 // mist that lies low over water and hollows, thickest while the sun is low. It thins out upwards, so the way through it has a formula
@@ -125,24 +115,18 @@ vec4 mist(vec3 D, float dist) {
   if (LUNA) return vec4(0.0); vec4 m = mistLow(D, dist); float rain = pc.g.weather.x; if (rain <= 0.0) return m; float L = min(dist, 7000.0); if (D.y > 0.01) L = min(L, max(1500.0 - PL.alt, 0.0) / D.y); float a = 1.0 - exp(-0.00075 * rain * L), all = 1.0 - (1.0 - a) * (1.0 - m.a); if (all < 1e-4) return m;
   return vec4((m.rgb * m.a * (1.0 - a) + grey(ambient()) / PI * 0.68 * a) / all, all);
 }
-float cloudCover(vec3 d, out float lit) {   // fair-weather clouds: layered noise on a plane, lit from the sun's side
-  lit = 1.0; if (d.y < 0.02) return 0.0;
-  vec2 q = d.xz / (d.y + 0.06) * 1.5 + vec2(0.012, 0.004) * pc.g.time, s = pc.g.sun.xz * 0.12; float n = 0.0, m = 0.0, a = 0.5;
-  for (int i = 0; i < 5; i++) { n += a * vnoise(q); m += a * vnoise(q + s); q = q * 2.03 + 7.1; a *= 0.5; }
-  lit = clamp(0.75 + (n - m) * 3.0, 0.35, 1.15); return smoothstep(0.50, 0.72, n) * smoothstep(0.02, 0.18, d.y);
-}
-vec3 skyFull(vec3 d) { float lit; if (MAP == 2) { vec4 k = clouds(d, 1e7, lit); return skyAt(d) * (1.0 - k.a) + k.rgb; } float c = cloudCover(d, lit); return mix(skyAt(d), sunlight() * 0.22 * lit + ambient() * 0.16, c * 0.85); }
+vec3 skyFull(vec3 d) { float lit; { vec4 k = clouds(d, 1e7, lit); return skyAt(d) * (1.0 - k.a) + k.rgb; } }
 // light to screen, as film takes it: dark places keep their detail and bright ones pale towards white instead of burning out. This is AgX
 // (Troy Sobotka), with Benjamin Wrensch's polynomial for its curve (MIT), and more contrast and colour than its plain look
 vec3 film(vec3 c) {
   const mat3 A = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
   const mat3 B = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
-  float night = MAP == 2 ? smoothstep(0.06, -0.16, pc.g.day.y) * (1.0 - PL.dark) : 0.0;   // after dark the picture stays dark
+  float night = smoothstep(0.06, -0.16, pc.g.day.y) * (1.0 - PL.dark);   // after dark the picture stays dark
   vec3 x = clamp((log2(max(A * max(c, 0.0) * (4.0 - 2.2 * night), vec3(1e-10))) + 12.47393) / 16.5, 0.0, 1.0), x2 = x * x, x4 = x2 * x2;
   vec3 v = pow(max(15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232, 0.0), vec3(1.6)); float l = dot(v, vec3(0.2126, 0.7152, 0.0722));
   return clamp(B * (l + 1.4 * (v - l)), 0.0, 1.0);
 }
 // sunlit ground lights what leans towards it: n, how far a surface faces up; sun, the sunlight on level ground
-vec3 bounceOn(float n, vec3 sun, vec3 amb) { return MAP != 2 || LUNA || OLDTONE ? vec3(0.0) : vec3(0.22, 0.20, 0.14) * (0.5 - 0.5 * n) * (sun + amb); }
+vec3 bounceOn(float n, vec3 sun, vec3 amb) { return LUNA || OLDTONE ? vec3(0.0) : vec3(0.22, 0.20, 0.14) * (0.5 - 0.5 * n) * (sun + amb); }
 vec3 display(vec3 c, vec2 at) { c *= abs(pc.g.sea.w) * pc.g.SKY.d[SKW * SKH].w; if (OLDTONE) { c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14); c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); } else c = film(c);
   vec4 q = pc.g.opt[7]; c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, q.y) * vec3(1.0 + 0.13 * q.z, 1.0 + 0.02 * q.z, 1.0 - 0.16 * q.z); c = clamp((c - 0.45) * q.x + 0.45, 0.0, 1.0); vec2 e = at / pc.g.res.xy - 0.5; c *= 1.0 - q.w * smoothstep(0.12, 0.62, dot(e, e) * 1.3); return c + (hash3(speckle(at), 5) - 0.5) / 255.0; }   // the last term hides colour steps
