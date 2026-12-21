@@ -273,12 +273,13 @@ void soilLook(vec3 P, vec3 V, vec3 N0, vec3 m, float wet, inout vec3 alb, inout 
       // least: then it is not worked out. low, most: as k below, with the least and the most that hi can be
       vec4 low = w * (0.25 + vec4(0.5, 0.25, 0.5, 0.30)), most = w * (0.25 + vec4(0.5, 1.0, 0.5, 1.0));
       float hidden = mid < 0.5 ? -1.0 : max(max(low.x, low.y), max(low.z, low.w)) - 0.161 - 0.25 * (1.0 - mid), a = 0.5, b = 0.5;
+      vec3 step_ = vec3(0.0);  // b a little further along each axis
       bool dirt = m.x > 0.01 && most.y > hidden, moss = m.z > 0.01 && most.w > hidden;
       if (m.x > 0.01) hi.y = 0.25;
       if (m.z > 0.01) hi.w = 0.30;
       if (dirt) {
         a = n3(P * 9.0);
-        b = n3(P * 37.0);
+        step_ = n3Steps(P * 37.0, (P + 0.006) * 37.0, b);
         hi.y = 0.25 + 0.5 * a + 0.25 * b;
       }
       if (moss) {
@@ -297,13 +298,11 @@ void soilLook(vec3 P, vec3 V, vec3 N0, vec3 m, float wet, inout vec3 alb, inout 
       w = mix(vec4(grit, m), w / max(w.x + w.y + w.z + w.w, 1e-5), smoothstep(0.0, 0.5, mid));
       // from here on only what is seen
       if (dirt && w.y > 0.0) {
-        const float e = 0.006;
         float c = near > 0.0 ? n3(P * 170.0) : 0.5;
         c1 *= mix(1.0, 0.55 + 0.40 * a + 0.30 * b + 0.35 * c * near + 0.15 * (1.0 - near), mid);
         c1 *= 1.0 - 0.35 * near;
         o1 = mix(1.0, 0.60 + 0.5 * b, near);
-        t1 = mid * 1.5 *
-             (b - vec3(n3((P + vec3(e, 0, 0)) * 37.0), n3((P + vec3(0, e, 0)) * 37.0), n3((P + vec3(0, 0, e)) * 37.0)));
+        t1 = mid * 1.5 * (b - step_);
         if (near > 0.0) t1 += near * (vec3(c, n3(P * 170.0 + 31.0), n3(P * 170.0 + 57.0)) - 0.5) * 0.9;
       }
       float bits = clamp(1.8 - px * 70.0, 0.0, 1.0);

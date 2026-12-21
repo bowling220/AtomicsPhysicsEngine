@@ -9,6 +9,57 @@
 #include "landlight.glsl"
 #include "fire.glsl"
 
+// A slope is found from noise at places a small step apart. Those nearly always lie in the same cell of its lattice or in the
+// next one, so the numbers of the corners they share are worked out once. The values are those that vnoise and n3 give
+
+// vnoise at three places close together
+vec3 vnoise3(vec2 p, vec2 q, vec2 r) {
+  ivec2 i = ivec2(floor(p));
+  uvec2 a = uvec2(i) * 1664525u + 1013904223u, b = a + 1664525u;
+  const uint z = 1013904223u;
+  vec4 c = vec4(pcgOne(a.x, a.y, z), pcgOne(b.x, a.y, z), pcgOne(a.x, b.y, z), pcgOne(b.x, b.y, z));
+  vec2 f = p - vec2(i), g = q - vec2(i), h = r - vec2(i);
+  f = f * f * (3.0 - 2.0 * f);
+  g = g * g * (3.0 - 2.0 * g);
+  h = h * h * (3.0 - 2.0 * h);
+  vec3 v = vec3(mix(mix(c.x, c.y, f.x), mix(c.z, c.w, f.x), f.y), mix(mix(c.x, c.y, g.x), mix(c.z, c.w, g.x), g.y),
+                mix(mix(c.x, c.y, h.x), mix(c.z, c.w, h.x), h.y));
+  if (ivec2(floor(q)) != i) v.y = vnoise(q);
+  if (ivec2(floor(r)) != i) v.z = vnoise(r);
+  return v;
+}
+
+// lo, hi: the numbers of a cell's corners below and above; f: the place in the cell
+float inCell3(vec4 lo, vec4 hi, vec3 f) {
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(lo.x, lo.y, f.x), mix(lo.z, lo.w, f.x), f.y), mix(mix(hi.x, hi.y, f.x), mix(hi.z, hi.w, f.x), f.y), f.z);
+}
+
+// n3 at p (here), and at p moved along x, along y and along z. q: how far each of the three has come: (q.x, p.y, p.z) and so on.
+// The steps must go forwards and be shorter than a cell
+vec3 n3Steps(vec3 p, vec3 q, out float here) {
+  ivec3 i = ivec3(floor(p));
+  vec3 f = p - vec3(i), g = q - vec3(i), v;
+  uvec3 a = uvec3(i) * 1664525u + 1013904223u, b = a + 1664525u, c = b + 1664525u;
+  vec4 lo = vec4(pcgOne(a.x, a.y, a.z), pcgOne(b.x, a.y, a.z), pcgOne(a.x, b.y, a.z), pcgOne(b.x, b.y, a.z)),
+       hi = vec4(pcgOne(a.x, a.y, b.z), pcgOne(b.x, a.y, b.z), pcgOne(a.x, b.y, b.z), pcgOne(b.x, b.y, b.z));
+  here = inCell3(lo, hi, f);
+  // over into the next cell: four corners are new
+  if (g.x < 1.0) v.x = inCell3(lo, hi, vec3(g.x, f.yz));
+  else
+    v.x = inCell3(vec4(lo.y, pcgOne(c.x, a.y, a.z), lo.w, pcgOne(c.x, b.y, a.z)),
+                  vec4(hi.y, pcgOne(c.x, a.y, b.z), hi.w, pcgOne(c.x, b.y, b.z)), vec3(g.x - 1.0, f.yz));
+  if (g.y < 1.0) v.y = inCell3(lo, hi, vec3(f.x, g.y, f.z));
+  else
+    v.y = inCell3(vec4(lo.zw, pcgOne(a.x, c.y, a.z), pcgOne(b.x, c.y, a.z)),
+                  vec4(hi.zw, pcgOne(a.x, c.y, b.z), pcgOne(b.x, c.y, b.z)), vec3(f.x, g.y - 1.0, f.z));
+  if (g.z < 1.0) v.z = inCell3(lo, hi, vec3(f.xy, g.z));
+  else
+    v.z = inCell3(hi, vec4(pcgOne(a.x, a.y, c.z), pcgOne(b.x, a.y, c.z), pcgOne(a.x, b.y, c.z), pcgOne(b.x, b.y, c.z)),
+                  vec3(f.xy, g.z - 1.0));
+  return v;
+}
+
 // the light of everything that burns, from the few places fire.comp has gathered it into. No shadows: the flames are wide and
 // move
 vec3 fireLit(vec3 P, vec3 N) {
@@ -346,11 +397,15 @@ void leafLitter(vec2 p, vec3 V, vec3 S, float much, inout vec3 alb, inout vec3 N
   open = mix(open, o0, hold);
 }
 
-// wind ripples: long gentle backs and short steep fronts, on lines that wander and run together. Height in metres
-float rippleAt(vec2 p) {
-  float a = vnoise(p * 1.3), b = vnoise(p * 3.7 + 13.0), ph = p.x * 58.0 + 9.0 * a + 2.6 * b + 1.3 * sin(p.y * 6.0 + 5.0 * a),
-        u = ph + 0.55 * sin(ph);
-  return 0.0042 * (0.5 + 0.5 * sin(u)) * (0.55 + 0.9 * vnoise(p * vec2(5.0, 1.6) + 40.0));
+// wind ripples: long gentle backs and short steep fronts, on lines that wander and run together. Height in metres, at p, at p
+// moved by e along x and at p moved by e along z
+vec3 ripplesAt(vec2 p, float e) {
+  const vec2 L = vec2(5.0, 1.6);
+  vec2 q = p + vec2(e, 0), r = p + vec2(0, e);
+  vec3 a = vnoise3(p * 1.3, q * 1.3, r * 1.3), b = vnoise3(p * 3.7 + 13.0, q * 3.7 + 13.0, r * 3.7 + 13.0),
+       ph = vec3(p.x, q.x, r.x) * 58.0 + 9.0 * a + 2.6 * b + 1.3 * sin(vec3(p.y, q.y, r.y) * 6.0 + 5.0 * a),
+       u = ph + 0.55 * sin(ph);
+  return 0.0042 * (0.5 + 0.5 * sin(u)) * (0.55 + 0.9 * vnoise3(p * L + 40.0, q * L + 40.0, r * L + 40.0));
 }
 
 // sunlight and daylight that reach a point `depth` metres under water
@@ -504,9 +559,9 @@ void lookAt(vec2 p, vec4 s, vec3 V) {
               clamp(1.8 - px * 60.0, 0.0, 1.0);
     if (k > 0.0) {
       const float e = 0.006;
-      float h = rippleAt(p);
-      g += k * vec2(rippleAt(p + vec2(e, 0)) - h, rippleAt(p + vec2(0, e)) - h) / e;
-      crest = k * h / 0.0042;
+      vec3 h = ripplesAt(p, e);
+      g += k * (h.yz - h.x) / e;
+      crest = k * h.x / 0.0042;
     }
   }
   vec3 h1 = grain > 0.0 ? hash3(ivec2(floor(p / 0.0022)), 1) : vec3(0.5),
@@ -515,9 +570,9 @@ void lookAt(vec2 p, vec4 s, vec3 V) {
   alb = SANDC * (0.88 + 0.24 * vnoise(p * 0.9)) * mix(1.0, 0.90 + 0.20 * n3(P3 * 13.0), fine) * (1.06 - 0.14 * crest);
   if (earth < 0.985 && px < 0.03 && !LUNA && snow0 < 0.9) {
     if (fine > 0.0) {
-      float a = n3(P3 * 55.0);
-      N += 0.35 * fine * (1.0 - 0.6 * wet) *
-           (a - vec3(n3((P3 + vec3(0.004, 0, 0)) * 55.0), a, n3((P3 + vec3(0, 0, 0.004)) * 55.0)));
+      float a;
+      vec3 b = n3Steps(P3 * 55.0, (P3 + 0.004) * 55.0, a);
+      N += 0.35 * fine * (1.0 - 0.6 * wet) * (a - vec3(b.x, a, b.z));
     }
     sandGrains(P3, V, normalize(N), wet, alb, N, open, glint);
   }
