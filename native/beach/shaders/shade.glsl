@@ -112,19 +112,26 @@ bool isUnder() { return UNDER; }
 
 const vec3 ABSORB = vec3(0.46, 0.105, 0.075);  // per metre: water swallows red first
 
+// the nine waves of ripples(): which way each runs (a = 0.35 + 1.15 sin(2.4 i + 1): cos a, sin a), k = 2 pi / (0.95 * 0.74^i) and
+// its speed sqrt(G k + 7e-5 k^3). Worked out beforehand: sin, cos, pow and sqrt of the same few numbers cost every wave at every
+// pixel
+const vec4 WAVE[9] =
+    vec4[](vec4(0.25041094, 0.96813964, 6.6138793, 8.056203), vec4(0.99842525, 0.056098267, 8.9376747, 9.3663529),
+           vec4(0.98306615, -0.18325107, 12.077939, 10.890726), vec4(0.13850944, 0.99036111, 16.321539, 12.665648),
+           vec4(0.75758452, -0.65273707, 22.056134, 14.735052), vec4(0.67251678, 0.74008187, 29.805586, 17.153609),
+           vec4(0.76575228, 0.64313564, 40.277819, 19.992484), vec4(0.79772545, -0.60302082, 54.429485, 23.350392),
+           vec4(0.098443032, 0.99514269, 73.553358, 27.37542));
+
 // small wind ripples the grid cannot hold: g = slope, H = second derivatives (xx, zz, xz) for the caustics
 void ripples(vec2 p, float strength, out vec2 g, out vec3 H) {
   g = vec2(0.0);
   H = vec3(0.0);
   for (int i = 0; i < 9; i++) {
-    float f = float(i), l = 0.95 * pow(0.74, f), k = 2.0 * PI / l,
-          fade = clamp(l / (max(px, pxLong * 0.8) * 5.0) - 0.7, 0.0, 1.0);
+    float f = float(i), k = WAVE[i].z, fade = clamp(2.0 * PI / (k * max(px, pxLong * 0.8) * 5.0) - 0.7, 0.0, 1.0);
     if (fade <= 0.0) break;
-    float a = 0.35 + sin(f * 2.4 + 1.0) * 1.15;
-    vec2 d = vec2(cos(a), sin(a));
+    vec2 d = WAVE[i].xy;
     // more wind, rougher water
-    float ph = dot(d, p) * k - sqrt(G * k + 7e-5 * k * k * k) * pc.g.time + f * 1.9 +
-               2.1 * sin(dot(p, vec2(-d.y, d.x)) * k * 0.31 + f),
+    float ph = dot(d, p) * k - WAVE[i].w * pc.g.time + f * 1.9 + 2.1 * sin(dot(p, vec2(-d.y, d.x)) * k * 0.31 + f),
           s = 0.030 * strength * fade * clamp(0.4 + 0.12 * pc.g.wind.z, 0.4, 2.0);
     g += s * cos(ph) * d;
     H -= s * k * sin(ph) * vec3(d.x * d.x, d.y * d.y, d.x * d.y);
