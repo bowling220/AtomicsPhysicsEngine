@@ -5,7 +5,7 @@ A whole planet, drawn and simulated by its own Vulkan engine, near photo realism
 ## Where things are
 
 - `native/src`: the window and the start menu (`main.cpp`), OpenGL for it (`glload`), the widgets both menus use (`ui.h`).
-- `native/beach`: the engine. `beachmap.cpp` the player, the menus and the frame; `beach.h` buffers and passes; `vk.h` Vulkan; `planet.h` the land in double precision for the processor; `powers.inc` the powers; `settings.h`, `recorder.h`, `sound.h`, `dlss.h`; `shaders/` everything the card does. Files named `*_test.inc` are the checks.
+- `native/beach`: the engine. `game.h` is `struct Game`, everything known while the game runs; its large functions are in one file per topic (`frame.inc`, `moving.inc`, `hands.inc`, `space.inc`, `weather.inc`, `clouds.inc`, `shows.inc`, `menu.inc`, `panels.inc`, `editor.inc`, `charts.inc`, `dive.inc`); `beachmap.cpp` starts it, runs it and includes them all as one translation unit; `beach.h` buffers and passes; `vk.h` Vulkan; `planet.h` the land in double precision for the processor; `powers.inc` the powers; `settings.h`, `recorder.h`, `sound.h` and `synth.h` (every sound, as formulas), `dive.h` (the dive to the Planck length), `dlss.h`; `shaders/` everything the card does. Files named `*_test.inc` are the checks.
 - `assets`: `beach/plants.bin` (ferns, seedlings, clover, flowers), `beach/*.prop` (bucket, cup, stick, crate, shovel, can), `sound`, `ui/planet_card.rgb`.
 - The maps before the planet (Day at the Beach, Mossbrook, the procedural world, the sandbox, the range and the village) and the OpenGL engine were deleted on 2026-12-20. Git has them up to 910f768.
 
