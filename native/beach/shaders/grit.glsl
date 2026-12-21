@@ -269,18 +269,19 @@ void soilLook(vec3 P, vec3 V, vec3 N0, vec3 m, float wet, inout vec3 alb, inout 
     vec4 hi = vec4(0.5);
     float o1 = 1.0, o3 = 1.0, s3 = 1.0;
     if (mid > 0.0) {
-      if (m.x > 0.01) {
-        float a = n3(P * 9.0), b = n3(P * 37.0), c = near > 0.0 ? n3(P * 170.0) : 0.5;
-        const float e = 0.006;
+      // The highest of them covers the others. Even at its most dirt or moss may be too low to show beside the rest at their
+      // least: then it is not worked out. low, most: as k below, with the least and the most that hi can be
+      vec4 low = w * (0.25 + vec4(0.5, 0.25, 0.5, 0.30)), most = w * (0.25 + vec4(0.5, 1.0, 0.5, 1.0));
+      float hidden = mid < 0.5 ? -1.0 : max(max(low.x, low.y), max(low.z, low.w)) - 0.161 - 0.25 * (1.0 - mid), a = 0.5, b = 0.5;
+      bool dirt = m.x > 0.01 && most.y > hidden, moss = m.z > 0.01 && most.w > hidden;
+      if (m.x > 0.01) hi.y = 0.25;
+      if (m.z > 0.01) hi.w = 0.30;
+      if (dirt) {
+        a = n3(P * 9.0);
+        b = n3(P * 37.0);
         hi.y = 0.25 + 0.5 * a + 0.25 * b;
-        c1 *= mix(1.0, 0.55 + 0.40 * a + 0.30 * b + 0.35 * c * near + 0.15 * (1.0 - near), mid);
-        c1 *= 1.0 - 0.35 * near;
-        o1 = mix(1.0, 0.60 + 0.5 * b, near);
-        t1 = mid * 1.5 *
-             (b - vec3(n3((P + vec3(e, 0, 0)) * 37.0), n3((P + vec3(0, e, 0)) * 37.0), n3((P + vec3(0, 0, e)) * 37.0)));
-        if (near > 0.0) t1 += near * (vec3(c, n3(P * 170.0 + 31.0), n3(P * 170.0 + 57.0)) - 0.5) * 0.9;
       }
-      if (m.z > 0.01) {
+      if (moss) {
         Moss g = mossAt(P, V, N0, 1.0, wet);
         hi.w = 0.30 + 0.70 * g.high;
         t3 = mid * (g.n / max(dot(g.n, N0), 0.35) - N0);
@@ -294,13 +295,25 @@ void soilLook(vec3 P, vec3 V, vec3 N0, vec3 m, float wet, inout vec3 alb, inout 
       w = max(k - top + 0.16 + 0.25 * (1.0 - mid), 0.0) * step(0.005, w);
       // and back to a plain mix where that is too fine to see
       w = mix(vec4(grit, m), w / max(w.x + w.y + w.z + w.w, 1e-5), smoothstep(0.0, 0.5, mid));
-      c2 = mix(STONE, vec3(0.15, 0.125, 0.095) * (0.7 + 0.6 * n3(P * 90.0)), clamp(1.8 - px * 70.0, 0.0, 1.0));
+      // from here on only what is seen
+      if (dirt && w.y > 0.0) {
+        const float e = 0.006;
+        float c = near > 0.0 ? n3(P * 170.0) : 0.5;
+        c1 *= mix(1.0, 0.55 + 0.40 * a + 0.30 * b + 0.35 * c * near + 0.15 * (1.0 - near), mid);
+        c1 *= 1.0 - 0.35 * near;
+        o1 = mix(1.0, 0.60 + 0.5 * b, near);
+        t1 = mid * 1.5 *
+             (b - vec3(n3((P + vec3(e, 0, 0)) * 37.0), n3((P + vec3(0, e, 0)) * 37.0), n3((P + vec3(0, 0, e)) * 37.0)));
+        if (near > 0.0) t1 += near * (vec3(c, n3(P * 170.0 + 31.0), n3(P * 170.0 + 57.0)) - 0.5) * 0.9;
+      }
+      float bits = clamp(1.8 - px * 70.0, 0.0, 1.0);
+      if (w.z > 0.0 && bits > 0.0) c2 = mix(STONE, vec3(0.15, 0.125, 0.095) * (0.7 + 0.6 * n3(P * 90.0)), bits);
     }
     float wide = clamp(1.6 - px * 1.2, 0.0, 1.0);
     if (wide > 0.0) {
-      c3 *= 1.0 + wide * (0.5 * vnoise(P.xz * 0.7 + 4.0) - 0.25);
-      c1 *= 1.0 + wide * (0.36 * vnoise(P.xz * 0.8) - 0.18);
-      c2 *= 1.0 + wide * (0.30 * vnoise(P.xz * 2.1 + 8.0) + 0.20 * vnoise(P.xz * 0.6) - 0.25);
+      if (w.w > 0.0) c3 *= 1.0 + wide * (0.5 * vnoise(P.xz * 0.7 + 4.0) - 0.25);
+      if (w.y > 0.0) c1 *= 1.0 + wide * (0.36 * vnoise(P.xz * 0.8) - 0.18);
+      if (w.z > 0.0) c2 *= 1.0 + wide * (0.30 * vnoise(P.xz * 2.1 + 8.0) + 0.20 * vnoise(P.xz * 0.6) - 0.25);
     }
     w /= max(w.x + w.y + w.z + w.w, 1e-5);
     float covered = smoothstep(0.015, 0.09, 1.0 - grit);
