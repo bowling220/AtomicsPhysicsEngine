@@ -12,53 +12,138 @@
 #include "icecrack.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 
-struct Sd { bool ice; float y, press, wet, stand, stir; vec2 q; vec4 m; };   // q: sand carried along by the water (m^2/s)
+// q: sand carried along by the water (m^2/s)
+struct Sd {
+  bool ice;
+  float y, press, wet, stand, stir;
+  vec2 q;
+  vec4 m;
+};
 
 Sd load(ivec2 c) {
-  int i = idx(c); vec4 s = pc.g.S[pc.s].d[i], w = pc.g.U[pc.u].d[i]; float h = w.x;
-  vec2 v = h > 2e-3 ? w.yz / h : vec2(0.0); float sp = length(v); if (sp > 4.0) { v *= 4.0 / sp; sp = 4.0; }
-  Sd o; o.y = s.x; float top, bottom; o.press = bodyAt(i, top, bottom) >= 0 ? clamp(s.x - bottom - 0.03, 0.0, 0.3) : 0.0; o.wet = s.y; o.stir = smoothstep(0.25, 1.3, sp) * smoothstep(0.002, 0.03, h);
+  int i = idx(c);
+  vec4 s = pc.g.S[pc.s].d[i], w = pc.g.U[pc.u].d[i];
+  float h = w.x;
+  vec2 v = h > 2e-3 ? w.yz / h : vec2(0.0);
+  float sp = length(v);
+  if (sp > 4.0) {
+    v *= 4.0 / sp;
+    sp = 4.0;
+  }
+  Sd o;
+  o.y = s.x;
+  float top, bottom;
+  o.press = bodyAt(i, top, bottom) >= 0 ? clamp(s.x - bottom - 0.03, 0.0, 0.3) : 0.0;
+  o.wet = s.y;
+  o.stir = smoothstep(0.25, 1.3, sp) * smoothstep(0.002, 0.03, h);
   float damp = smoothstep(0.03, 0.25, s.y) * (1.0 - smoothstep(0.75, 1.0, s.y));
-  vec4 m = o.m = pc.g.M[pc.s].d[i]; float soaked = smoothstep(0.7, 1.0, s.y), grit = max(0.0, 1.0 - m.x - m.y - m.z);
-  o.stand = grit * mix(mix(0.65, 0.45, soaked), 1.75, damp) + m.x * mix(mix(0.85, 0.38, soaked), 2.3, damp) + m.y * 0.80 + m.z * mix(2.0, 1.2, soaked);   // tangent of the steepest slope
-  o.stand *= pc.g.opt[0].y; o.stir *= grit + 0.6 * m.x + 0.04 * m.y + 0.04 * m.z; o.stand = mix(o.stand, 0.10, o.stir * 0.9);
-  o.ice = iceCell(m.w); float snowy = grit * snowHere(o.y - SEA()); o.stand = mix(o.stand, 1.15, snowy); o.press *= 1.0 - 0.7 * snowy;   // snow sticks together, and packs down under a weight rather than be pushed aside
-  o.q = 2.5e-5 * v * sp * sp * smoothstep(0.004, 0.04, h) * (grit + 0.5 * m.x + 0.02 * m.y + 0.02 * m.z);   // Grass bed-load law: grows with speed cubed
-  if (PL.falls.y == 1) { vec3 dl = chartStep((vec2(c) + 0.5) * DX); int fi; vec2 uv; if (fallHere(dl, fi, uv)) { float r = fallRock(uv, dl) * smoothstep(0.04, 0.0, o.y - m.w); o.stand = mix(o.stand, 60.0, r); o.stir *= 1.0 - r; o.q *= 1.0 - r; } }   // bedrock
-  if (PL.falls.z == 1) { float r = cragCell(c, o.y - m.w); o.stand = mix(o.stand, 60.0, r); o.stir *= 1.0 - r; o.q *= 1.0 - r; }
+  vec4 m = o.m = pc.g.M[pc.s].d[i];
+  float soaked = smoothstep(0.7, 1.0, s.y), grit = max(0.0, 1.0 - m.x - m.y - m.z);
+  // tangent of the steepest slope
+  o.stand = grit * mix(mix(0.65, 0.45, soaked), 1.75, damp) + m.x * mix(mix(0.85, 0.38, soaked), 2.3, damp) + m.y * 0.80 +
+            m.z * mix(2.0, 1.2, soaked);
+  o.stand *= pc.g.opt[0].y;
+  o.stir *= grit + 0.6 * m.x + 0.04 * m.y + 0.04 * m.z;
+  o.stand = mix(o.stand, 0.10, o.stir * 0.9);
+  // snow sticks together, and packs down under a weight rather than be pushed aside
+  o.ice = iceCell(m.w);
+  float snowy = grit * snowHere(o.y - SEA());
+  o.stand = mix(o.stand, 1.15, snowy);
+  o.press *= 1.0 - 0.7 * snowy;
+  // Grass bed-load law: grows with speed cubed
+  o.q = 2.5e-5 * v * sp * sp * smoothstep(0.004, 0.04, h) * (grit + 0.5 * m.x + 0.02 * m.y + 0.02 * m.z);
+  // bedrock
+  if (PL.falls.y == 1) {
+    vec3 dl = chartStep((vec2(c) + 0.5) * DX);
+    int fi;
+    vec2 uv;
+    if (fallHere(dl, fi, uv)) {
+      float r = fallRock(uv, dl) * smoothstep(0.04, 0.0, o.y - m.w);
+      o.stand = mix(o.stand, 60.0, r);
+      o.stir *= 1.0 - r;
+      o.q *= 1.0 - r;
+    }
+  }
+  if (PL.falls.z == 1) {
+    float r = cragCell(c, o.y - m.w);
+    o.stand = mix(o.stand, 60.0, r);
+    o.stir *= 1.0 - r;
+    o.q *= 1.0 - r;
+  }
   return o;
 }
 
 void main() {
   if (asleep(gl_WorkGroupID.xy)) return;
-  int solidIce = 0; ivec2 c = cellOf(gl_GlobalInvocationID.xy); Sd o = load(c); float dy = 0.0, got = 0.0; vec3 what = vec3(0.0);
-  for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) {
-    ivec2 n = c + ivec2(x, z); if ((x == 0 && z == 0) || !cellIn(n)) continue;
-    Sd a = load(n); if (a.ice && a.y > SEA() - 0.1) solidIce++; if (a.ice || o.ice) continue; bool diag = x != 0 && z != 0; float dist = DX * (diag ? 1.41421 : 1.0), diff = a.y + a.press - o.y - o.press;
-    float over = max(0.0, abs(diff) - 0.5 * (a.stand + o.stand) * dist);
-    float give = sign(diff) * over * (diag ? 0.05 : 0.09);
-    if (!diag) {
-      give += diff * 0.012 * min(a.stir, o.stir);          // stirred sand smooths out
-      vec2 dir = vec2(x, z); float f = dot(a.q + o.q, dir);
-      give -= (f > 0.0 ? dot(o.q, dir) : dot(a.q, dir)) * pc.dt / DX;
+  int solidIce = 0;
+  ivec2 c = cellOf(gl_GlobalInvocationID.xy);
+  Sd o = load(c);
+  float dy = 0.0, got = 0.0;
+  vec3 what = vec3(0.0);
+  for (int z = -1; z <= 1; z++)
+    for (int x = -1; x <= 1; x++) {
+      ivec2 n = c + ivec2(x, z);
+      if ((x == 0 && z == 0) || !cellIn(n)) continue;
+      Sd a = load(n);
+      if (a.ice && a.y > SEA() - 0.1) solidIce++;
+      if (a.ice || o.ice) continue;
+      bool diag = x != 0 && z != 0;
+      float dist = DX * (diag ? 1.41421 : 1.0), diff = a.y + a.press - o.y - o.press;
+      float over = max(0.0, abs(diff) - 0.5 * (a.stand + o.stand) * dist);
+      float give = sign(diff) * over * (diag ? 0.05 : 0.09);
+      if (!diag) {
+        give += diff * 0.012 * min(a.stir, o.stir);  // stirred sand smooths out
+        vec2 dir = vec2(x, z);
+        float f = dot(a.q + o.q, dir);
+        give -= (f > 0.0 ? dot(o.q, dir) : dot(a.q, dir)) * pc.dt / DX;
+      }
+      give = whole(give);
+      dy += give;
+      if (give > 0.0) {
+        got += give;
+        what += give * a.m.xyz;
+      }
     }
-    give = whole(give); dy += give; if (give > 0.0) { got += give; what += give * a.m.xyz; }
-  }
   // wetness: soaked under water, then drains and dries; sand near the water table never dries
   float h = pc.g.U[pc.u].d[idx(c)].x, base = 0.65 * smoothstep(0.45, 0.05, o.y - SEA());
   float w = h > 0.0015 ? min(1.0, o.wet + pc.dt * 2.5) : max(base, o.wet - pc.dt * (o.wet > 0.7 ? 0.05 : 0.012));
   // how much of this cell's column a body fills, up to the water's surface. It changes at most 4 m/s, so nothing jumps.
-  int i = idx(c); float old = pc.g.S[pc.s].d[i].z, want = 0.0, top, bottom, level = o.y + old + h;
-  if (bodyAt(i, top, bottom) >= 0 && bottom < level + 0.02) want = max(0.0, min(top, level + (bottom < o.y + 0.05 ? 0.06 : 0.0)) - max(bottom, o.y));
+  int i = idx(c);
+  float old = pc.g.S[pc.s].d[i].z, want = 0.0, top, bottom, level = o.y + old + h;
+  if (bodyAt(i, top, bottom) >= 0 && bottom < level + 0.02)
+    want = max(0.0, min(top, level + (bottom < o.y + 0.05 ? 0.06 : 0.0)) - max(bottom, o.y));
   float solid = whole(old + clamp(want - old, -4.0 * pc.dt, 4.0 * pc.dt));
-  vec4 m = o.m; if (got > 0.0) gained(m, what / got, got); lost(m, o.y + dy, -dy, (vec2(c) + 0.5) * DX); pc.g.M[1u - pc.s].d[i] = m;
-  if (o.ice && PL.ices.y == 1 && o.y > SEA() - 0.1) for (int k = 0; k < PL.ices.x; k++) {   // shards that have just come loose leave a hole
-    vec4 A = PL.ice[2 * k], B = PL.ice[2 * k + 1]; if (B.w > 0.25 || A.z <= 0.0) continue; vec2 q = (vec2(c) + 0.5) * DX - A.xy; if (dot(q, q) < 1.7 * A.z * A.z + 0.1 && shardOut(shardAt(q, B.x), A.z, B.x)) { o.y = SEA() - 0.3; dy = 0.0; break; } }
-  if (o.ice) {                         // ice does not flow. Cut or blown through, it is a hole down to the water; from its edge inwards it freezes over again
-    if (o.y < SEA() - 0.10 && o.y > SEA() - 1.5) dy = whole(SEA() - 1.6) - pc.g.S[pc.s].d[i].x; else if (o.y < SEA() - 1.5 && solidIce > 0 && want == 0.0 && hash3(c, int(stepNow() & 0xFFFFFu)).x < 0.0004 * float(solidIce)) dy = m.w - o.y;
-  } else { float snowy = max(0.0, 1.0 - m.x - m.y - m.z) * snowHere(o.y - SEA()); if (snowy > 0.0) {
-    if (o.press > 0.0 && o.y + dy > m.w - 0.35) dy -= whole(min(o.press, 0.04) * 0.05 * snowy);   // trodden and crushed: it takes less room
-    float low = m.w - o.y - dy; if (pc.g.weather.x > 0.01 && low > 0.002) dy += whole(low * 5e-5 * pc.g.weather.x * snowy + 1e-6); } }   // and new snow fills the dents
+  vec4 m = o.m;
+  if (got > 0.0) gained(m, what / got, got);
+  lost(m, o.y + dy, -dy, (vec2(c) + 0.5) * DX);
+  pc.g.M[1u - pc.s].d[i] = m;
+  if (o.ice && PL.ices.y == 1 && o.y > SEA() - 0.1)
+    for (int k = 0; k < PL.ices.x; k++) {
+      // shards that have just come loose leave a hole
+      vec4 A = PL.ice[2 * k], B = PL.ice[2 * k + 1];
+      if (B.w > 0.25 || A.z <= 0.0) continue;
+      vec2 q = (vec2(c) + 0.5) * DX - A.xy;
+      if (dot(q, q) < 1.7 * A.z * A.z + 0.1 && shardOut(shardAt(q, B.x), A.z, B.x)) {
+        o.y = SEA() - 0.3;
+        dy = 0.0;
+        break;
+      }
+    }
+  if (o.ice) {
+    // ice does not flow. Cut or blown through, it is a hole down to the water; from its edge inwards it freezes over again
+    if (o.y < SEA() - 0.10 && o.y > SEA() - 1.5) dy = whole(SEA() - 1.6) - pc.g.S[pc.s].d[i].x;
+    else if (o.y < SEA() - 1.5 && solidIce > 0 && want == 0.0 && hash3(c, int(stepNow() & 0xFFFFFu)).x < 0.0004 * float(solidIce))
+      dy = m.w - o.y;
+  } else {
+    float snowy = max(0.0, 1.0 - m.x - m.y - m.z) * snowHere(o.y - SEA());
+    if (snowy > 0.0) {
+      // trodden and crushed: it takes less room
+      if (o.press > 0.0 && o.y + dy > m.w - 0.35) dy -= whole(min(o.press, 0.04) * 0.05 * snowy);
+      // and new snow fills the dents
+      float low = m.w - o.y - dy;
+      if (pc.g.weather.x > 0.01 && low > 0.002) dy += whole(low * 5e-5 * pc.g.weather.x * snowy + 1e-6);
+    }
+  }
   if (pc.g.powN.w > 0.5 && (abs(dy) > 5e-4 || o.stir > 0.6)) unmark(c);
   pc.g.S[1u - pc.s].d[i] = vec4(pc.g.S[pc.s].d[i].x + dy, w, solid, (solid - old) / pc.dt);
 }

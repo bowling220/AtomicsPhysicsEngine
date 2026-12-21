@@ -1,7 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// The powers at work. k = 0: what you point at, near or far, and what a hammer or a growing ray does to it. k = 1: marks in a rock. k = 2: marks in the ground.
-// k = 3: things that were hit too hard come apart. k = 4: tells the program where every body is. k = 5: powers on the ground and the water. k = 6: geysers and volcanoes.
+// The powers at work. k = 0: what you point at, near or far, and what a hammer or a growing ray does to it. k = 1: marks in a
+// rock. k = 2: marks in the ground. k = 3: things that were hit too hard come apart. k = 4: tells the program where every body
+// is. k = 5: powers on the ground and the water. k = 6: geysers and volcanoes.
 #include "view.glsl"
 #include "bodies.glsl"
 #include "powers.glsl"
@@ -11,206 +12,961 @@
 #include "fire.glsl"
 #include "icecrack.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
+
 float ground(vec3 p) { return inWin(p.xz) ? sandAt(p.xz).x : -1e6; }
+
 bool fly(vec3 p, vec3 v, float amount, float kind) {
-  if (amount <= 0.0) return false; for (int k = 0; k < 12; k++) { uint j = atomicAdd(pc.g.CNT.d[0], 1u) % uint(NP); if (pc.g.PT.d[2u * j].w > 0.5) continue; pc.g.PT.d[2u * j] = vec4(p, kind); pc.g.PT.d[2u * j + 1u] = vec4(v, amount); return true; } return false;
+  if (amount <= 0.0) return false;
+  for (int k = 0; k < 12; k++) {
+    uint j = atomicAdd(pc.g.CNT.d[0], 1u) % uint(NP);
+    if (pc.g.PT.d[2u * j].w > 0.5) continue;
+    pc.g.PT.d[2u * j] = vec4(p, kind);
+    pc.g.PT.d[2u * j + 1u] = vec4(v, amount);
+    return true;
+  }
+  return false;
 }
-void both(int i, Body b) { putBody(pc.g.B[0], i, b); putBody(pc.g.B[1], i, b); }
+
+void both(int i, Body b) {
+  putBody(pc.g.B[0], i, b);
+  putBody(pc.g.B[1], i, b);
+}
+
 Body at(int i) { return getBody(pc.g.B[pc.b], i); }
-// a place for a piece: a free one, else that of the smallest loose rock or board. What lies far off counts as smaller: a wide piece of ground has
-// stones enough to fill every place, and without one for its pieces a rock would go to gravel at a blow
+
+// a place for a piece: a free one, else that of the smallest loose rock or board. What lies far off counts as smaller: a wide
+// piece of ground has stones enough to fill every place, and without one for its pieces a rock would go to gravel at a blow
 int freePlace() {
-  int from = int(pc.g.CNT.d[41] % 96u), least = -1; float kg = 6.0;
-  for (int k = 0; k < 96; k++) { int i = 128 + (from + k) % 96; float type = pc.g.B[pc.b].d[i * BV].w, m = pc.g.B[pc.b].d[i * BV + 4].w; if (type < 0.5) { pc.g.CNT.d[41] = uint(i - 127); return i; } if (int(type) != ROCK && int(type) != CRATE) continue; Body b = at(i); float l = distance(b.p, pc.g.cam) / 7.0; m /= 1.0 + l * l; if (int(type) == CRATE && min(b.r.y, min(b.r.x, b.r.z)) > 0.25 * max(b.r.x, b.r.z)) continue; if (m < kg && int(pc.g.ST.d[2].x) != i + 1) { kg = m; least = i; } } return least;
+  int from = int(pc.g.CNT.d[41] % 96u), least = -1;
+  float kg = 6.0;
+  for (int k = 0; k < 96; k++) {
+    int i = 128 + (from + k) % 96;
+    float type = pc.g.B[pc.b].d[i * BV].w, m = pc.g.B[pc.b].d[i * BV + 4].w;
+    if (type < 0.5) {
+      pc.g.CNT.d[41] = uint(i - 127);
+      return i;
+    }
+    if (int(type) != ROCK && int(type) != CRATE) continue;
+    Body b = at(i);
+    float l = distance(b.p, pc.g.cam) / 7.0;
+    m /= 1.0 + l * l;
+    if (int(type) == CRATE && min(b.r.y, min(b.r.x, b.r.z)) > 0.25 * max(b.r.x, b.r.z)) continue;
+    if (m < kg && int(pc.g.ST.d[2].x) != i + 1) {
+      kg = m;
+      least = i;
+    }
+  }
+  return least;
 }
-void grains(Body b, float litres, float kind, float speed) {   // litres of it fly off as grains
-  float all = litres * 0.001 / (DX * DX); int n = int(clamp(all / 0.003, 4.0, 110.0)); if (!insidePatch(b.p.xz, 0.3)) return;
-  for (int k = 0; k < n; k++) { vec3 h = hash3(ivec2(k, int(b.seed)), int(pc.g.time * 60.0)) - 0.5; fly(b.p + h * 1.2 * b.r, b.v * 0.6 + h * 2.0 * speed + vec3(0, 0.5 * speed, 0), whole(all / float(n)), kind); if (k % 3 == 0) dust(b.p + h * b.r, b.v * 0.3 + h * speed, kind > 3.5 ? vec3(0, 1, 0) : vec3(1, 0, 0)); }
+
+void grains(Body b, float litres, float kind, float speed) {  // litres of it fly off as grains
+  float all = litres * 0.001 / (DX * DX);
+  int n = int(clamp(all / 0.003, 4.0, 110.0));
+  if (!insidePatch(b.p.xz, 0.3)) return;
+  for (int k = 0; k < n; k++) {
+    vec3 h = hash3(ivec2(k, int(b.seed)), int(pc.g.time * 60.0)) - 0.5;
+    fly(b.p + h * 1.2 * b.r, b.v * 0.6 + h * 2.0 * speed + vec3(0, 0.5 * speed, 0), whole(all / float(n)), kind);
+    if (k % 3 == 0) dust(b.p + h * b.r, b.v * 0.3 + h * speed, kind > 3.5 ? vec3(0, 1, 0) : vec3(1, 0, 0));
+  }
 }
+
 void shatter(int i, Body b, float hit) {
   if (int(pc.g.ST.d[2].x) == i + 1) pc.g.ST.d[2].x = pc.g.ST.d[2].w = 0.0;
-  mat3 Q = rot(b.q); int t = int(pc.g.time * 120.0); float go = 0.8 + 0.28 * min(hit, 16.0); bool board = min(b.r.y, min(b.r.x, b.r.z)) < 0.25 * max(b.r.x, b.r.z); if (b.type == CRATE && board && b.r.x < 0.10) return;
-  Body none = b; none.type = 0; both(i, none); if (insidePatch(b.p.xz, 0.5)) wake(b.p.xz); atomicMax(pc.g.CNT.d[7], uint(min(26000.0 * sqrt(b.m) / (6.0 + distance(b.p, pc.g.cam)), 60000.0)));
+  mat3 Q = rot(b.q);
+  int t = int(pc.g.time * 120.0);
+  float go = 0.8 + 0.28 * min(hit, 16.0);
+  bool board = min(b.r.y, min(b.r.x, b.r.z)) < 0.25 * max(b.r.x, b.r.z);
+  if (b.type == CRATE && board && b.r.x < 0.10) return;
+  Body none = b;
+  none.type = 0;
+  both(i, none);
+  if (insidePatch(b.p.xz, 0.5)) wake(b.p.xz);
+  atomicMax(pc.g.CNT.d[7], uint(min(26000.0 * sqrt(b.m) / (6.0 + distance(b.p, pc.g.cam)), 60000.0)));
   if (b.type == ROCK) {
-    float size = pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0); if (iceBody(i) && size < 0.10) { for (int k = 0; k < 14; k++) { vec3 h = hash3(ivec2(k, t), 645) - 0.5; fly(b.p + h * b.r, b.v * 0.5 + h * 2.6 + vec3(0, 1.2, 0), whole(2e-5), 2.2); } return; } if (size < 0.055) { grains(b, volume(b) * 1000.0, 4.0, 2.0); return; }
-    int n = size > 0.6 ? 11 : size > 0.3 ? 8 : size > 0.12 ? 6 : 4; float share[11], sum = 0.0; for (int k = 0; k < n; k++) { float h = hash3(ivec2(k, t + i), 601).x; share[k] = 0.25 + h * h * 1.6; sum += share[k]; } float dens = b.m / max(volume(b), 1e-6), rest = 0.05; bool icy_ = iceBody(i); if (icy_) n = min(n, 5);
-    for (int k = 0; k < n; k++) {
-      float part = share[k] / sum * 0.95; int s = freePlace(); if (s < 0) { rest += part; continue; } vec3 h = hash3(ivec2(k, t + i), 607); float y = 1.0 - (float(k) + 0.5) * 2.0 / float(n), an = float(k) * 2.39996 + 2.0 * h.x, c = sqrt(1.0 - y * y); vec3 o = vec3(c * cos(an), y, c * sin(an)), d = Q * o;
-      Body q = makeBody(s, ROCK, b.p + Q * (o * b.r * 0.62), b.v * 0.7 + d * go * (0.5 + h.y) + vec3(0, 0.35 * go, 0), 1.0, sameStone(floor(h.z * 60000.0) + float(k) + 1.0, stoneOf(b.seed)) + 0.5); cutShard(s, q.seed); q.q = b.q; if (icy_) { q.r = vec3(1.0, 0.45, 0.8); pc.g.RK.d[s * 12 + 4].w = ICE_MARK; } else q.r *= vec3(1.15, 0.80 + 0.3 * h.y, 1.0); q.r *= pow(part * volume(b) / volume(q), 1.0 / 3.0); q.m = volume(q) * dens; q.w = (h - 0.5) * 9.0; q.wet = b.wet; q.p.y = max(q.p.y, ground(q.p) + 0.5 * q.r.y); pc.g.RK.d[s * 12 + 7].w = pc.g.time + 0.6; if (!isFresh(b.seed)) { pc.g.RK.d[s * 12 + 1].w = o.x; pc.g.RK.d[s * 12 + 2].w = o.y; pc.g.RK.d[s * 12 + 3].w = o.z; } both(s, q);   // the pieces start inside each other and push apart: that must not break them again, so none breaks before this time
+    float size = pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0);
+    if (iceBody(i) && size < 0.10) {
+      for (int k = 0; k < 14; k++) {
+        vec3 h = hash3(ivec2(k, t), 645) - 0.5;
+        fly(b.p + h * b.r, b.v * 0.5 + h * 2.6 + vec3(0, 1.2, 0), whole(2e-5), 2.2);
+      }
+      return;
     }
-    if (!icy_) grains(b, min(rest * volume(b) * 1000.0, 400.0), 4.0, go); else for (int k = 0; k < 10; k++) { vec3 h = hash3(ivec2(k, t), 647) - 0.5; fly(b.p + h * b.r, b.v * 0.5 + h * 3.0 + vec3(0, 1.4, 0), whole(2e-5), 2.2); } return;
+    if (size < 0.055) {
+      grains(b, volume(b) * 1000.0, 4.0, 2.0);
+      return;
+    }
+    int n = size > 0.6 ? 11 : size > 0.3 ? 8 : size > 0.12 ? 6 : 4;
+    float share[11], sum = 0.0;
+    for (int k = 0; k < n; k++) {
+      float h = hash3(ivec2(k, t + i), 601).x;
+      share[k] = 0.25 + h * h * 1.6;
+      sum += share[k];
+    }
+    float dens = b.m / max(volume(b), 1e-6), rest = 0.05;
+    bool icy_ = iceBody(i);
+    if (icy_) n = min(n, 5);
+    for (int k = 0; k < n; k++) {
+      float part = share[k] / sum * 0.95;
+      int s = freePlace();
+      if (s < 0) {
+        rest += part;
+        continue;
+      }
+      vec3 h = hash3(ivec2(k, t + i), 607);
+      float y = 1.0 - (float(k) + 0.5) * 2.0 / float(n), an = float(k) * 2.39996 + 2.0 * h.x, c = sqrt(1.0 - y * y);
+      vec3 o = vec3(c * cos(an), y, c * sin(an)), d = Q * o;
+      // the pieces start inside each other and push apart: that must not break them again, so none breaks before this time
+      Body q = makeBody(s, ROCK, b.p + Q * (o * b.r * 0.62), b.v * 0.7 + d * go * (0.5 + h.y) + vec3(0, 0.35 * go, 0), 1.0,
+                        sameStone(floor(h.z * 60000.0) + float(k) + 1.0, stoneOf(b.seed)) + 0.5);
+      cutShard(s, q.seed);
+      q.q = b.q;
+      if (icy_) {
+        q.r = vec3(1.0, 0.45, 0.8);
+        pc.g.RK.d[s * 12 + 4].w = ICE_MARK;
+      } else q.r *= vec3(1.15, 0.80 + 0.3 * h.y, 1.0);
+      q.r *= pow(part * volume(b) / volume(q), 1.0 / 3.0);
+      q.m = volume(q) * dens;
+      q.w = (h - 0.5) * 9.0;
+      q.wet = b.wet;
+      q.p.y = max(q.p.y, ground(q.p) + 0.5 * q.r.y);
+      pc.g.RK.d[s * 12 + 7].w = pc.g.time + 0.6;
+      if (!isFresh(b.seed)) {
+        pc.g.RK.d[s * 12 + 1].w = o.x;
+        pc.g.RK.d[s * 12 + 2].w = o.y;
+        pc.g.RK.d[s * 12 + 3].w = o.z;
+      }
+      both(s, q);
+    }
+    if (!icy_) grains(b, min(rest * volume(b) * 1000.0, 400.0), 4.0, go);
+    else
+      for (int k = 0; k < 10; k++) {
+        vec3 h = hash3(ivec2(k, t), 647) - 0.5;
+        fly(b.p + h * b.r, b.v * 0.5 + h * 3.0 + vec3(0, 1.4, 0), whole(2e-5), 2.2);
+      }
+    return;
   }
   // a crate: the boards of its six sides. A board that is hit again breaks across
-  vec4 lit = bodyFire(i, CRATE); int n = board ? 2 : 10; for (int k = 0; k < n; k++) {
-    int s = freePlace(); if (s < 0) break; vec3 h = hash3(ivec2(k, t + i), 613) - 0.5; Body q = b; q.id = s; q.type = CRATE; q.seed = floor((h.x + 0.5) * 900.0); vec3 off; float thick = 0.07 * b.r.x, lie = (k & 1) == 0 ? -0.5 : 0.5; int side = k / 2;
-    if (board) { q.r.x = 0.5 * b.r.x; off = vec3(k == 0 ? -0.52 : 0.52, 0, 0) * b.r.x; }
-    else if (side < 2) { q.r = vec3(b.r.x, thick, 0.46 * b.r.z); off = vec3(0, side == 0 ? -b.r.y : b.r.y, lie * b.r.z); }
-    else if (side < 4) { q.r = vec3(b.r.x, 0.46 * b.r.y, thick); off = vec3(0, lie * b.r.y, side == 2 ? -b.r.z : b.r.z); }
-    else { q.r = vec3(thick, 0.46 * b.r.y, b.r.z); off = vec3((k & 1) == 0 ? -b.r.x : b.r.x, 0, 0); }
-    q.m = b.m / float(n); q.p = b.p + Q * off; q.v = b.v * 0.7 + Q * normalize(off + 1e-4) * go * (0.7 + h.y) + vec3(0, 0.3 * go, 0); q.w = b.w * 0.5 + h * 14.0; for (int f = 0; f < 12; f++) pc.g.RK.d[s * 12 + f] = vec4(0.0); q.p.y = max(q.p.y, ground(q.p) + 0.03); both(s, q); if (lit.x > 0.0) { pc.g.RK.d[s * 12 + 8] = vec4(lit.x, 0.5 * lit.y, 30.0, 0.7 * b.r.x); pc.g.RK.d[s * 12 + 9] = vec4(0.0, 0.0, 0.0, FIREMARK + float(CRATE)); }
+  vec4 lit = bodyFire(i, CRATE);
+  int n = board ? 2 : 10;
+  for (int k = 0; k < n; k++) {
+    int s = freePlace();
+    if (s < 0) break;
+    vec3 h = hash3(ivec2(k, t + i), 613) - 0.5;
+    Body q = b;
+    q.id = s;
+    q.type = CRATE;
+    q.seed = floor((h.x + 0.5) * 900.0);
+    vec3 off;
+    float thick = 0.07 * b.r.x, lie = (k & 1) == 0 ? -0.5 : 0.5;
+    int side = k / 2;
+    if (board) {
+      q.r.x = 0.5 * b.r.x;
+      off = vec3(k == 0 ? -0.52 : 0.52, 0, 0) * b.r.x;
+    } else if (side < 2) {
+      q.r = vec3(b.r.x, thick, 0.46 * b.r.z);
+      off = vec3(0, side == 0 ? -b.r.y : b.r.y, lie * b.r.z);
+    } else if (side < 4) {
+      q.r = vec3(b.r.x, 0.46 * b.r.y, thick);
+      off = vec3(0, lie * b.r.y, side == 2 ? -b.r.z : b.r.z);
+    } else {
+      q.r = vec3(thick, 0.46 * b.r.y, b.r.z);
+      off = vec3((k & 1) == 0 ? -b.r.x : b.r.x, 0, 0);
+    }
+    q.m = b.m / float(n);
+    q.p = b.p + Q * off;
+    q.v = b.v * 0.7 + Q * normalize(off + 1e-4) * go * (0.7 + h.y) + vec3(0, 0.3 * go, 0);
+    q.w = b.w * 0.5 + h * 14.0;
+    for (int f = 0; f < 12; f++) pc.g.RK.d[s * 12 + f] = vec4(0.0);
+    q.p.y = max(q.p.y, ground(q.p) + 0.03);
+    both(s, q);
+    if (lit.x > 0.0) {
+      pc.g.RK.d[s * 12 + 8] = vec4(lit.x, 0.5 * lit.y, 30.0, 0.7 * b.r.x);
+      pc.g.RK.d[s * 12 + 9] = vec4(0.0, 0.0, 0.0, FIREMARK + float(CRATE));
+    }
   }
-  for (int k = 0; k < 8; k++) { vec3 h = hash3(ivec2(k, t), 617) - 0.5; dust(b.p + h * b.r, h * 3.0, vec3(1, 0, 0)); }
+  for (int k = 0; k < 8; k++) {
+    vec3 h = hash3(ivec2(k, t), 617) - 0.5;
+    dust(b.p + h * b.r, h * 3.0, vec3(1, 0, 0));
+  }
 }
-float alongLine(vec3 p, vec3 a, vec3 b) { vec3 d = b - a; return distance(p, a + d * clamp(dot(p - a, d) / max(dot(d, d), 1e-9), 0.0, 1.0)); }
+
+float alongLine(vec3 p, vec3 a, vec3 b) {
+  vec3 d = b - a;
+  return distance(p, a + d * clamp(dot(p - a, d) / max(dot(d, d), 1e-9), 0.0, 1.0));
+}
 
 // ---- chopping
-void chips(vec3 p, vec3 to, int n, float speed) { for (int k = 0; k < n; k++) { vec3 h = hash3(ivec2(k, int(pc.g.time * 240.0)), 641) - 0.5; fly(p + h * 0.05, (to * (0.6 + h.x) + h * 1.3 + vec3(0, 0.55, 0)) * speed, whole(1.6e-5), 3.6); } }
+void chips(vec3 p, vec3 to, int n, float speed) {
+  for (int k = 0; k < n; k++) {
+    vec3 h = hash3(ivec2(k, int(pc.g.time * 240.0)), 641) - 0.5;
+    fly(p + h * 0.05, (to * (0.6 + h.x) + h * 1.3 + vec3(0, 0.55, 0)) * speed, whole(1.6e-5), 3.6);
+  }
+}
+
 // a place for a piece of wood: a free one, else that of the body furthest from you
-int logPlace() { int s = freePlace(); if (s >= 0) return s; float most = 8.0; for (int i = 128; i < NB; i++) { vec4 q = pc.g.B[pc.b].d[i * BV]; float d = distance(q.xyz, pc.g.cam); if (int(q.w) != LOG && d > most && int(pc.g.ST.d[2].x) != i + 1) { most = d; s = i; } } return s; }
-void makeLog(int s, Palm p, vec4 key, float mark, float a, float b, bool crown, vec4 Q, vec3 foot, vec3 v, vec3 w) {   // Q, foot: how the whole palm is turned and where the place is that it stood on
-  vec3 mid; float hl; vec4 q0 = logRest(p, a, b, crown, mid, hl); float r = crown ? 0.17 * p.size : palmThick(p, 0.5 * (a + b)), s3 = p.size * p.size * p.size; Body q; q.id = s; q.type = LOG; q.p = foot + qrot(Q, mid); q.q = normalize(qmul(Q, q0)); q.v = v; q.w = w; q.wet = 0.0; q.seed = 1.0; q.r = vec3(hl, r, r); q.m = crown ? s3 * (5.5 * float(p.green + p.dry) + 1.6 * float(p.nuts)) : volume(q) * 720.0;
-  for (int k = 0; k < 12; k++) pc.g.RK.d[s * 12 + k] = vec4(0.0); pc.g.RK.d[s * 12] = vec4(mark, a, b, crown ? 1.0 : 0.0); pc.g.RK.d[s * 12 + 1] = key; both(s, q); if (insidePatch(q.p.xz, 0.5)) wake(q.p.xz);
+int logPlace() {
+  int s = freePlace();
+  if (s >= 0) return s;
+  float most = 8.0;
+  for (int i = 128; i < NB; i++) {
+    vec4 q = pc.g.B[pc.b].d[i * BV];
+    float d = distance(q.xyz, pc.g.cam);
+    if (int(q.w) != LOG && d > most && int(pc.g.ST.d[2].x) != i + 1) {
+      most = d;
+      s = i;
+    }
+  }
+  return s;
 }
-// palm n is cut through at tc: everything over it becomes bodies that stand where it stood, held by the last fibres at the side away from the notch
+
+void makeLog(int s, Palm p, vec4 key, float mark, float a, float b, bool crown, vec4 Q, vec3 foot, vec3 v, vec3 w) {
+  // Q, foot: how the whole palm is turned and where the place is that it stood on
+  vec3 mid;
+  float hl;
+  vec4 q0 = logRest(p, a, b, crown, mid, hl);
+  float r = crown ? 0.17 * p.size : palmThick(p, 0.5 * (a + b)), s3 = p.size * p.size * p.size;
+  Body q;
+  q.id = s;
+  q.type = LOG;
+  q.p = foot + qrot(Q, mid);
+  q.q = normalize(qmul(Q, q0));
+  q.v = v;
+  q.w = w;
+  q.wet = 0.0;
+  q.seed = 1.0;
+  q.r = vec3(hl, r, r);
+  q.m = crown ? s3 * (5.5 * float(p.green + p.dry) + 1.6 * float(p.nuts)) : volume(q) * 720.0;
+  for (int k = 0; k < 12; k++) pc.g.RK.d[s * 12 + k] = vec4(0.0);
+  pc.g.RK.d[s * 12] = vec4(mark, a, b, crown ? 1.0 : 0.0);
+  pc.g.RK.d[s * 12 + 1] = key;
+  both(s, q);
+  if (insidePatch(q.p.xz, 0.5)) wake(q.p.xz);
+}
+
+// palm n is cut through at tc: everything over it becomes bodies that stand where it stood, held by the last fibres at the side
+// away from the notch
 void fell(int n, float tc, float side, float kick) {
-  Plant t = woodAt(n); if (t.kind < 0 || !palm(t.kind)) return; Palm p = palmOf(t.kind, t.h, t.size); vec4 key = vec4(t.h, p.tall ? t.size : -t.size), Q = vec4(0.0, -sin(0.5 * t.yaw), 0.0, cos(0.5 * t.yaw)); float mark = float(atomicAdd(pc.g.CNT.d[43], 1u) + 1u); int m = clamp(int(ceil(p.H * (1.0 - tc) / 1.15)), 1, 9), first = -1;
-  vec3 away = qrot(Q, vec3(cos(side), 0.0, sin(side))), top = t.p + qrot(Q, palmAxis(p, 1.0)), hold = t.p + qrot(Q, palmAxis(p, tc)) - away * palmThick(p, tc) * 0.75;
-  for (int i = 0; i <= m; i++) { int s = logPlace(); if (s < 0) return; float a = mix(tc, 1.0, float(i) / float(m)), b = mix(tc, 1.0, float(i + 1) / float(m)); bool crown = i == m; vec3 w = cross(vec3(0, 1, 0), away) * kick / max(p.H, 1.0); makeLog(s, p, key, mark, min(a, 1.0), min(b, 1.0), crown, Q, t.p, cross(w, qrot(Q, palmAxis(p, min(a, 1.0))) - (hold - t.p)), w);
-    if (i == 0) { Body q = at(s); pc.g.RK.d[s * 12 + 2] = vec4(hold, 1.0); pc.g.RK.d[s * 12 + 3].xyz = qrot(qinv(q.q), hold - q.p); pc.g.RK.d[s * 12 + 5].xyz = rot(q.q)[0]; } pc.g.RK.d[s * 12 + 7].y = 1.0; }
-  { vec4 f = burnOf(n + 0); if (f.z > 0.02) for (int i = 0; i < NB; i++) if (int(pc.g.B[pc.b].d[i * BV].w) == LOG && pc.g.RK.d[i * 12].x == mark) { bool crown = pc.g.RK.d[i * 12].w > 0.5; pc.g.RK.d[i * 12 + 8] = vec4(f.y > 0.3 ? 1.5 : 0.0, crown ? f.z : 0.4 * f.z, crown ? 16.0 : 110.0, 9.0); pc.g.RK.d[i * 12 + 9] = vec4(0.0, 0.0, 0.0, FIREMARK + float(LOG)); } }   // it was burning
-  chips(hold, away, 14, 2.0); atomicMax(pc.g.CNT.d[7], 30000u);
+  Plant t = woodAt(n);
+  if (t.kind < 0 || !palm(t.kind)) return;
+  Palm p = palmOf(t.kind, t.h, t.size);
+  vec4 key = vec4(t.h, p.tall ? t.size : -t.size), Q = vec4(0.0, -sin(0.5 * t.yaw), 0.0, cos(0.5 * t.yaw));
+  float mark = float(atomicAdd(pc.g.CNT.d[43], 1u) + 1u);
+  int m = clamp(int(ceil(p.H * (1.0 - tc) / 1.15)), 1, 9), first = -1;
+  vec3 away = qrot(Q, vec3(cos(side), 0.0, sin(side))), top = t.p + qrot(Q, palmAxis(p, 1.0)),
+       hold = t.p + qrot(Q, palmAxis(p, tc)) - away * palmThick(p, tc) * 0.75;
+  for (int i = 0; i <= m; i++) {
+    int s = logPlace();
+    if (s < 0) return;
+    float a = mix(tc, 1.0, float(i) / float(m)), b = mix(tc, 1.0, float(i + 1) / float(m));
+    bool crown = i == m;
+    vec3 w = cross(vec3(0, 1, 0), away) * kick / max(p.H, 1.0);
+    makeLog(s, p, key, mark, min(a, 1.0), min(b, 1.0), crown, Q, t.p, cross(w, qrot(Q, palmAxis(p, min(a, 1.0))) - (hold - t.p)),
+            w);
+    if (i == 0) {
+      Body q = at(s);
+      pc.g.RK.d[s * 12 + 2] = vec4(hold, 1.0);
+      pc.g.RK.d[s * 12 + 3].xyz = qrot(qinv(q.q), hold - q.p);
+      pc.g.RK.d[s * 12 + 5].xyz = rot(q.q)[0];
+    }
+    pc.g.RK.d[s * 12 + 7].y = 1.0;
+  }
+  // it was burning
+  {
+    vec4 f = burnOf(n + 0);
+    if (f.z > 0.02)
+      for (int i = 0; i < NB; i++)
+        if (int(pc.g.B[pc.b].d[i * BV].w) == LOG && pc.g.RK.d[i * 12].x == mark) {
+          bool crown = pc.g.RK.d[i * 12].w > 0.5;
+          pc.g.RK.d[i * 12 + 8] = vec4(f.y > 0.3 ? 1.5 : 0.0, crown ? f.z : 0.4 * f.z, crown ? 16.0 : 110.0, 9.0);
+          pc.g.RK.d[i * 12 + 9] = vec4(0.0, 0.0, 0.0, FIREMARK + float(LOG));
+        }
+  }
+  chips(hold, away, 14, 2.0);
+  atomicMax(pc.g.CNT.d[7], 30000u);
 }
+
 // an axe in a piece that lies about: it cuts deeper until the piece is in two
 void chop(int id, vec3 local, float deep);
+
 // driftwood at place n of the table becomes a body, just as it lies. The program leaves it out of the table from now on
 int wakeDrift(int n, vec3 v, vec3 w) {
-  Plant t = woodAt(n); if (t.kind != 36 && t.kind != 40) return -1; Palm p = palmOf(36, t.h, t.size); vec3 mid; float hl; vec4 q0 = logRest(p, 0.0, 1.0, false, mid, hl), Q = normalize(qmul(vec4(0.0, -sin(0.5 * t.yaw), 0.0, cos(0.5 * t.yaw)), qinv(q0))); int s = logPlace(); if (s < 0) return -1;
-  makeLog(s, p, vec4(t.h, 10.0 + t.size), float(atomicAdd(pc.g.CNT.d[43], 1u) + 1u), 0.0, 1.0, false, Q, t.p + vec3(0.0, 0.55 * palmThick(p, 0.5) + 0.02, 0.0) - qrot(Q, mid), v, w); return s;
+  Plant t = woodAt(n);
+  if (t.kind != 36 && t.kind != 40) return -1;
+  Palm p = palmOf(36, t.h, t.size);
+  vec3 mid;
+  float hl;
+  vec4 q0 = logRest(p, 0.0, 1.0, false, mid, hl),
+       Q = normalize(qmul(vec4(0.0, -sin(0.5 * t.yaw), 0.0, cos(0.5 * t.yaw)), qinv(q0)));
+  int s = logPlace();
+  if (s < 0) return -1;
+  makeLog(s, p, vec4(t.h, 10.0 + t.size), float(atomicAdd(pc.g.CNT.d[43], 1u) + 1u), 0.0, 1.0, false, Q,
+          t.p + vec3(0.0, 0.55 * palmThick(p, 0.5) + 0.02, 0.0) - qrot(Q, mid), v, w);
+  return s;
 }
+
 void chop(int id, vec3 local, float deep) {
-  vec4 k0 = pc.g.RK.d[id * 12], cut = pc.g.RK.d[id * 12 + 4]; if (k0.w > 0.5) return; Body b = at(id); vec4 key = pc.g.RK.d[id * 12 + 1]; Palm p = palmFrom(key); vec3 mid; float hl; vec4 q0 = logRest(p, k0.y, k0.z, false, mid, hl); float t = mix(k0.y, k0.z, clamp(0.5 + 0.5 * local.x / b.r.x, 0.0, 1.0)), r = palmThick(p, t);
-  if (cut.y <= 0.0 || abs(cut.x - t) * p.H > 0.28 && cut.y < 0.4) { vec3 d = qrot(q0, vec3(0.0, normalize(local.yz + 1e-5))); cut = vec4(t, 0.0, atan(d.z, d.x), 0.0); } cut.y += deep / (2.0 * r); chips(b.p + rot(b.q) * vec3(local.x, normalize(local.yz + 1e-5) * b.r.y), rot(b.q) * vec3(0.0, normalize(local.yz + 1e-5)), 9, 2.2);
-  if (insidePatch(b.p.xz, 0.5)) wake(b.p.xz); pc.g.RK.d[id * 12 + 7].x = 0.0; if (cut.y < 0.95) { pc.g.RK.d[id * 12 + 4] = cut; return; }
-  float low = (cut.x - k0.y) * p.H, high = (k0.z - cut.x) * p.H, other = float(atomicAdd(pc.g.CNT.d[43], 1u) + 1u), c = cut.x; pc.g.RK.d[id * 12 + 4] = vec4(0.0); atomicMax(pc.g.CNT.d[8], 30000u); if (low < 0.13) c = k0.y; else if (high < 0.13) c = k0.z;
-  for (int i = 0; i < NB; i++) if (int(pc.g.B[pc.b].d[i * BV].w) == LOG && pc.g.RK.d[i * 12].x == k0.x && pc.g.RK.d[i * 12].y >= c - 1e-4) { pc.g.RK.d[i * 12].x = other; pc.g.RK.d[i * 12 + 7].x = 0.0; }   // what lies beyond it goes its own way
-  if (c <= k0.y || c >= k0.z) return; vec4 Q = normalize(qmul(b.q, qinv(q0))); vec3 foot = b.p - qrot(Q, mid), v = b.v, w = b.w; vec4 hinge = pc.g.RK.d[id * 12 + 2], at3 = pc.g.RK.d[id * 12 + 3], at5 = pc.g.RK.d[id * 12 + 5];
-  int s = logPlace(); makeLog(id, p, key, k0.x, k0.y, c, false, Q, foot, v, w); if (s >= 0) makeLog(s, p, key, other, c, k0.z, false, Q, foot, v, w);
+  vec4 k0 = pc.g.RK.d[id * 12], cut = pc.g.RK.d[id * 12 + 4];
+  if (k0.w > 0.5) return;
+  Body b = at(id);
+  vec4 key = pc.g.RK.d[id * 12 + 1];
+  Palm p = palmFrom(key);
+  vec3 mid;
+  float hl;
+  vec4 q0 = logRest(p, k0.y, k0.z, false, mid, hl);
+  float t = mix(k0.y, k0.z, clamp(0.5 + 0.5 * local.x / b.r.x, 0.0, 1.0)), r = palmThick(p, t);
+  if (cut.y <= 0.0 || abs(cut.x - t) * p.H > 0.28 && cut.y < 0.4) {
+    vec3 d = qrot(q0, vec3(0.0, normalize(local.yz + 1e-5)));
+    cut = vec4(t, 0.0, atan(d.z, d.x), 0.0);
+  }
+  cut.y += deep / (2.0 * r);
+  chips(b.p + rot(b.q) * vec3(local.x, normalize(local.yz + 1e-5) * b.r.y), rot(b.q) * vec3(0.0, normalize(local.yz + 1e-5)), 9,
+        2.2);
+  if (insidePatch(b.p.xz, 0.5)) wake(b.p.xz);
+  pc.g.RK.d[id * 12 + 7].x = 0.0;
+  if (cut.y < 0.95) {
+    pc.g.RK.d[id * 12 + 4] = cut;
+    return;
+  }
+  float low = (cut.x - k0.y) * p.H, high = (k0.z - cut.x) * p.H, other = float(atomicAdd(pc.g.CNT.d[43], 1u) + 1u), c = cut.x;
+  pc.g.RK.d[id * 12 + 4] = vec4(0.0);
+  atomicMax(pc.g.CNT.d[8], 30000u);
+  if (low < 0.13) c = k0.y;
+  else if (high < 0.13) c = k0.z;
+  // what lies beyond it goes its own way
+  for (int i = 0; i < NB; i++)
+    if (int(pc.g.B[pc.b].d[i * BV].w) == LOG && pc.g.RK.d[i * 12].x == k0.x && pc.g.RK.d[i * 12].y >= c - 1e-4) {
+      pc.g.RK.d[i * 12].x = other;
+      pc.g.RK.d[i * 12 + 7].x = 0.0;
+    }
+  if (c <= k0.y || c >= k0.z) return;
+  vec4 Q = normalize(qmul(b.q, qinv(q0)));
+  vec3 foot = b.p - qrot(Q, mid), v = b.v, w = b.w;
+  vec4 hinge = pc.g.RK.d[id * 12 + 2], at3 = pc.g.RK.d[id * 12 + 3], at5 = pc.g.RK.d[id * 12 + 5];
+  int s = logPlace();
+  makeLog(id, p, key, k0.x, k0.y, c, false, Q, foot, v, w);
+  if (s >= 0) makeLog(s, p, key, other, c, k0.z, false, Q, foot, v, w);
 }
 
 // the shards that have just come loose from the ice: the larger become slabs that float, the rest splinters
 void slabs(int k) {
-  vec4 A = PL.ice[2 * k], B = PL.ice[2 * k + 1]; float y = PL.sea + ICE; int made = 0; for (float z = -A.z; z <= A.z + 0.3; z += 0.4) for (float x = -A.z; x <= A.z + 0.3; x += 0.4) wake(A.xy + vec2(x, z));
-  for (int j = 7; j >= 0; j--) { int L = ringLevel(j), n = 6 << L; for (int s = 0; s < n; s++) {
-    Shard h = shardOf(j, s, B.x); if (!shardOut(h, A.z, B.x) || shardOut(h, B.z, B.x)) continue; vec3 g = hash3(ivec2(s, j), 1401 + int(B.x));
-    vec2 cs[4]; for (int c = 0; c < 4; c++) { vec3 ray = h.side[c & 1], ch = h.side[2 + (c >> 1)]; vec2 dir = (c & 1) == 0 ? vec2(-ray.y, ray.x) : vec2(ray.y, -ray.x); float t = ch.z / dot(ch.xy, dir); cs[c] = dir * (j == 0 && c > 1 ? 0.0 : t); }   // its corners
-    vec2 mid = 0.25 * (cs[0] + cs[1] + cs[2] + cs[3]), ax = normalize(mid + 1e-5), az = vec2(-ax.y, ax.x); vec2 half_ = vec2(0.0); for (int c = 0; c < 4; c++) half_ = max(half_, abs(vec2(dot(cs[c] - mid, ax), dot(cs[c] - mid, az)))); vec3 at3 = vec3(A.x + mid.x, y, A.y + mid.y), off = vec3(ax.x, 0.0, ax.y);
-    if (half_.x * half_.y < 0.0075 || made >= 26) { for (int c = 0; c < 2; c++) fly(at3 + vec3(0, 0.05, 0), off * (0.4 + 1.6 * g.x) + vec3(g.y - 0.5, 1.0 + 2.2 * g.z, g.x - 0.5), whole(2e-5), 2.2); continue; }
-    int i = freePlace(); if (i < 0) return; made++; float T = 0.050 + 0.020 * g.x; Body b = makeBody(i, ROCK, at3 - vec3(0, T - 0.015, 0), off * (0.15 + 0.35 * g.y) + vec3(0, 0.25 + 0.5 * g.z, 0), 1.0, floor(g.z * 60000.0) + 1.0); b.r = vec3(half_.x, T, half_.y);
-    for (int c = 0; c < 12; c++) { vec3 m; float o; if (c < 4) { vec2 q = h.side[c].xy; m = vec3(dot(q, ax), 0.0, dot(q, az)); o = 0.95 * (h.side[c].z - dot(q, mid)); } else if (c < 6) { m = vec3(0, c == 4 ? 1.0 : -1.0, 0); o = T; } else { int e = (c - 6) % 4; vec2 q = h.side[e].xy; float s1 = c < 10 ? 1.0 : -1.0; m = normalize(vec3(dot(q, ax), s1 * (0.7 + 0.8 * hash3(ivec2(c, s), 1407).x), dot(q, az))); o = 0.965 * (0.95 * (h.side[e].z - dot(q, mid)) * length(m.xz) + T * abs(m.y)); }
-      pc.g.RK.d[i * 12 + c] = vec4(m * b.r / max(o, 0.004), 0.0); }
-    pc.g.RK.d[i * 12 + 4].w = ICE_MARK; pc.g.RK.d[i * 12 + 7].w = pc.g.time + 0.8; b.m = 4.0 * b.r.x * b.r.y * b.r.z * 880.0; float an = atan(-ax.y, ax.x); b.q = vec4(0.0, sin(0.5 * an), 0.0, cos(0.5 * an)); b.w = vec3(g.x - 0.5, 0.4 * (g.y - 0.5), g.z - 0.5) * 1.6; b.wet = 1.0; both(i, b);
-  } }
-  for (int c = 0; c < 10; c++) { vec3 g = hash3(ivec2(c, int(pc.g.time * 120.0)), 1409); float an = 6.2832 * g.x; mist(vec3(A.x + cos(an) * A.z * g.y, y + 0.1, A.y + sin(an) * A.z * g.y), vec3(cos(an) * 0.5, 1.0 + 1.5 * g.z, sin(an) * 0.5)); }
+  vec4 A = PL.ice[2 * k], B = PL.ice[2 * k + 1];
+  float y = PL.sea + ICE;
+  int made = 0;
+  for (float z = -A.z; z <= A.z + 0.3; z += 0.4)
+    for (float x = -A.z; x <= A.z + 0.3; x += 0.4) wake(A.xy + vec2(x, z));
+  for (int j = 7; j >= 0; j--) {
+    int L = ringLevel(j), n = 6 << L;
+    for (int s = 0; s < n; s++) {
+      Shard h = shardOf(j, s, B.x);
+      if (!shardOut(h, A.z, B.x) || shardOut(h, B.z, B.x)) continue;
+      vec3 g = hash3(ivec2(s, j), 1401 + int(B.x));
+      // its corners
+      vec2 cs[4];
+      for (int c = 0; c < 4; c++) {
+        vec3 ray = h.side[c & 1], ch = h.side[2 + (c >> 1)];
+        vec2 dir = (c & 1) == 0 ? vec2(-ray.y, ray.x) : vec2(ray.y, -ray.x);
+        float t = ch.z / dot(ch.xy, dir);
+        cs[c] = dir * (j == 0 && c > 1 ? 0.0 : t);
+      }
+      vec2 mid = 0.25 * (cs[0] + cs[1] + cs[2] + cs[3]), ax = normalize(mid + 1e-5), az = vec2(-ax.y, ax.x);
+      vec2 half_ = vec2(0.0);
+      for (int c = 0; c < 4; c++) half_ = max(half_, abs(vec2(dot(cs[c] - mid, ax), dot(cs[c] - mid, az))));
+      vec3 at3 = vec3(A.x + mid.x, y, A.y + mid.y), off = vec3(ax.x, 0.0, ax.y);
+      if (half_.x * half_.y < 0.0075 || made >= 26) {
+        for (int c = 0; c < 2; c++)
+          fly(at3 + vec3(0, 0.05, 0), off * (0.4 + 1.6 * g.x) + vec3(g.y - 0.5, 1.0 + 2.2 * g.z, g.x - 0.5), whole(2e-5), 2.2);
+        continue;
+      }
+      int i = freePlace();
+      if (i < 0) return;
+      made++;
+      float T = 0.050 + 0.020 * g.x;
+      Body b = makeBody(i, ROCK, at3 - vec3(0, T - 0.015, 0), off * (0.15 + 0.35 * g.y) + vec3(0, 0.25 + 0.5 * g.z, 0), 1.0,
+                        floor(g.z * 60000.0) + 1.0);
+      b.r = vec3(half_.x, T, half_.y);
+      for (int c = 0; c < 12; c++) {
+        vec3 m;
+        float o;
+        if (c < 4) {
+          vec2 q = h.side[c].xy;
+          m = vec3(dot(q, ax), 0.0, dot(q, az));
+          o = 0.95 * (h.side[c].z - dot(q, mid));
+        } else if (c < 6) {
+          m = vec3(0, c == 4 ? 1.0 : -1.0, 0);
+          o = T;
+        } else {
+          int e = (c - 6) % 4;
+          vec2 q = h.side[e].xy;
+          float s1 = c < 10 ? 1.0 : -1.0;
+          m = normalize(vec3(dot(q, ax), s1 * (0.7 + 0.8 * hash3(ivec2(c, s), 1407).x), dot(q, az)));
+          o = 0.965 * (0.95 * (h.side[e].z - dot(q, mid)) * length(m.xz) + T * abs(m.y));
+        }
+        pc.g.RK.d[i * 12 + c] = vec4(m * b.r / max(o, 0.004), 0.0);
+      }
+      pc.g.RK.d[i * 12 + 4].w = ICE_MARK;
+      pc.g.RK.d[i * 12 + 7].w = pc.g.time + 0.8;
+      b.m = 4.0 * b.r.x * b.r.y * b.r.z * 880.0;
+      float an = atan(-ax.y, ax.x);
+      b.q = vec4(0.0, sin(0.5 * an), 0.0, cos(0.5 * an));
+      b.w = vec3(g.x - 0.5, 0.4 * (g.y - 0.5), g.z - 0.5) * 1.6;
+      b.wet = 1.0;
+      both(i, b);
+    }
+  }
+  for (int c = 0; c < 10; c++) {
+    vec3 g = hash3(ivec2(c, int(pc.g.time * 120.0)), 1409);
+    float an = 6.2832 * g.x;
+    mist(vec3(A.x + cos(an) * A.z * g.y, y + 0.1, A.y + sin(an) * A.z * g.y),
+         vec3(cos(an) * 0.5, 1.0 + 1.5 * g.z, sin(an) * 0.5));
+  }
   atomicMax(pc.g.CNT.d[9], uint(min(16000.0 * A.z / (1.0 + 0.2 * distance(pc.g.cam.xz, A.xy)), 50000.0)));
 }
 
 void pick() {
-  vec3 o = pc.g.cam, d = pc.g.aim.xyz; float best = 90.0; int kind = 0, id = -1, act = int(pc.g.act.x); vec3 local = vec3(0.0); bool etching = pc.g.etch.x > 0.5;
+  vec3 o = pc.g.cam, d = pc.g.aim.xyz;
+  float best = 90.0;
+  int kind = 0, id = -1, act = int(pc.g.act.x);
+  vec3 local = vec3(0.0);
+  bool etching = pc.g.etch.x > 0.5;
   if (o.y - ground(o) < 200.0) {
-    float t = 0.0; for (int i = 0; i < 260 && t < best; i++) {
-      vec3 p = o + d * t; if (!insidePatch(p.xz, 0.3)) break; float y = sandAt(p.xz).x, w = pc.g.U[pc.u].d[idx(ivec2(floor(p.xz / DX)))].x, over = p.y - y - (w > 0.03 && i > 0 && !etching ? w : 0.0);
-      if (over < 0.0) { float lo = max(0.0, t - max(0.02, 0.35 * abs(over) + 0.06)), hi = t; for (int k = 0; k < 9; k++) { float m = 0.5 * (lo + hi); vec3 q = o + d * m; if (q.y - sandAt(q.xz).x - (w > 0.03 && !etching ? w : 0.0) < 0.0) hi = m; else lo = m; } best = hi; kind = w > 0.03 ? 2 : 1; break; }
+    float t = 0.0;
+    for (int i = 0; i < 260 && t < best; i++) {
+      vec3 p = o + d * t;
+      if (!insidePatch(p.xz, 0.3)) break;
+      float y = sandAt(p.xz).x, w = pc.g.U[pc.u].d[idx(ivec2(floor(p.xz / DX)))].x,
+            over = p.y - y - (w > 0.03 && i > 0 && !etching ? w : 0.0);
+      if (over < 0.0) {
+        float lo = max(0.0, t - max(0.02, 0.35 * abs(over) + 0.06)), hi = t;
+        for (int k = 0; k < 9; k++) {
+          float m = 0.5 * (lo + hi);
+          vec3 q = o + d * m;
+          if (q.y - sandAt(q.xz).x - (w > 0.03 && !etching ? w : 0.0) < 0.0) hi = m;
+          else lo = m;
+        }
+        best = hi;
+        kind = w > 0.03 ? 2 : 1;
+        break;
+      }
       t += max(0.02, 0.35 * over);
     }
   }
-  slack = 0.0; for (int k = 0; k < NB; k++) { Body b = at(k); if (b.type == 0 || k == int(pc.g.ST.d[2].x) - 1) continue; float t; vec3 x; if (rayBody(b, o, d, t, x) && t < best) { best = t; kind = 3; id = k; local = x * b.r; } }
-  vec4 palmHit = vec4(0.0); if (o.y - ground(o) < 60.0) { ivec2 c0 = ivec2(floor(o.xz / TREE_CELL)); for (int z = -2; z <= 2; z++) for (int x = -2; x <= 2; x++) for (int q = 0; q < 2; q++) {   // the trunk of a palm that stands
-    int n = woodCell(c0 + ivec2(x, z)) + q; Plant t = woodAt(n); if (t.kind < 0) break; if (t.kind == 36 || t.kind == 40 && act == 12 && n == int(pc.g.act.y)) {   // driftwood
-      Palm p = palmOf(36, t.h, t.size); vec3 mid; float hl, s = max(0.0, distance(o, t.p) - 3.0); vec4 q0 = logRest(p, 0.0, 1.0, false, mid, hl); vec3 C = t.p + vec3(0.0, 0.55 * palmThick(p, 0.5), 0.0), O = o - C, X = vec3(cos(t.yaw), 0.0, sin(t.yaw)), Z = vec3(-X.z, 0.0, X.x); O = qrot(q0, vec3(dot(O, X), O.y, dot(O, Z))) + mid; vec3 D = qrot(q0, vec3(dot(d, X), d.y, dot(d, Z)));
-      for (int k = 0; k < 40 && s < best; k++) { vec3 y = O + D * s; float u = clamp(y.y / p.H, 0.0, 1.0), away = distance(y, palmAxis(p, u)) - 1.08 * palmThick(p, u); if (away < 0.004) { best = s; kind = 6; id = -1; vec3 e = qrot(qinv(q0), y - palmAxis(p, u)); palmHit = vec4(float(n + 1), u, atan(e.z, e.y), s); break; } if (away > 7.0) break; s += max(away * 0.9, 0.004); } continue; }
-    if (!palm(t.kind)) continue; Palm p = palmOf(t.kind, t.h, t.size); vec4 c = t.cut >= 0 ? PL.cuts[t.cut] : vec4(0.0); float top = c.z >= 1.0 ? c.y : 1.0, ca = cos(t.yaw), sa = sin(t.yaw); vec3 O = o - t.p, D = vec3(ca * d.x + sa * d.z, d.y, ca * d.z - sa * d.x); O = vec3(ca * O.x + sa * O.z, O.y, ca * O.z - sa * O.x);
-    float s = max(0.0, dot(-O.xz, D.xz) / max(dot(D.xz, D.xz), 1e-4) - p.lean - 1.0); for (int k = 0; k < 48 && s < best; k++) { vec3 y = O + D * s; float u = clamp(y.y / p.H, 0.0, top), away = distance(y, palmAxis(p, u)) - palmThick(p, u); if (away < 0.004) { best = s; kind = 4; id = -1; vec3 e = y - palmAxis(p, u); palmHit = vec4(float(n + 1), u, atan(e.z, e.x), s); break; } if (away > 8.0) break; s += max(away * 0.9, 0.004); }
-  } }
-  if (pc.g.etch.x > 1.5 && o.y - ground(o) < 60.0) { ivec2 c0 = ivec2(floor(o.xz / TREE_CELL)); for (int z = -4; z <= 4; z++) for (int x = -4; x <= 4; x++) for (int q = 0; q < 2; q++) {   // the laser also finds other trees: the trunk, or the crown as a ball
-    int n = woodCell(c0 + ivec2(x, z)) + q; Plant t = woodAt(n); if (t.kind < 0) break; if (t.kind < 26 || t.kind > 33) continue; Broad w = broadOf(t.kind, t.h, t.size); float r = trunkOf(t.kind) * t.size, dd = max(dot(d.xz, d.xz), 1e-5); vec2 e = o.xz - t.p.xz; float b = dot(e, d.xz), h = b * b - dd * (dot(e, e) - r * r); if (h > 0.0) { float s = (-b - sqrt(h)) / dd, y = o.y + d.y * s - t.p.y; if (s > 0.0 && s < best && y > 0.0 && y < w.mid.y) { best = s; kind = 5; id = -1; palmHit = vec4(float(n + 1), 0.1, 0.0, s); } }
-    vec3 O = (o - t.p - w.mid) / (w.r * 0.8), D = d / (w.r * 0.8); float A = dot(D, D), B = dot(O, D), C = dot(O, O) - 1.0, H = B * B - A * C; if (H > 0.0 && C > 0.0) { float s = (-B - sqrt(H)) / A + 0.3; if (s > 0.3 && s < best) { best = s; kind = 5; id = -1; palmHit = vec4(float(n + 1), 0.6, 0.0, s); } }
-  } }
-  pc.g.ST.d[23] = kind >= 4 ? palmHit : vec4(0.0);
-  vec3 hit = o + d * best; vec4 was = pc.g.ST.d[18], wasB = pc.g.ST.d[19]; bool on = pc.g.etch.w > 0.5;
-  pc.g.ST.d[20] = on && (was.w == 1.0 || was.w == 2.0) && (kind == 1 || kind == 2) && distance(was.xyz, hit) < 1.1 ? was : vec4(hit, 0.0); pc.g.ST.d[21] = on && kind == 3 && int(wasB.w) == id + 1 ? wasB : vec4(local, 0.0);
-  pc.g.ST.d[18] = vec4(hit, float(kind)); pc.g.ST.d[19] = vec4(local, float(id + 1)); pc.g.ST.d[22] = vec4(best, 0, 0, 0);
-  if (act == 12) { int n = int(pc.g.act.y); bool cut = pc.g.act.z < 0.0; float kick = max(pc.g.act.z, 0.0); int s = wakeDrift(n, kick * vec3(cos(pc.g.act.w), 0.7, sin(pc.g.act.w)), kick * 0.8 * vec3(-sin(pc.g.act.w), 0.3, cos(pc.g.act.w))); if (s >= 0 && cut && palmHit.x == float(n + 1)) { Body b = at(s); chop(s, vec3((2.0 * palmHit.y - 1.0) * b.r.x, cos(palmHit.z), sin(palmHit.z)), 0.04); } return; }   // driftwood that is touched: hit by the axe (z < 0), or thrown
-  if (act == 11) { slabs(int(pc.g.act.y)); return; }
-  if (act == 5) {                      // a ball of water or earth that hangs in space
-    int s = int(pc.g.act.z); float r = pc.g.act.y, n = floor(4.19 * r * r * r / (DX * DX) * 1048576.0); bool water = pc.g.act.w > 3.5; Body b; b.id = s; b.type = CLUMP; b.r = vec3(r); b.p = o + d * (1.4 + 2.0 * r); b.q = vec4(0, 0, 0, 1); b.v = d * 0.7; b.w = vec3(0.3, 0.8, 0.2); b.wet = water ? 1.0 : 0.6; b.seed = floor(mod(pc.g.time * 10.0, 997.0)); b.m = 4190.0 * r * r * r * (water ? 1.0 : 1.7);
-    pc.g.RK.d[s * 12] = water ? vec4(0, 0, 0, 1) : vec4(pc.g.paint.xyz, 0.0); pc.g.RK.d[s * 12 + 1] = vec4(n, r, 0, 0); pc.g.RK.d[s * 12 + 2] = pc.g.RK.d[s * 12 + 3] = vec4(0.0); both(s, b); return;
+  slack = 0.0;
+  for (int k = 0; k < NB; k++) {
+    Body b = at(k);
+    if (b.type == 0 || k == int(pc.g.ST.d[2].x) - 1) continue;
+    float t;
+    vec3 x;
+    if (rayBody(b, o, d, t, x) && t < best) {
+      best = t;
+      kind = 3;
+      id = k;
+      local = x * b.r;
+    }
   }
-  if (act == 6) { int s = int(pc.g.act.z); Body b = at(s); if (int(pc.g.ST.d[2].x) == s + 1) pc.g.ST.d[2].x = pc.g.ST.d[2].w = 0.0; b.type = 0; both(s, b); return; }   // a bomb that has gone off
-  if (act == 7) { float k = floor(pc.g.act.z * 0.5); fell(int(pc.g.act.y), pc.g.act.z - 2.0 * k, pc.g.act.w, 0.1 * k); return; }
-  if (act == 8) { if (id >= 0 && best < 3.4 && at(id).type == LOG) { chop(id, local, pc.g.act.y); return; } if (id < 0 || at(id).type != CRATE) return; act = 1; }   // the axe; on anything else it does nothing, but for crates
-  if (act == 10) {                     // a campfire: a ring of stones, and five pieces of wood that lean together and burn from below
-    if (kind != 1 && kind != 3) return; int t0 = int(pc.g.time * 60.0); hit.y = ground(hit);
-    for (int k = 0; k < NB; k++) { Body b = at(k); if (b.type == 0 || k == int(pc.g.ST.d[2].x) - 1 || b.p.y > hit.y + 1.2) continue; vec2 e = b.p.xz - hit.xz; float l = length(e), far_ = 0.72 + max(b.r.x, b.r.z); if (l >= far_) continue; b.p.xz = hit.xz + (l > 1e-3 ? e / l : vec2(1, 0)) * far_; b.p.y = max(b.p.y, ground(b.p) + b.r.y); both(k, b); }   // what lies there is put aside
-    for (int k = 0; k < 10; k++) { int s = freePlace(); if (s < 0) break; vec3 h = hash3(ivec2(k, t0), 651); float an = 6.2832 * (float(k) + 0.25 * h.x) / 10.0; vec3 p = hit + vec3(cos(an), 0.0, sin(an)) * (0.52 + 0.04 * h.y); Body q = makeBody(s, ROCK, p, vec3(0.0), 0.095 + 0.035 * h.z, floor(h.y * 60000.0)); q.p.y = ground(p) + 0.75 * q.r.y; q.w = vec3(0.0); both(s, q); }
-    for (int k = 0; k < 5; k++) { int s = freePlace(); if (s < 0) break; vec3 h = hash3(ivec2(k, t0), 653); float an = 6.2832 * (float(k) + 0.3 * h.x) / 5.0; vec4 key = vec4(h, 1.0); Palm p = palmFrom(key); key.w = (0.042 + 0.014 * h.y) / palmThick(p, 0.45); p = palmFrom(key); float a = 0.35, b = a + (0.52 + 0.10 * h.z) / p.H; vec3 low = hit + vec3(cos(an), 0.0, sin(an)) * 0.27, top = hit + vec3(cos(an + 0.5) * 0.05, 0.50, sin(an + 0.5) * 0.05); low.y = ground(low) + 0.05; vec3 d = normalize(top - low); vec4 Qb = normalize(vec4(cross(vec3(1, 0, 0), d), 1.0 + d.x)); vec3 mid; float hl; vec4 q0 = logRest(p, a, b, false, mid, hl), Q = normalize(qmul(Qb, qinv(q0)));
-      makeLog(s, p, key, float(atomicAdd(pc.g.CNT.d[43], 1u) + 1u), a, b, false, Q, low + d * hl - qrot(Q, mid), vec3(0.0), vec3(0.0)); pc.g.RK.d[s * 12 + 8] = vec4(1.5, 0.03, 260.0, 0.35); pc.g.RK.d[s * 12 + 9] = vec4(-0.7 * hl, 0.0, 0.0, FIREMARK + float(LOG)); }
-    wake(hit.xz); return; }
-  if (act == 9) { chips(hit, normalize(vec3(-d.x, 0.15, -d.z)), 10, 2.4); return; }   // it bites into a standing palm (the program counts how deep)
-  if (id < 0) return; Body b = at(id); bool hard = b.type == ROCK || b.type == CRATE;
-  if (act == 1 && best < 4.6) { if (hard) pc.g.RK.d[id * 12 + 6].w = 6.0 + pc.g.act.y; b.v += d * min(14.0, 90.0 * pc.g.act.y / b.m); b.w += cross(hit - b.p, d) * min(12.0, 60.0 / b.m); both(id, b); if (insidePatch(b.p.xz, 0.5)) wake(b.p.xz); }
-  if ((act == 2 || act == 3) && (hard || b.type == BALL || b.type == CAN)) { float f = exp((act == 2 ? 1.0 : -1.0) * 1.1 * pc.g.act.y), size = max(b.r.x, b.r.z) * f; if (size < 0.025 || size > 2.2) return; b.p.y += b.r.y * max(f - 1.0, 0.0); b.r *= f; b.m *= f * f * f; both(id, b); if (insidePatch(b.p.xz, 0.5)) wake(b.p.xz); }
-  if (b.type != ROCK || !etching) return; int s = rockMap(id); if (s >= 0) { pc.g.RMAP.d[s * MAPW + 1] = 0u; return; }
-  s = int(atomicAdd(pc.g.CNT.d[42], 1u) % uint(MAPS)); pc.g.RMAP.d[s * MAPW] = uint(id + 1); pc.g.RMAP.d[s * MAPW + 1] = 1u; pc.g.RK.d[id * 12 + 5].w = float(s + 1);   // the first mark in it wipes what the last owner of this map had
+  vec4 palmHit = vec4(0.0);
+  if (o.y - ground(o) < 60.0) {
+    ivec2 c0 = ivec2(floor(o.xz / TREE_CELL));
+    for (int z = -2; z <= 2; z++)
+      for (int x = -2; x <= 2; x++)
+        for (int q = 0; q < 2; q++) {
+          // the trunk of a palm that stands
+          int n = woodCell(c0 + ivec2(x, z)) + q;
+          Plant t = woodAt(n);
+          if (t.kind < 0) break;
+          if (t.kind == 36 || t.kind == 40 && act == 12 && n == int(pc.g.act.y)) {
+            // driftwood
+            Palm p = palmOf(36, t.h, t.size);
+            vec3 mid;
+            float hl, s = max(0.0, distance(o, t.p) - 3.0);
+            vec4 q0 = logRest(p, 0.0, 1.0, false, mid, hl);
+            vec3 C = t.p + vec3(0.0, 0.55 * palmThick(p, 0.5), 0.0), O = o - C, X = vec3(cos(t.yaw), 0.0, sin(t.yaw)),
+                 Z = vec3(-X.z, 0.0, X.x);
+            O = qrot(q0, vec3(dot(O, X), O.y, dot(O, Z))) + mid;
+            vec3 D = qrot(q0, vec3(dot(d, X), d.y, dot(d, Z)));
+            for (int k = 0; k < 40 && s < best; k++) {
+              vec3 y = O + D * s;
+              float u = clamp(y.y / p.H, 0.0, 1.0), away = distance(y, palmAxis(p, u)) - 1.08 * palmThick(p, u);
+              if (away < 0.004) {
+                best = s;
+                kind = 6;
+                id = -1;
+                vec3 e = qrot(qinv(q0), y - palmAxis(p, u));
+                palmHit = vec4(float(n + 1), u, atan(e.z, e.y), s);
+                break;
+              }
+              if (away > 7.0) break;
+              s += max(away * 0.9, 0.004);
+            }
+            continue;
+          }
+          if (!palm(t.kind)) continue;
+          Palm p = palmOf(t.kind, t.h, t.size);
+          vec4 c = t.cut >= 0 ? PL.cuts[t.cut] : vec4(0.0);
+          float top = c.z >= 1.0 ? c.y : 1.0, ca = cos(t.yaw), sa = sin(t.yaw);
+          vec3 O = o - t.p, D = vec3(ca * d.x + sa * d.z, d.y, ca * d.z - sa * d.x);
+          O = vec3(ca * O.x + sa * O.z, O.y, ca * O.z - sa * O.x);
+          float s = max(0.0, dot(-O.xz, D.xz) / max(dot(D.xz, D.xz), 1e-4) - p.lean - 1.0);
+          for (int k = 0; k < 48 && s < best; k++) {
+            vec3 y = O + D * s;
+            float u = clamp(y.y / p.H, 0.0, top), away = distance(y, palmAxis(p, u)) - palmThick(p, u);
+            if (away < 0.004) {
+              best = s;
+              kind = 4;
+              id = -1;
+              vec3 e = y - palmAxis(p, u);
+              palmHit = vec4(float(n + 1), u, atan(e.z, e.x), s);
+              break;
+            }
+            if (away > 8.0) break;
+            s += max(away * 0.9, 0.004);
+          }
+        }
+  }
+  if (pc.g.etch.x > 1.5 && o.y - ground(o) < 60.0) {
+    ivec2 c0 = ivec2(floor(o.xz / TREE_CELL));
+    for (int z = -4; z <= 4; z++)
+      for (int x = -4; x <= 4; x++)
+        for (int q = 0; q < 2; q++) {
+          // the laser also finds other trees: the trunk, or the crown as a ball
+          int n = woodCell(c0 + ivec2(x, z)) + q;
+          Plant t = woodAt(n);
+          if (t.kind < 0) break;
+          if (t.kind < 26 || t.kind > 33) continue;
+          Broad w = broadOf(t.kind, t.h, t.size);
+          float r = trunkOf(t.kind) * t.size, dd = max(dot(d.xz, d.xz), 1e-5);
+          vec2 e = o.xz - t.p.xz;
+          float b = dot(e, d.xz), h = b * b - dd * (dot(e, e) - r * r);
+          if (h > 0.0) {
+            float s = (-b - sqrt(h)) / dd, y = o.y + d.y * s - t.p.y;
+            if (s > 0.0 && s < best && y > 0.0 && y < w.mid.y) {
+              best = s;
+              kind = 5;
+              id = -1;
+              palmHit = vec4(float(n + 1), 0.1, 0.0, s);
+            }
+          }
+          vec3 O = (o - t.p - w.mid) / (w.r * 0.8), D = d / (w.r * 0.8);
+          float A = dot(D, D), B = dot(O, D), C = dot(O, O) - 1.0, H = B * B - A * C;
+          if (H > 0.0 && C > 0.0) {
+            float s = (-B - sqrt(H)) / A + 0.3;
+            if (s > 0.3 && s < best) {
+              best = s;
+              kind = 5;
+              id = -1;
+              palmHit = vec4(float(n + 1), 0.6, 0.0, s);
+            }
+          }
+        }
+  }
+  pc.g.ST.d[23] = kind >= 4 ? palmHit : vec4(0.0);
+  vec3 hit = o + d * best;
+  vec4 was = pc.g.ST.d[18], wasB = pc.g.ST.d[19];
+  bool on = pc.g.etch.w > 0.5;
+  pc.g.ST.d[20] =
+      on && (was.w == 1.0 || was.w == 2.0) && (kind == 1 || kind == 2) && distance(was.xyz, hit) < 1.1 ? was : vec4(hit, 0.0);
+  pc.g.ST.d[21] = on && kind == 3 && int(wasB.w) == id + 1 ? wasB : vec4(local, 0.0);
+  pc.g.ST.d[18] = vec4(hit, float(kind));
+  pc.g.ST.d[19] = vec4(local, float(id + 1));
+  pc.g.ST.d[22] = vec4(best, kind == 3 && iceBody(id) ? 1.0 : 0.0, 0, 0);
+  // driftwood that is touched: hit by the axe (z < 0), or thrown
+  if (act == 12) {
+    int n = int(pc.g.act.y);
+    bool cut = pc.g.act.z < 0.0;
+    float kick = max(pc.g.act.z, 0.0);
+    int s = wakeDrift(n, kick * vec3(cos(pc.g.act.w), 0.7, sin(pc.g.act.w)),
+                      kick * 0.8 * vec3(-sin(pc.g.act.w), 0.3, cos(pc.g.act.w)));
+    if (s >= 0 && cut && palmHit.x == float(n + 1)) {
+      Body b = at(s);
+      chop(s, vec3((2.0 * palmHit.y - 1.0) * b.r.x, cos(palmHit.z), sin(palmHit.z)), 0.04);
+    }
+    return;
+  }
+  if (act == 11) {
+    slabs(int(pc.g.act.y));
+    return;
+  }
+  if (act == 5) {  // a ball of water or earth that hangs in space
+    int s = int(pc.g.act.z);
+    float r = pc.g.act.y, n = floor(4.19 * r * r * r / (DX * DX) * 1048576.0);
+    bool water = pc.g.act.w > 3.5;
+    Body b;
+    b.id = s;
+    b.type = CLUMP;
+    b.r = vec3(r);
+    b.p = o + d * (1.4 + 2.0 * r);
+    b.q = vec4(0, 0, 0, 1);
+    b.v = d * 0.7;
+    b.w = vec3(0.3, 0.8, 0.2);
+    b.wet = water ? 1.0 : 0.6;
+    b.seed = floor(mod(pc.g.time * 10.0, 997.0));
+    b.m = 4190.0 * r * r * r * (water ? 1.0 : 1.7);
+    pc.g.RK.d[s * 12] = water ? vec4(0, 0, 0, 1) : vec4(pc.g.paint.xyz, 0.0);
+    pc.g.RK.d[s * 12 + 1] = vec4(n, r, 0, 0);
+    pc.g.RK.d[s * 12 + 2] = pc.g.RK.d[s * 12 + 3] = vec4(0.0);
+    both(s, b);
+    return;
+  }
+  // a bomb that has gone off
+  if (act == 6) {
+    int s = int(pc.g.act.z);
+    Body b = at(s);
+    if (int(pc.g.ST.d[2].x) == s + 1) pc.g.ST.d[2].x = pc.g.ST.d[2].w = 0.0;
+    b.type = 0;
+    both(s, b);
+    return;
+  }
+  if (act == 7) {
+    float k = floor(pc.g.act.z * 0.5);
+    fell(int(pc.g.act.y), pc.g.act.z - 2.0 * k, pc.g.act.w, 0.1 * k);
+    return;
+  }
+  // the axe; on anything else it does nothing, but for crates
+  if (act == 8) {
+    if (id >= 0 && best < 3.4 && at(id).type == LOG) {
+      chop(id, local, pc.g.act.y);
+      return;
+    }
+    if (id < 0 || at(id).type != CRATE) return;
+    act = 1;
+  }
+  if (act == 10) {
+    // a campfire: a ring of stones, and five pieces of wood that lean together and burn from below
+    if (kind != 1 && kind != 3) return;
+    int t0 = int(pc.g.time * 60.0);
+    hit.y = ground(hit);
+    // what lies there is put aside
+    for (int k = 0; k < NB; k++) {
+      Body b = at(k);
+      if (b.type == 0 || k == int(pc.g.ST.d[2].x) - 1 || b.p.y > hit.y + 1.2) continue;
+      vec2 e = b.p.xz - hit.xz;
+      float l = length(e), far_ = 0.72 + max(b.r.x, b.r.z);
+      if (l >= far_) continue;
+      b.p.xz = hit.xz + (l > 1e-3 ? e / l : vec2(1, 0)) * far_;
+      b.p.y = max(b.p.y, ground(b.p) + b.r.y);
+      both(k, b);
+    }
+    for (int k = 0; k < 10; k++) {
+      int s = freePlace();
+      if (s < 0) break;
+      vec3 h = hash3(ivec2(k, t0), 651);
+      float an = 6.2832 * (float(k) + 0.25 * h.x) / 10.0;
+      vec3 p = hit + vec3(cos(an), 0.0, sin(an)) * (0.52 + 0.04 * h.y);
+      Body q = makeBody(s, ROCK, p, vec3(0.0), 0.095 + 0.035 * h.z, floor(h.y * 60000.0));
+      q.p.y = ground(p) + 0.75 * q.r.y;
+      q.w = vec3(0.0);
+      both(s, q);
+    }
+    for (int k = 0; k < 5; k++) {
+      int s = freePlace();
+      if (s < 0) break;
+      vec3 h = hash3(ivec2(k, t0), 653);
+      float an = 6.2832 * (float(k) + 0.3 * h.x) / 5.0;
+      vec4 key = vec4(h, 1.0);
+      Palm p = palmFrom(key);
+      key.w = (0.042 + 0.014 * h.y) / palmThick(p, 0.45);
+      p = palmFrom(key);
+      float a = 0.35, b = a + (0.52 + 0.10 * h.z) / p.H;
+      vec3 low = hit + vec3(cos(an), 0.0, sin(an)) * 0.27, top = hit + vec3(cos(an + 0.5) * 0.05, 0.50, sin(an + 0.5) * 0.05);
+      low.y = ground(low) + 0.05;
+      vec3 d = normalize(top - low);
+      vec4 Qb = normalize(vec4(cross(vec3(1, 0, 0), d), 1.0 + d.x));
+      vec3 mid;
+      float hl;
+      vec4 q0 = logRest(p, a, b, false, mid, hl), Q = normalize(qmul(Qb, qinv(q0)));
+      makeLog(s, p, key, float(atomicAdd(pc.g.CNT.d[43], 1u) + 1u), a, b, false, Q, low + d * hl - qrot(Q, mid), vec3(0.0),
+              vec3(0.0));
+      pc.g.RK.d[s * 12 + 8] = vec4(1.5, 0.03, 260.0, 0.35);
+      pc.g.RK.d[s * 12 + 9] = vec4(-0.7 * hl, 0.0, 0.0, FIREMARK + float(LOG));
+    }
+    wake(hit.xz);
+    return;
+  }
+  // it bites into a standing palm (the program counts how deep)
+  if (act == 9) {
+    chips(hit, normalize(vec3(-d.x, 0.15, -d.z)), 10, 2.4);
+    return;
+  }
+  if (id < 0) return;
+  Body b = at(id);
+  bool hard = b.type == ROCK || b.type == CRATE;
+  if (act == 1 && best < 4.6) {
+    if (hard) pc.g.RK.d[id * 12 + 6].w = 6.0 + pc.g.act.y;
+    b.v += d * min(14.0, 90.0 * pc.g.act.y / b.m);
+    b.w += cross(hit - b.p, d) * min(12.0, 60.0 / b.m);
+    both(id, b);
+    if (insidePatch(b.p.xz, 0.5)) wake(b.p.xz);
+  }
+  if ((act == 2 || act == 3) && (hard || b.type == BALL || b.type == CAN)) {
+    float f = exp((act == 2 ? 1.0 : -1.0) * 1.1 * pc.g.act.y), size = max(b.r.x, b.r.z) * f;
+    if (size < 0.025 || size > 2.2) return;
+    b.p.y += b.r.y * max(f - 1.0, 0.0);
+    b.r *= f;
+    b.m *= f * f * f;
+    both(id, b);
+    if (insidePatch(b.p.xz, 0.5)) wake(b.p.xz);
+  }
+  if (b.type != ROCK || !etching) return;
+  int s = rockMap(id);
+  if (s >= 0) {
+    pc.g.RMAP.d[s * MAPW + 1] = 0u;
+    return;
+  }
+  // the first mark in it wipes what the last owner of this map had
+  s = int(atomicAdd(pc.g.CNT.d[42], 1u) % uint(MAPS));
+  pc.g.RMAP.d[s * MAPW] = uint(id + 1);
+  pc.g.RMAP.d[s * MAPW + 1] = 1u;
+  pc.g.RK.d[id * 12 + 5].w = float(s + 1);
 }
+
 void main() {
-  uint l = gl_LocalInvocationIndex + 64u * gl_WorkGroupID.x; int tick = int(pc.g.time * 240.0);
-  if (pc.k == 0u) { if (l == 0u) pick(); return; }
+  uint l = gl_LocalInvocationIndex + 64u * gl_WorkGroupID.x;
+  int tick = int(pc.g.time * 240.0);
+  if (pc.k == 0u) {
+    if (l == 0u) pick();
+    return;
+  }
   if (pc.k == 1u) {
-    vec4 h = pc.g.ST.d[19]; int id = int(h.w) - 1; if (id < 0 || int(pc.g.ST.d[18].w) != 3) return; Body b = at(id); if (b.type != ROCK) return; int s = rockMap(id); if (s < 0) return; uint i = uint(s * MAPW) + 4u + gl_GlobalInvocationID.x + uint(OCT) * gl_GlobalInvocationID.y;
-    if (pc.g.RMAP.d[s * MAPW + 1] == 1u) pc.g.RMAP.d[i] = 0u; vec3 d = fromOct((vec2(gl_GlobalInvocationID.xy) + 0.5) / float(OCT)), was = pc.g.ST.d[21].xyz; float near_ = length(h.xyz); if (distance(normalize(h.xyz), d) > 0.6 + 2.0 * pc.g.etch.y / near_ && distance(normalize(was), d) > 0.6) return;
-    float r = alongLine(d / gauge(b, d / b.r).w, was, h.xyz) / pc.g.etch.y; if (r < 1.0) pc.g.RMAP.d[i] = mark(pc.g.RMAP.d[i], pc.g.etch.z * (1.0 - r * r * r), pc.g.etch.x > 1.5); return;
+    vec4 h = pc.g.ST.d[19];
+    int id = int(h.w) - 1;
+    if (id < 0 || int(pc.g.ST.d[18].w) != 3) return;
+    Body b = at(id);
+    if (b.type != ROCK) return;
+    int s = rockMap(id);
+    if (s < 0) return;
+    uint i = uint(s * MAPW) + 4u + gl_GlobalInvocationID.x + uint(OCT) * gl_GlobalInvocationID.y;
+    if (pc.g.RMAP.d[s * MAPW + 1] == 1u) pc.g.RMAP.d[i] = 0u;
+    vec3 d = fromOct((vec2(gl_GlobalInvocationID.xy) + 0.5) / float(OCT)), was = pc.g.ST.d[21].xyz;
+    float near_ = length(h.xyz);
+    if (distance(normalize(h.xyz), d) > 0.6 + 2.0 * pc.g.etch.y / near_ && distance(normalize(was), d) > 0.6) return;
+    float r = alongLine(d / gauge(b, d / b.r).w, was, h.xyz) / pc.g.etch.y;
+    if (r < 1.0) pc.g.RMAP.d[i] = mark(pc.g.RMAP.d[i], pc.g.etch.z * (1.0 - r * r * r), pc.g.etch.x > 1.5);
+    return;
   }
   if (pc.k == 2u) {
-    vec4 h = pc.g.ST.d[18], w = pc.g.ST.d[20]; if (h.w != 1.0 && h.w != 2.0) return; bool hot = pc.g.etch.x > 1.5;
-    if (gl_GlobalInvocationID.xy == uvec2(0) && hot) {   // sparks, or steam where it goes through water
-      wake(h.xz); vec3 q = hash3(ivec2(tick, 5), 3) - 0.5; float deep = pc.g.U[pc.u].d[idx(ivec2(floor(h.xz / DX)))].x; if (deep > 0.02) { mist(h.xyz + vec3(q.x * 0.2, deep + 0.08, q.z * 0.2), vec3(q.x, 1.8, q.z)); mist(h.xyz + vec3(q.z * 0.2, deep + 0.1, q.x * 0.2), vec3(q.z, 2.4, q.y)); } else for (int k = 0; k < 2; k++) fly(h.xyz + vec3(0, 0.03, 0), vec3(q.x, 0.9 + q.y, q.z) * (3.0 + float(k)), whole(2e-5), 4.4);
+    vec4 h = pc.g.ST.d[18], w = pc.g.ST.d[20];
+    if (h.w != 1.0 && h.w != 2.0) return;
+    bool hot = pc.g.etch.x > 1.5;
+    if (gl_GlobalInvocationID.xy == uvec2(0) && hot) {  // sparks, or steam where it goes through water
+      wake(h.xz);
+      vec3 q = hash3(ivec2(tick, 5), 3) - 0.5;
+      float deep = pc.g.U[pc.u].d[idx(ivec2(floor(h.xz / DX)))].x;
+      if (deep > 0.02) {
+        mist(h.xyz + vec3(q.x * 0.2, deep + 0.08, q.z * 0.2), vec3(q.x, 1.8, q.z));
+        mist(h.xyz + vec3(q.z * 0.2, deep + 0.1, q.x * 0.2), vec3(q.z, 2.4, q.y));
+      } else
+        for (int k = 0; k < 2; k++) fly(h.xyz + vec3(0, 0.03, 0), vec3(q.x, 0.9 + q.y, q.z) * (3.0 + float(k)), whole(2e-5), 4.4);
     }
-    ivec2 c = ivec2(floor(0.5 * (h.xz + w.xz) / FINE)) - 128 + ivec2(gl_GlobalInvocationID.xy); vec2 p = (vec2(c) + 0.5) * FINE, a = w.xz, e = h.xz - a; if (!insidePatch(p, 0.1)) return;
-    float r = distance(p, a + e * clamp(dot(p - a, e) / max(dot(e, e), 1e-9), 0.0, 1.0)) / pc.g.etch.y; if (r < 1.0) { int i = fineAt(c); pc.g.ETCH.d[i] = mark(pc.g.ETCH.d[i], pc.g.etch.z * (1.0 - r * r * r), hot); } return;
+    ivec2 c = ivec2(floor(0.5 * (h.xz + w.xz) / FINE)) - 128 + ivec2(gl_GlobalInvocationID.xy);
+    vec2 p = (vec2(c) + 0.5) * FINE, a = w.xz, e = h.xz - a;
+    if (!insidePatch(p, 0.1)) return;
+    float r = distance(p, a + e * clamp(dot(p - a, e) / max(dot(e, e), 1e-9), 0.0, 1.0)) / pc.g.etch.y;
+    if (r < 1.0) {
+      int i = fineAt(c);
+      pc.g.ETCH.d[i] = mark(pc.g.ETCH.d[i], pc.g.etch.z * (1.0 - r * r * r), hot);
+    }
+    return;
   }
-  if (pc.k == 4u) { int i = int(l); if (i < NB) pc.g.ST.d[32 + i] = pc.g.B[pc.b].d[i * BV]; return; }
+  if (pc.k == 4u) {
+    int i = int(l);
+    if (i < NB) pc.g.ST.d[32 + i] = pc.g.B[pc.b].d[i * BV];
+    return;
+  }
   if (pc.k == 3u) {
-    if (l != 0u) return; vec4 x = pc.g.opt[6];
-    for (int i = 0, n = 0; i < NB; i++) { float hit = pc.g.RK.d[i * 12 + 6].w; if (hit <= 0.0) continue; Body b = at(i); if (b.type != ROCK && b.type != CRATE) { pc.g.RK.d[i * 12 + 6].w = 0.0; continue; } if (b.type == ROCK && pc.g.time < pc.g.RK.d[i * 12 + 7].w) { pc.g.RK.d[i * 12 + 6].w = 0.0; continue; } if (n++ >= 3) continue; pc.g.RK.d[i * 12 + 6].w = 0.0; shatter(i, b, hit); }
-    if (x.w > 0.45 && inWinBy(x.xz, 1.0, 1.0)) {   // a blast in rock throws pieces of it
-      ivec2 c = ivec2(floor(x.xz / DX)); float over = pc.g.S[pc.s].d[idx(c)].x - pc.g.M[pc.s].d[idx(c)].w, crag = PL.falls.z == 1 ? cragCell(c, min(over, 0.0)) : 0.0, R = BLAST_R(x.w); int n = crag > 0.4 || LUNA && x.w > 0.8 ? int(clamp(5.0 + 2.0 * x.w, 5.0, 12.0)) : 0;
-      for (int k = 0; k < n; k++) { int s = freePlace(); if (s < 0) break; vec3 h = hash3(ivec2(k, tick), 631); float an = 6.2832 * (float(k) + h.x) / float(n); vec3 o = vec3(cos(an), 0, sin(an)); Body q = makeBody(s, ROCK, x.xyz + o * R * 0.5 + vec3(0, 0.3 + 0.3 * R, 0), o * (2.0 + 3.0 * h.y) * sqrt(R) + vec3(0, (3.0 + 4.0 * h.z) * sqrt(R), 0), (0.06 + 0.20 * h.z * h.z) * min(1.8, 0.6 + 0.4 * R), floor(h.y * 60000.0) + 1.5); cutShard(s, q.seed); if (insidePatch(q.p.xz, 0.5)) both(s, q); }
-    } return;
+    if (l != 0u) return;
+    vec4 x = pc.g.opt[6];
+    for (int i = 0, n = 0; i < NB; i++) {
+      float hit = pc.g.RK.d[i * 12 + 6].w;
+      if (hit <= 0.0) continue;
+      Body b = at(i);
+      if (b.type != ROCK && b.type != CRATE) {
+        pc.g.RK.d[i * 12 + 6].w = 0.0;
+        continue;
+      }
+      if (b.type == ROCK && pc.g.time < pc.g.RK.d[i * 12 + 7].w) {
+        pc.g.RK.d[i * 12 + 6].w = 0.0;
+        continue;
+      }
+      if (n++ >= 3) continue;
+      pc.g.RK.d[i * 12 + 6].w = 0.0;
+      shatter(i, b, hit);
+    }
+    if (x.w > 0.45 && inWinBy(x.xz, 1.0, 1.0)) {  // a blast in rock throws pieces of it
+      ivec2 c = ivec2(floor(x.xz / DX));
+      float over = pc.g.S[pc.s].d[idx(c)].x - pc.g.M[pc.s].d[idx(c)].w,
+            crag = PL.falls.z == 1 ? cragCell(c, min(over, 0.0)) : 0.0, R = BLAST_R(x.w);
+      int n = crag > 0.4 || LUNA && x.w > 0.8 ? int(clamp(5.0 + 2.0 * x.w, 5.0, 12.0)) : 0;
+      for (int k = 0; k < n; k++) {
+        int s = freePlace();
+        if (s < 0) break;
+        vec3 h = hash3(ivec2(k, tick), 631);
+        float an = 6.2832 * (float(k) + h.x) / float(n);
+        vec3 o = vec3(cos(an), 0, sin(an));
+        Body q = makeBody(s, ROCK, x.xyz + o * R * 0.5 + vec3(0, 0.3 + 0.3 * R, 0),
+                          o * (2.0 + 3.0 * h.y) * sqrt(R) + vec3(0, (3.0 + 4.0 * h.z) * sqrt(R), 0),
+                          (0.06 + 0.20 * h.z * h.z) * min(1.8, 0.6 + 0.4 * R), floor(h.y * 60000.0) + 1.5);
+        cutShard(s, q.seed);
+        if (insidePatch(q.p.xz, 0.5)) both(s, q);
+      }
+    }
+    return;
   }
   if (pc.k == 5u) {
-    ivec2 c = cellOf(gl_GlobalInvocationID.xy); int i = idx(c), n = int(pc.g.powN.x); vec2 p = (vec2(c) + 0.5) * DX; float dt = pc.g.powN.z; vec4 s, u, m; bool got = false, change = false; if (edgeOf(p) < 0.4) return;
+    ivec2 c = cellOf(gl_GlobalInvocationID.xy);
+    int i = idx(c), n = int(pc.g.powN.x);
+    vec2 p = (vec2(c) + 0.5) * DX;
+    float dt = pc.g.powN.z;
+    vec4 s, u, m;
+    bool got = false, change = false;
+    if (edgeOf(p) < 0.4) return;
     for (int k = 0; k < n; k++) {
-      vec4 A = pc.g.powA[k], B = pc.g.powB[k], C = pc.g.powC[k]; int kind = int(A.w); float R = B.x, S = B.y; vec2 d = A.xz - p; float l = max(length(d), 0.03), far_ = kind == TORNADO ? 2.0 * R : kind == HOLE ? 4.5 * R : kind == PARTING ? R + 2.0 : kind == QUAKE || kind == PUSH ? R : 2.2 * R; if (l > far_) continue;
-      pc.g.TILE.d[tileHere(gl_WorkGroupID.xy)] = stepNow() + 12u; if (kind < WHIRL && kind != HOLE && kind != TORNADO || kind == PUSH || kind == GEYSER) continue; if (!got) { got = true; s = pc.g.S[pc.s].d[i]; u = pc.g.U[pc.u].d[i]; m = pc.g.M[pc.s].d[i]; }
-      vec2 o = d / l; float bell = exp(-2.0 * l * l / (R * R)), low = SEA() - 9.0; vec3 h = hash3(ivec2(i, tick), 701 + k);
-      if (kind == HILL) { float a = S * dt * bell; s.x += a; s.y = max(s.y, 0.35); gained(m, pc.g.paint.xyz, a); change = true; }
-      else if (kind == PIT) { float a = min(S * dt * bell, max(0.0, s.x - (LUNA ? -1e9 : low))); s.x -= a; lost(m, s.x, a, p); change = true; }
-      else if (kind == VOLCANO) { float q = l / R, a = S * 0.030 * dt * exp(-1.2 * q * q) * (q < 0.35 ? -0.4 : 1.0); s.x += a; if (a > 0.0) gained(m, vec3(0, 1, 0), 3.0 * a); s.y *= 0.9; u.x *= exp(-2.0 * dt * bell); if (h.x < 0.02 * bell) { int f = fineAt(ivec2(floor(p / FINE))); pc.g.ETCH.d[f] = mark(pc.g.ETCH.d[f], 0.004, true); } change = true; }
-      else if (kind == FLOOD) { float a = S * dt * smoothstep(R, 0.6 * R, l); if (a > 0.0) { u.yz *= u.x / (u.x + a); u.x += a; change = true; } }
-      else if (kind == DRAIN) { float a = min(u.x, 2.2 * S * dt * smoothstep(1.2 * R, 0.6 * R, l)); if (a > 0.0) { u.yz *= (u.x - a) / max(u.x, 1e-5); u.x -= a; change = true; } }
-      else if (kind == WHIRL) { if (u.x > 0.02) { float q = l / (0.22 * R); vec2 want = vec2(-o.y, o.x) * S * (q < 1.0 ? q : 1.0 / q) + o * 0.10 * S; u.yz += (want * u.x - u.yz) * (1.0 - exp(-5.0 * dt)) * smoothstep(2.0 * R, 0.8 * R, l); if (h.x < 0.0005 && l < 0.5 * R) mist(vec3(p.x, s.x + s.z + u.x + 0.05, p.y), vec3(want.x, 0.6, want.y) * 0.7); change = true; } }
-      else if (kind == PARTING) {
-        vec2 f = C.xz, e = p - A.xz; float along = dot(e, f), q = dot(e, vec2(-f.y, f.x)), W = S, part = smoothstep(-1.0, 1.5, along) * smoothstep(R, R - 2.0, along) * smoothstep(1.9 * W, 0.9 * W, abs(q)) * smoothstep(0.0, 1.5, B.z) * smoothstep(B.w, B.w - 1.5, B.z);
-        if (part > 0.0 && u.x > 1e-4) { u.yz += vec2(-f.y, f.x) * (q < 0.0 ? -1.0 : 1.0) * u.x * 34.0 * dt * part; if (abs(q) < 0.9 * W) { float a = u.x * (1.0 - exp(-3.0 * dt * part)); u.yz *= (u.x - a) / u.x; u.x -= a; } change = true; }
+      vec4 A = pc.g.powA[k], B = pc.g.powB[k], C = pc.g.powC[k];
+      int kind = int(A.w);
+      float R = B.x, S = B.y;
+      vec2 d = A.xz - p;
+      float l = max(length(d), 0.03), far_ = kind == TORNADO                 ? 2.0 * R
+                                             : kind == HOLE                  ? 4.5 * R
+                                             : kind == PARTING               ? R + 2.0
+                                             : kind == QUAKE || kind == PUSH ? R
+                                                                             : 2.2 * R;
+      if (l > far_) continue;
+      pc.g.TILE.d[tileHere(gl_WorkGroupID.xy)] = stepNow() + 12u;
+      if (kind < WHIRL && kind != HOLE && kind != TORNADO || kind == PUSH || kind == GEYSER) continue;
+      if (!got) {
+        got = true;
+        s = pc.g.S[pc.s].d[i];
+        u = pc.g.U[pc.u].d[i];
+        m = pc.g.M[pc.s].d[i];
       }
-      else if (kind == QUAKE) { if (h.x < 0.00022 && u.x < 0.01) dust(vec3(p.x, s.x + 0.06, p.y), (h - 0.5) * vec3(1, 1.6, 1), m.xyz); if (u.x > 0.03) u.yz += (hash3(ivec2(floor(p * 1.5)), tick / 18).xy - 0.5) * u.x * S * 1.6 * dt; s.y = max(s.y - 0.10 * dt, 0.0); change = true; }
-      else if (kind == HOLE || kind == TORNADO) {   // these take grains and drops with them
-        float high = A.y - s.x, pull; vec3 go; if (kind == HOLE) { vec3 q = vec3(d.x, high, d.y); float away = length(q); pull = smoothstep(4.2 * R, 1.2 * R, away); go = q / away * 5.0 + vec3(0, 2, 0); } else { pull = smoothstep(0.9 * R, 0.15 * R, l) * 0.8; go = twister(A.xyz, R, S, vec3(p.x, s.x + 0.3, p.y)) * 0.55 + vec3(0, 2.0, 0); }
-        if (pull <= 0.0) continue; if (u.x > 0.02) u.yz += u.x * (kind == HOLE ? o * 14.0 : go.xz * 1.2) * dt * pull;
+      vec2 o = d / l;
+      float bell = exp(-2.0 * l * l / (R * R)), low = SEA() - 9.0;
+      vec3 h = hash3(ivec2(i, tick), 701 + k);
+      if (kind == HILL) {
+        float a = S * dt * bell;
+        s.x += a;
+        s.y = max(s.y, 0.35);
+        gained(m, pc.g.paint.xyz, a);
+        change = true;
+      } else if (kind == PIT) {
+        float a = min(S * dt * bell, max(0.0, s.x - (LUNA ? -1e9 : low)));
+        s.x -= a;
+        lost(m, s.x, a, p);
+        change = true;
+      } else if (kind == VOLCANO) {
+        float q = l / R, a = S * 0.030 * dt * exp(-1.2 * q * q) * (q < 0.35 ? -0.4 : 1.0);
+        s.x += a;
+        if (a > 0.0) gained(m, vec3(0, 1, 0), 3.0 * a);
+        s.y *= 0.9;
+        u.x *= exp(-2.0 * dt * bell);
+        if (h.x < 0.02 * bell) {
+          int f = fineAt(ivec2(floor(p / FINE)));
+          pc.g.ETCH.d[f] = mark(pc.g.ETCH.d[f], 0.004, true);
+        }
+        change = true;
+      } else if (kind == FLOOD) {
+        float a = S * dt * smoothstep(R, 0.6 * R, l);
+        if (a > 0.0) {
+          u.yz *= u.x / (u.x + a);
+          u.x += a;
+          change = true;
+        }
+      } else if (kind == DRAIN) {
+        float a = min(u.x, 2.2 * S * dt * smoothstep(1.2 * R, 0.6 * R, l));
+        if (a > 0.0) {
+          u.yz *= (u.x - a) / max(u.x, 1e-5);
+          u.x -= a;
+          change = true;
+        }
+      } else if (kind == WHIRL) {
+        if (u.x > 0.02) {
+          float q = l / (0.22 * R);
+          vec2 want = vec2(-o.y, o.x) * S * (q < 1.0 ? q : 1.0 / q) + o * 0.10 * S;
+          u.yz += (want * u.x - u.yz) * (1.0 - exp(-5.0 * dt)) * smoothstep(2.0 * R, 0.8 * R, l);
+          if (h.x < 0.0005 && l < 0.5 * R) mist(vec3(p.x, s.x + s.z + u.x + 0.05, p.y), vec3(want.x, 0.6, want.y) * 0.7);
+          change = true;
+        }
+      } else if (kind == PARTING) {
+        vec2 f = C.xz, e = p - A.xz;
+        float along = dot(e, f), q = dot(e, vec2(-f.y, f.x)), W = S,
+              part = smoothstep(-1.0, 1.5, along) * smoothstep(R, R - 2.0, along) * smoothstep(1.9 * W, 0.9 * W, abs(q)) *
+                     smoothstep(0.0, 1.5, B.z) * smoothstep(B.w, B.w - 1.5, B.z);
+        if (part > 0.0 && u.x > 1e-4) {
+          u.yz += vec2(-f.y, f.x) * (q < 0.0 ? -1.0 : 1.0) * u.x * 34.0 * dt * part;
+          if (abs(q) < 0.9 * W) {
+            float a = u.x * (1.0 - exp(-3.0 * dt * part));
+            u.yz *= (u.x - a) / u.x;
+            u.x -= a;
+          }
+          change = true;
+        }
+      } else if (kind == QUAKE) {
+        if (h.x < 0.00022 && u.x < 0.01) dust(vec3(p.x, s.x + 0.06, p.y), (h - 0.5) * vec3(1, 1.6, 1), m.xyz);
+        if (u.x > 0.03) u.yz += (hash3(ivec2(floor(p * 1.5)), tick / 18).xy - 0.5) * u.x * S * 1.6 * dt;
+        s.y = max(s.y - 0.10 * dt, 0.0);
+        change = true;
+      } else if (kind == HOLE || kind == TORNADO) {  // these take grains and drops with them
+        float high = A.y - s.x, pull;
+        vec3 go;
+        if (kind == HOLE) {
+          vec3 q = vec3(d.x, high, d.y);
+          float away = length(q);
+          pull = smoothstep(4.2 * R, 1.2 * R, away);
+          go = q / away * 5.0 + vec3(0, 2, 0);
+        } else {
+          pull = smoothstep(0.9 * R, 0.15 * R, l) * 0.8;
+          go = twister(A.xyz, R, S, vec3(p.x, s.x + 0.3, p.y)) * 0.55 + vec3(0, 2.0, 0);
+        }
+        if (pull <= 0.0) continue;
+        if (u.x > 0.02) u.yz += u.x * (kind == HOLE ? o * 14.0 : go.xz * 1.2) * dt * pull;
         if (h.x < pull * 2.4 * dt) {
-          if (u.x > 0.01) { float a = whole(min(0.012, 0.35 * u.x)); if (fly(vec3(p.x, s.x + s.z + u.x + 0.05, p.y), go * (0.6 + 0.5 * h.y), a, 1.0)) { u.yz *= (u.x - a) / u.x; u.x -= a; } }
-          else if (s.x - low > 0.1 && (PL.falls.z == 0 || cragCell(c, s.x - m.w) < 0.5)) { float a = whole(0.006 + 0.008 * h.z); if (fly(vec3(p.x, s.x + 0.05, p.y), go * (0.6 + 0.5 * h.y), a, kindOf(m.xyz, h.z))) { s.x -= a; lost(m, s.x, a, p); } if (h.y < 0.4) dust(vec3(p.x, s.x + 0.15, p.y), go * 0.6, m.xyz); }
+          if (u.x > 0.01) {
+            float a = whole(min(0.012, 0.35 * u.x));
+            if (fly(vec3(p.x, s.x + s.z + u.x + 0.05, p.y), go * (0.6 + 0.5 * h.y), a, 1.0)) {
+              u.yz *= (u.x - a) / u.x;
+              u.x -= a;
+            }
+          } else if (s.x - low > 0.1 && (PL.falls.z == 0 || cragCell(c, s.x - m.w) < 0.5)) {
+            float a = whole(0.006 + 0.008 * h.z);
+            if (fly(vec3(p.x, s.x + 0.05, p.y), go * (0.6 + 0.5 * h.y), a, kindOf(m.xyz, h.z))) {
+              s.x -= a;
+              lost(m, s.x, a, p);
+            }
+            if (h.y < 0.4) dust(vec3(p.x, s.x + 0.15, p.y), go * 0.6, m.xyz);
+          }
         }
         change = true;
       }
     }
-    if (change) { s.x = whole(s.x); u.x = whole(u.x); if (u.x < 1e-5) u.yz = vec2(0.0); pc.g.S[pc.s].d[i] = s; pc.g.U[pc.u].d[i] = u; pc.g.M[pc.s].d[i] = m; } return;
+    if (change) {
+      s.x = whole(s.x);
+      u.x = whole(u.x);
+      if (u.x < 1e-5) u.yz = vec2(0.0);
+      pc.g.S[pc.s].d[i] = s;
+      pc.g.U[pc.u].d[i] = u;
+      pc.g.M[pc.s].d[i] = m;
+    }
+    return;
   }
-  if (pc.k == 6u) for (int k = 0; k < int(pc.g.powN.x); k++) {
-    vec4 A = pc.g.powA[k], B = pc.g.powB[k]; int kind = int(A.w); if (kind != GEYSER && kind != VOLCANO) continue; float on = smoothstep(0.0, 0.8, B.z) * smoothstep(B.w, B.w - 1.2, B.z), beat = 0.65 + 0.35 * sin(B.z * 5.0 + pc.g.powC[k].w); vec3 h = hash3(ivec2(int(l), tick), 741 + k), q = hash3(ivec2(int(l), tick), 751 + k);
-    if (h.x > on * beat * min(1.0, pc.g.powN.z * 60.0)) continue; float an = q.x * 6.2832, w = sqrt(q.y); vec2 e = vec2(cos(an), sin(an)) * w; vec3 p = vec3(A.x + 0.25 * B.x * e.x, 0, A.z + 0.25 * B.x * e.y); if (!insidePatch(p.xz, 0.5)) continue; int i = idx(ivec2(floor(p.xz / DX))); p.y = pc.g.S[pc.s].d[i].x + pc.g.U[pc.u].d[i].x + 0.1 + 0.2 * q.z;
-    if (kind == GEYSER) { if (l >= 190u) continue; vec3 v = vec3(e.x * 1.6, B.y * (0.72 + 0.35 * h.y), e.y * 1.6); fly(p, v, whole(0.0022), 1.0); if (l % 5u == 0u) mist(p + vec3(0, 0.6 * h.z, 0), v * vec3(0.8, 0.35, 0.8)); }
-    else if (l < 110u) fly(p, vec3(e.x * 3.4, B.y * (0.45 + 0.6 * h.y), e.y * 3.4), whole(0.0030 + 0.005 * h.z), 4.4);
-    else if (l < 122u) dust(p + vec3(0, 0.5, 0), vec3(e.x * 2.0, 5.0 + 5.0 * h.y, e.y * 2.0), vec3(0, 1, 0));
-  }
+  if (pc.k == 6u)
+    for (int k = 0; k < int(pc.g.powN.x); k++) {
+      vec4 A = pc.g.powA[k], B = pc.g.powB[k];
+      int kind = int(A.w);
+      if (kind != GEYSER && kind != VOLCANO) continue;
+      float on = smoothstep(0.0, 0.8, B.z) * smoothstep(B.w, B.w - 1.2, B.z),
+            beat = 0.65 + 0.35 * sin(B.z * 5.0 + pc.g.powC[k].w);
+      vec3 h = hash3(ivec2(int(l), tick), 741 + k), q = hash3(ivec2(int(l), tick), 751 + k);
+      if (h.x > on * beat * min(1.0, pc.g.powN.z * 60.0)) continue;
+      float an = q.x * 6.2832, w = sqrt(q.y);
+      vec2 e = vec2(cos(an), sin(an)) * w;
+      vec3 p = vec3(A.x + 0.25 * B.x * e.x, 0, A.z + 0.25 * B.x * e.y);
+      if (!insidePatch(p.xz, 0.5)) continue;
+      int i = idx(ivec2(floor(p.xz / DX)));
+      p.y = pc.g.S[pc.s].d[i].x + pc.g.U[pc.u].d[i].x + 0.1 + 0.2 * q.z;
+      if (kind == GEYSER) {
+        if (l >= 190u) continue;
+        vec3 v = vec3(e.x * 1.6, B.y * (0.72 + 0.35 * h.y), e.y * 1.6);
+        fly(p, v, whole(0.0022), 1.0);
+        if (l % 5u == 0u) mist(p + vec3(0, 0.6 * h.z, 0), v * vec3(0.8, 0.35, 0.8));
+      } else if (l < 110u) fly(p, vec3(e.x * 3.4, B.y * (0.45 + 0.6 * h.y), e.y * 3.4), whole(0.0030 + 0.005 * h.z), 4.4);
+      else if (l < 122u) dust(p + vec3(0, 0.5, 0), vec3(e.x * 2.0, 5.0 + 5.0 * h.y, e.y * 2.0), vec3(0, 1, 0));
+    }
 }

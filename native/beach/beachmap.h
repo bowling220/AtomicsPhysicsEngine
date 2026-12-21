@@ -6,26 +6,46 @@
 #include <vector>
 
 namespace beachmap {
-bool loaded();                                                                                 // it has been started in this run
-bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::string& err);   // show it (and start it the first time)
-void leave();                                                                              // hide it, stop its clock and its sound
-void closing();                                                                           // the engine's window is being closed: stop loading
-void resize();                                                                             // the engine's window changed size
-bool frame();                                                                              // one frame; false: the player asked for the menu
-std::string testFalls(void (*pump)());     // waterfalls: where the nearest are, and the nearest one seen from all round
-std::string testLook(void (*pump)());      // props close up, clouds, mist, moon, mirrors
-std::string testPeaks(void (*pump)());     // the mountains: seen from the beach, from their slopes and tops, and dug into
-std::string testForce(void (*pump)());     // blasts, towers, rain, the giant wave, pulling the ground, drawing out a ball of water
+// it has been started in this run
+bool loaded();
+// show it (and start it the first time)
+bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::string& err);
+// hide it, stop its clock and its sound
+void leave();
+// the engine's window is being closed: stop loading
+void closing();
+// the engine's window changed size
+void resize();
+// one frame; false: the player asked for the menu
+bool frame();
+// waterfalls: where the nearest are, and the nearest one seen from all round
+std::string testFalls(void (*pump)());
+std::string testThings(void (*pump)());  // crate, can, shovel, bucket, cup and stick close up
+std::string testDive(void (*pump)());      // into a thing, down to the Planck length
+std::string testLook(void (*pump)());  // props close up, clouds, mist, moon, mirrors
+// the mountains: seen from the beach, from their slopes and tops, and dug into
+std::string testPeaks(void (*pump)());
+// blasts, towers, rain, the giant wave, pulling the ground, drawing out a ball of water
+std::string testForce(void (*pump)());
 std::string testSpeed(void (*pump)());
-std::string testTerrain(void (*pump)());   // the worn land and the rock formations, before and after, and the ground on both sides alike     // frame rate with real frame times, and what each pass costs
-std::string testMenu(void (*pump)());      // every page of the Esc menu, every quality level with its frame rate, clouds from inside and above
-std::string testScenery(void (*pump)());   // palms, dunes, fields, woods and coves, seen from the ground
-std::string testWeather(void (*pump)(), const wchar_t* only);   // wind, rain, storm, the way to the moon, its ground and its gravity
-std::string testPowers(void (*pump)(), const wchar_t* only);    // every power, the water brush, breaking and cutting rock, the sandbox in space, blowing up the moon
-std::string testRocks(void (*pump)());     // boulders, and sand dropped on them
-std::string testPicture(void (*pump)());   // each way of making the picture, its frame rate and how close it comes to full size
-std::string testPlanet(void (*pump)(), bool pictures);   // the planet: views from the ground to space, then every tool and material there with the real controls; returns a report
-std::string testLoop(void (*pump)(), int rounds);   // pick up, shape, throw, fill a bucket, pour, again and again; returns a report
-std::string filmTour(void (*pump)());    // a round of the whole game, filmed with the recorder at its best
-std::string filmTrailer(void (*pump)(), const wchar_t* only);   // records the trailer shots; only: their numbers, each with a space on both sides
-}
+// the worn land and the rock formations, before and after, and the ground on both sides alike     // frame rate with real frame
+// times, and what each pass costs
+std::string testTerrain(void (*pump)());
+// every page of the Esc menu, every quality level with its frame rate, clouds from inside and above
+std::string testMenu(void (*pump)());
+std::string testScenery(void (*pump)());  // palms, dunes, fields, woods and coves, seen from the ground
+// wind, rain, storm, the way to the moon, its ground and its gravity
+std::string testWeather(void (*pump)(), const wchar_t* only);
+// every power, the water brush, breaking and cutting rock, the sandbox in space, blowing up the moon
+std::string testPowers(void (*pump)(), const wchar_t* only);
+std::string testRocks(void (*pump)());  // boulders, and sand dropped on them
+// each way of making the picture, its frame rate and how close it comes to full size
+std::string testPicture(void (*pump)());
+// the planet: views from the ground to space, then every tool and material there with the real controls; returns a report
+std::string testPlanet(void (*pump)(), bool pictures);
+// pick up, shape, throw, fill a bucket, pour, again and again; returns a report
+std::string testLoop(void (*pump)(), int rounds);
+std::string filmTour(void (*pump)());  // a round of the whole game, filmed with the recorder at its best
+// records the trailer shots; only: their numbers, each with a space on both sides
+std::string filmTrailer(void (*pump)(), const wchar_t* only);
+}  // namespace beachmap

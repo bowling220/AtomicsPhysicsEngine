@@ -1,14 +1,37 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// The ground's shadow on itself, worked out once per cell instead of once per pixel: the march towards the sun that sunVisible did for every
-// pixel near you (shade.glsl), here for a quarter of the rows of cells each frame (k = 0..3), or for all of them (k = 4) when the window has
-// moved. A pixel reads the four cells round it. The sun moves slowly and a hole dug lags by three frames at most.
+// The ground's shadow on itself, worked out once per cell instead of once per pixel: the march towards the sun that sunVisible
+// did for every pixel near you (shade.glsl), here for a quarter of the rows of cells each frame (k = 0..3), or for all of them (k
+// = 4) when the window has moved. A pixel reads the four cells round it. The sun moves slowly and a hole dug lags by three frames
+// at most.
 #include "view.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
+
 void main() {
-  uvec2 at = gl_GlobalInvocationID.xy; if (pc.k < 4u) at.y = at.y * 4u + pc.k; if (at.x >= uint(NX) || at.y >= uint(NZ)) return;
-  ivec2 c = cellOf(at); int i = idx(c); vec2 p = (vec2(c) + 0.5) * DX; float y = pc.g.DS.d[i].x; vec3 S = pc.g.sun; float w = 0.0;
-  if (S.y >= 0.01) { float t = 0.03, j = hash3(c + int(pc.g.jit.w) * ivec2(37, 113), 3).x; w = 1.0;
-    for (int k = 0; k < int(pc.g.opt[1].x); k++) { float tt = t * (1.0 + 0.45 * j); vec2 q = p + S.xz * tt; if (!inWin(q)) break; float h = y + 0.006 + S.y * tt - (tt > 0.3 ? pc.g.DS.d[idx(ivec2(floor(q / DX)))].x : bil(pc.g.DS, q).x); w = min(w, 0.5 + 18.0 * h / tt); if (w <= 0.0) { w = 0.0; break; } t *= pc.g.opt[1].y; } }
+  uvec2 at = gl_GlobalInvocationID.xy;
+  if (pc.k < 4u) at.y = at.y * 4u + pc.k;
+  if (at.x >= uint(NX) || at.y >= uint(NZ)) return;
+  ivec2 c = cellOf(at);
+  int i = idx(c);
+  vec2 p = (vec2(c) + 0.5) * DX;
+  float y = pc.g.DS.d[i].x;
+  vec3 S = pc.g.sun;
+  float w = 0.0;
+  if (S.y >= 0.01) {
+    float t = 0.03, j = hash3(c + int(pc.g.jit.w) * ivec2(37, 113), 3).x;
+    w = 1.0;
+    for (int k = 0; k < int(pc.g.opt[1].x); k++) {
+      float tt = t * (1.0 + 0.45 * j);
+      vec2 q = p + S.xz * tt;
+      if (!inWin(q)) break;
+      float h = y + 0.006 + S.y * tt - (tt > 0.3 ? pc.g.DS.d[idx(ivec2(floor(q / DX)))].x : bil(pc.g.DS, q).x);
+      w = min(w, 0.5 + 18.0 * h / tt);
+      if (w <= 0.0) {
+        w = 0.0;
+        break;
+      }
+      t *= pc.g.opt[1].y;
+    }
+  }
   pc.g.SHD.d[i] = floatBitsToUint(clamp(w, 0.0, 1.0));
 }

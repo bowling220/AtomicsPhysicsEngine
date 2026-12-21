@@ -8,25 +8,93 @@
 #include "bodies.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 shared uint changed, slotAt;
+
 void main() {
-  Store O = pc.g.OUTP; uint l = gl_LocalInvocationIndex; const int SZ = 130;
+  Store O = pc.g.OUTP;
+  uint l = gl_LocalInvocationIndex;
+  const int SZ = 130;
   if (pc.k == 0u || pc.k == 4u) {
-    ivec2 c = PL.old.xy + ivec2(gl_GlobalInvocationID.xy); if (PL.old.z != 1) return; if (pc.k == 0u && PL.win.z == 1) { ivec2 t = PL.old.xy + ivec2(gl_WorkGroupID.xy) * 8 - PL.win.xy; if (t.x >= 0 && t.x < NX && t.y >= 0 && t.y < NZ) return; }
-    if (l == 0u) { changed = 0u; slotAt = 0u; } barrier(); int i = ring(c); vec2 p = (vec2(c) + 0.5) * DX; vec4 s = pc.g.S[pc.s].d[i], m = pc.g.M[pc.s].d[i]; s.x += pc.g.TP[0].d[i].x;   // what lay on a rock lies on the ground when you come back
-    float off = abs(s.x - m.w); bool is = off > (m.w < PL.sea + 0.8 ? 0.010 : 0.004); if (!is && m.w > PL.sea + 0.8) { vec3 was = ground0(p, 0.0); is = any(greaterThan(abs(was - m.xyz), vec3(0.15))); } if (is) atomicAdd(changed, 1u); barrier();
-    if (l == 0u && changed > 0u) slotAt = atomicAdd(O.n, 1u) + 1u; barrier(); if (slotAt == 0u) return; uint at = (slotAt - 1u) * uint(SZ); if (l == 0u) { O.d[at] = uint(c.x >> 3); O.d[at + 1] = uint(c.y >> 3); }
-    O.d[at + 2u + 2u * l] = floatBitsToUint(s.x - PL.sea); O.d[at + 3u + 2u * l] = packUnorm4x8(vec4(m.xyz, s.y)); return;
+    ivec2 c = PL.old.xy + ivec2(gl_GlobalInvocationID.xy);
+    if (PL.old.z != 1) return;
+    if (pc.k == 0u && PL.win.z == 1) {
+      ivec2 t = PL.old.xy + ivec2(gl_WorkGroupID.xy) * 8 - PL.win.xy;
+      if (t.x >= 0 && t.x < NX && t.y >= 0 && t.y < NZ) return;
+    }
+    // what lay on a rock lies on the ground when you come back
+    if (l == 0u) {
+      changed = 0u;
+      slotAt = 0u;
+    }
+    barrier();
+    int i = ring(c);
+    vec2 p = (vec2(c) + 0.5) * DX;
+    vec4 s = pc.g.S[pc.s].d[i], m = pc.g.M[pc.s].d[i];
+    s.x += pc.g.TP[0].d[i].x;
+    float off = abs(s.x - m.w);
+    bool is = off > (m.w < PL.sea + 0.8 ? 0.010 : 0.004);
+    if (!is && m.w > PL.sea + 0.8) {
+      vec3 was = ground0(p, 0.0);
+      is = any(greaterThan(abs(was - m.xyz), vec3(0.15)));
+    }
+    if (is) atomicAdd(changed, 1u);
+    barrier();
+    if (l == 0u && changed > 0u) slotAt = atomicAdd(O.n, 1u) + 1u;
+    barrier();
+    if (slotAt == 0u) return;
+    uint at = (slotAt - 1u) * uint(SZ);
+    if (l == 0u) {
+      O.d[at] = uint(c.x >> 3);
+      O.d[at + 1] = uint(c.y >> 3);
+    }
+    O.d[at + 2u + 2u * l] = floatBitsToUint(s.x - PL.sea);
+    O.d[at + 3u + 2u * l] = packUnorm4x8(vec4(m.xyz, s.y));
+    return;
   }
   if (pc.k == 1u) {
-    O = pc.g.INP; uint at = gl_WorkGroupID.x * uint(SZ); ivec2 t = ivec2(int(O.d[at]), int(O.d[at + 1])), c = t * 8 + ivec2(gl_LocalInvocationID.xy); int i = ring(c); float y = whole(uintBitsToFloat(O.d[at + 2u + 2u * l]) + PL.sea); vec4 w = unpackUnorm4x8(O.d[at + 3u + 2u * l]);
-    for (int k = 0; k < 2; k++) { float b = pc.g.S[k].d[i].x, u = pc.g.U[k].d[i].x; pc.g.M[k].d[i].xyz = w.xyz; pc.g.S[k].d[i] = vec4(y, w.w, 0, 0); pc.g.U[k].d[i] = vec4(whole(b < PL.sea || y < PL.sea - 0.02 && b < PL.sea + 0.5 ? max(0.0, max(b + u, PL.sea) - y) : 0.0), 0, 0, 0); } return;
+    O = pc.g.INP;
+    uint at = gl_WorkGroupID.x * uint(SZ);
+    ivec2 t = ivec2(int(O.d[at]), int(O.d[at + 1])), c = t * 8 + ivec2(gl_LocalInvocationID.xy);
+    int i = ring(c);
+    float y = whole(uintBitsToFloat(O.d[at + 2u + 2u * l]) + PL.sea);
+    vec4 w = unpackUnorm4x8(O.d[at + 3u + 2u * l]);
+    for (int k = 0; k < 2; k++) {
+      float b = pc.g.S[k].d[i].x, u = pc.g.U[k].d[i].x;
+      pc.g.M[k].d[i].xyz = w.xyz;
+      pc.g.S[k].d[i] = vec4(y, w.w, 0, 0);
+      pc.g.U[k].d[i] =
+          vec4(whole(b < PL.sea || y < PL.sea - 0.02 && b < PL.sea + 0.5 ? max(0.0, max(b + u, PL.sea) - y) : 0.0), 0, 0, 0);
+    }
+    return;
   }
   if (pc.k == 2u) {
-    int i = ring(cellOf(gl_GlobalInvocationID.xy)); for (int k = 0; k < 2; k++) { pc.g.S[k].d[i].x += PL.shift; pc.g.M[k].d[i].w += PL.shift; } pc.g.DS.d[i].x += PL.shift; return;
+    int i = ring(cellOf(gl_GlobalInvocationID.xy));
+    for (int k = 0; k < 2; k++) {
+      pc.g.S[k].d[i].x += PL.shift;
+      pc.g.M[k].d[i].w += PL.shift;
+    }
+    pc.g.DS.d[i].x += PL.shift;
+    return;
   }
-  int i = int(gl_WorkGroupID.x * 64u + l); bool turned = pc.k == 3u; if (i < NP && (pc.k == 5u || turned)) { if (turned) pc.g.PT.d[2 * i].w = 0.0; else pc.g.PT.d[2 * i].y += PL.shift; } if (i >= ROCKS) return;
+  int i = int(gl_WorkGroupID.x * 64u + l);
+  bool turned = pc.k == 3u;
+  if (i < NP && (pc.k == 5u || turned)) {
+    if (turned) pc.g.PT.d[2 * i].w = 0.0;
+    else pc.g.PT.d[2 * i].y += PL.shift;
+  }
+  if (i >= ROCKS) return;
   for (int k = 0; k < 2; k++) {
-    Body b = getBody(pc.g.B[k], i); if (turned) { float c = cos(PL.turn), s = sin(PL.turn); vec2 d = b.p.xz - PL.from.xy; b.p.xz = PL.from.zw + vec2(d.x * c + d.y * s, d.y * c - d.x * s); b.v.xz = vec2(b.v.x * c + b.v.z * s, b.v.z * c - b.v.x * s); b.w.xz = vec2(b.w.x * c + b.w.z * s, b.w.z * c - b.w.x * s); float h = 0.5 * PL.turn; vec4 r = vec4(0, sin(h), 0, cos(h)); b.q = normalize(vec4(r.w * b.q.xyz + b.q.w * r.xyz + cross(r.xyz, b.q.xyz), r.w * b.q.w - dot(r.xyz, b.q.xyz))); }
-    b.p.y += PL.shift; putBody(pc.g.B[k], i, b);
+    Body b = getBody(pc.g.B[k], i);
+    if (turned) {
+      float c = cos(PL.turn), s = sin(PL.turn);
+      vec2 d = b.p.xz - PL.from.xy;
+      b.p.xz = PL.from.zw + vec2(d.x * c + d.y * s, d.y * c - d.x * s);
+      b.v.xz = vec2(b.v.x * c + b.v.z * s, b.v.z * c - b.v.x * s);
+      b.w.xz = vec2(b.w.x * c + b.w.z * s, b.w.z * c - b.w.x * s);
+      float h = 0.5 * PL.turn;
+      vec4 r = vec4(0, sin(h), 0, cos(h));
+      b.q = normalize(vec4(r.w * b.q.xyz + b.q.w * r.xyz + cross(r.xyz, b.q.xyz), r.w * b.q.w - dot(r.xyz, b.q.xyz)));
+    }
+    b.p.y += PL.shift;
+    putBody(pc.g.B[k], i, b);
   }
 }

@@ -3,18 +3,38 @@
 // Once a frame: heights and slopes laid out for drawing, so a pixel gets a smooth surface from four reads.
 #include "common.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
+
 void main() {
   if (asleep(gl_WorkGroupID.xy)) return;
-  ivec2 c = cellOf(gl_GlobalInvocationID.xy); int i = idx(c); vec4 s = pc.g.S[pc.s].d[i], w = pc.g.U[pc.u].d[i]; float e = s.x + s.z + w.x, deep = w.x; vec4 b, y;
-  // depth as seen: from the surface down to the sand, through any body. Over the dry top of a rock the level of the water beside it is kept, so the water meets the rock without a gap
-  if (w.x > 2e-3) deep += s.z; else if (s.z > 0.01) { float l = -100.0; for (int z = -2; z <= 2; z++) for (int x = -2; x <= 2; x++) { int n = idx(c + ivec2(x, z)); float h = pc.g.U[pc.u].d[n].x; vec4 a = pc.g.S[pc.s].d[n]; if (h > 5e-3) l = max(l, a.x + a.z + h); } deep = max(0.0, l - s.x); }
- 
+  ivec2 c = cellOf(gl_GlobalInvocationID.xy);
+  int i = idx(c);
+  vec4 s = pc.g.S[pc.s].d[i], w = pc.g.U[pc.u].d[i];
+  float e = s.x + s.z + w.x, deep = w.x;
+  vec4 b, y;
+  // depth as seen: from the surface down to the sand, through any body. Over the dry top of a rock the level of the water beside
+  // it is kept, so the water meets the rock without a gap
+  if (w.x > 2e-3) deep += s.z;
+  else if (s.z > 0.01) {
+    float l = -100.0;
+    for (int z = -2; z <= 2; z++)
+      for (int x = -2; x <= 2; x++) {
+        int n = idx(c + ivec2(x, z));
+        float h = pc.g.U[pc.u].d[n].x;
+        vec4 a = pc.g.S[pc.s].d[n];
+        if (h > 5e-3) l = max(l, a.x + a.z + h);
+      }
+    deep = max(0.0, l - s.x);
+  }
+
   const ivec2 D[4] = ivec2[](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
   for (int k = 0; k < 4; k++) {
-    int n = idx(c + D[k]); b[k] = pc.g.S[pc.s].d[n].x; float h = pc.g.U[pc.u].d[n].x;
-    y[k] = h > 1e-3 ? b[k] + pc.g.S[pc.s].d[n].z + h : w.x < 1e-3 ? b[k] + h : e;       // a dry neighbour says nothing about the water's slope
+    int n = idx(c + D[k]);
+    b[k] = pc.g.S[pc.s].d[n].x;
+    float h = pc.g.U[pc.u].d[n].x;
+    // a dry neighbour says nothing about the water's slope
+    y[k] = h > 1e-3 ? b[k] + pc.g.S[pc.s].d[n].z + h : w.x < 1e-3 ? b[k] + h : e;
   }
-  if (w.x <= 2e-3 && s.z > 0.01) y = vec4(0.0);          // the kept level is flat
+  if (w.x <= 2e-3 && s.z > 0.01) y = vec4(0.0);  // the kept level is flat
   pc.g.DS.d[i] = vec4(s.x, (b.x - b.y) / (2.0 * DX), (b.z - b.w) / (2.0 * DX), s.y);
   pc.g.DW.d[i] = vec4(deep, (y.x - y.y) / (2.0 * DX), (y.z - y.w) / (2.0 * DX), w.x > 2e-3 ? length(w.yz) / w.x : 0.0);
 }

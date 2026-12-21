@@ -1,38 +1,90 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 // The land's light on itself (landlight.glsl), one thread per cell, the grid in gl_WorkGroupID.z.
-// k = 0: the height of every cell whose place has changed (all of them after a jump, a row as you walk). Its light starts as full.
-// k = 1..4: a quarter of the rows each frame: the sun past the land towards it, and the sky past the land round it.
-// k = 5: what grows where (landstore.glsl).
+// k = 0: the height of every cell whose place has changed (all of them after a jump, a row as you walk). Its light starts as
+// full. k = 1..4: a quarter of the rows each frame: the sun past the land towards it, and the sky past the land round it. k = 5:
+// what grows where (landstore.glsl).
 #include "view.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "landlight.glsl"
-float litH(int c, vec2 q) {   // the height at q, in cells of grid c, blended from the four cells round it
-  vec2 u = q - 0.5; ivec2 i = ivec2(floor(u)); vec2 t = u - vec2(i); U1 b = pc.g.TSH;
-  return mix(mix(uintBitsToFloat(b.d[litSlot(c, i)]), uintBitsToFloat(b.d[litSlot(c, i + ivec2(1, 0))]), t.x), mix(uintBitsToFloat(b.d[litSlot(c, i + ivec2(0, 1))]), uintBitsToFloat(b.d[litSlot(c, i + ivec2(1, 1))]), t.x), t.y);
+
+float litH(int c, vec2 q) {  // the height at q, in cells of grid c, blended from the four cells round it
+  vec2 u = q - 0.5;
+  ivec2 i = ivec2(floor(u));
+  vec2 t = u - vec2(i);
+  U1 b = pc.g.TSH;
+  return mix(mix(uintBitsToFloat(b.d[litSlot(c, i)]), uintBitsToFloat(b.d[litSlot(c, i + ivec2(1, 0))]), t.x),
+             mix(uintBitsToFloat(b.d[litSlot(c, i + ivec2(0, 1))]), uintBitsToFloat(b.d[litSlot(c, i + ivec2(1, 1))]), t.x), t.y);
 }
+
 void main() {
-  
-  if (pc.k == 5u) {                    // landstore.glsl: the cells whose place has changed
-    ivec2 o = storeOrigin(), w = o + ((ivec2(gl_GlobalInvocationID.xy) - o) & (STOREN - 1)); if (pc.g.TSH.d[storeSlot(w)] == storeKey(w)) return; earthHere((vec2(w) + 0.5) * STORECELL); storeEarth(w, eHere); return;
+  if (pc.k == 5u) {  // landstore.glsl: the cells whose place has changed
+    ivec2 o = storeOrigin(), w = o + ((ivec2(gl_GlobalInvocationID.xy) - o) & (STOREN - 1));
+    if (pc.g.TSH.d[storeSlot(w)] == storeKey(w)) return;
+    earthHere((vec2(w) + 0.5) * STORECELL);
+    storeEarth(w, eHere);
+    return;
   }
-  int c = int(gl_WorkGroupID.z); uvec2 at = gl_GlobalInvocationID.xy; if (pc.k > 0u) at.y = at.y * 4u + (pc.k - 1u); if (at.x >= uint(LITN) || at.y >= uint(LITN)) return;
-  ivec2 o = litOrigin(c), w = o + ((ivec2(at) - o) % LITN + LITN) % LITN;   // the place this slot holds now
-  float cs = LITCELL[c]; int s = litSlot(c, w); uint key = litKey(c, w); U1 b = pc.g.TSH;
-  if (pc.k == 0u) { if (b.d[s + 1] == key) return; footG = cs; earthHere((vec2(w) + 0.5) * cs); b.d[s] = floatBitsToUint(max(eHere.y, 0.0)); b.d[s + 1] = key; b.d[s + 2] = packUnorm2x16(vec2(1.0)); return; }   // the sea is flat at 0
+  int c = int(gl_WorkGroupID.z);
+  uvec2 at = gl_GlobalInvocationID.xy;
+  if (pc.k > 0u) at.y = at.y * 4u + (pc.k - 1u);
+  if (at.x >= uint(LITN) || at.y >= uint(LITN)) return;
+  ivec2 o = litOrigin(c), w = o + ((ivec2(at) - o) % LITN + LITN) % LITN;  // the place this slot holds now
+  float cs = LITCELL[c];
+  int s = litSlot(c, w);
+  uint key = litKey(c, w);
+  U1 b = pc.g.TSH;
+  // the sea is flat at 0
+  if (pc.k == 0u) {
+    if (b.d[s + 1] == key) return;
+    footG = cs;
+    earthHere((vec2(w) + 0.5) * cs);
+    b.d[s] = floatBitsToUint(max(eHere.y, 0.0));
+    b.d[s + 1] = key;
+    b.d[s + 2] = packUnorm2x16(vec2(1.0));
+    return;
+  }
   if (b.d[s + 1] != key) return;
-  vec2 q0 = vec2(w) + 0.5, e0 = q0 - vec2(o); float h0 = uintBitsToFloat(b.d[s]), R2 = 2.0 * PL.R;
-  vec2 g = vec2(litH(c, q0 + vec2(1, 0)) - litH(c, q0 - vec2(1, 0)), litH(c, q0 + vec2(0, 1)) - litH(c, q0 - vec2(0, 1))) / (2.0 * cs);   // the slope here
-  // the sun: march towards it over the grid. The ray climbs as the sun stands and the globe falls away under it; the shadow's edge softens
-  // with distance, about 2.4 degrees across. Nothing on the grid lies closer than half a cell, so the ray starts that much above the cell
-  bool moonlit = pc.g.day.w > 0.0 && PL.dark < 0.3; vec3 S = moonlit ? pc.g.sun : pc.g.day.xyz; float sun = 1.0, l = length(S.xz);
-  if (S.y < -0.03) sun = 0.0; else if (l > 1e-4) { vec2 d = S.xz / l; float tn = S.y / l, t = 0.8, bias = 0.5 + 0.15 * cs;
-    for (int k = 0; k < 44; k++) { vec2 e = e0 + d * t; if (min(e.x, e.y) < 1.0 || max(e.x, e.y) > float(LITN) - 1.0) break; float m = t * cs, ray = h0 + bias + m * tn + m * m / R2; sun = min(sun, 0.5 + 12.0 * (ray - litH(c, q0 + d * t)) / m); if (sun <= 0.0) { sun = 0.0; break; } t *= 1.12; } }
-  // the sky: in eight directions, the highest the land round it stands (1 to 6 cells off, so the grids follow on from each other), past the
-  // plane of the ground here. Light from a sky cut off at an angle h falls as cos^2 h
-  const float RS[4] = float[](1.0, 2.0, 3.5, 6.0); float sky = 0.0;
-  for (int j = 0; j < 8; j++) { float a = float(j) * 0.7853982 + 0.3926991; vec2 d = vec2(cos(a), sin(a)); float pe = max(dot(g, d), 0.0), hm = pe;
-    for (int k = 0; k < 4; k++) { float m = RS[k] * cs; hm = max(hm, (litH(c, q0 + d * RS[k]) - h0 - m * m / R2) / m); }
-    sky += (1.0 + pe * pe) / (1.0 + hm * hm); }
+  vec2 q0 = vec2(w) + 0.5, e0 = q0 - vec2(o);
+  float h0 = uintBitsToFloat(b.d[s]), R2 = 2.0 * PL.R;
+  // the slope here
+  vec2 g = vec2(litH(c, q0 + vec2(1, 0)) - litH(c, q0 - vec2(1, 0)), litH(c, q0 + vec2(0, 1)) - litH(c, q0 - vec2(0, 1))) /
+           (2.0 * cs);
+  // the sun: march towards it over the grid. The ray climbs as the sun stands and the globe falls away under it; the shadow's
+  // edge softens with distance, about 2.4 degrees across. Nothing on the grid lies closer than half a cell, so the ray starts
+  // that much above the cell
+  bool moonlit = pc.g.day.w > 0.0 && PL.dark < 0.3;
+  vec3 S = moonlit ? pc.g.sun : pc.g.day.xyz;
+  float sun = 1.0, l = length(S.xz);
+  if (S.y < -0.03) sun = 0.0;
+  else if (l > 1e-4) {
+    vec2 d = S.xz / l;
+    float tn = S.y / l, t = 0.8, bias = 0.5 + 0.15 * cs;
+    for (int k = 0; k < 44; k++) {
+      vec2 e = e0 + d * t;
+      if (min(e.x, e.y) < 1.0 || max(e.x, e.y) > float(LITN) - 1.0) break;
+      float m = t * cs, ray = h0 + bias + m * tn + m * m / R2;
+      sun = min(sun, 0.5 + 12.0 * (ray - litH(c, q0 + d * t)) / m);
+      if (sun <= 0.0) {
+        sun = 0.0;
+        break;
+      }
+      t *= 1.12;
+    }
+  }
+  // the sky: in eight directions, the highest the land round it stands (1 to 6 cells off, so the grids follow on from each
+  // other), past the plane of the ground here. Light from a sky cut off at an angle h falls as cos^2 h
+  const float RS[4] = float[](1.0, 2.0, 3.5, 6.0);
+  float sky = 0.0;
+  for (int j = 0; j < 8; j++) {
+    float a = float(j) * 0.7853982 + 0.3926991;
+    vec2 d = vec2(cos(a), sin(a));
+    float pe = max(dot(g, d), 0.0), hm = pe;
+    for (int k = 0; k < 4; k++) {
+      float m = RS[k] * cs;
+      hm = max(hm, (litH(c, q0 + d * RS[k]) - h0 - m * m / R2) / m);
+    }
+    sky += (1.0 + pe * pe) / (1.0 + hm * hm);
+  }
   b.d[s + 2] = packUnorm2x16(clamp(vec2(sun, sky / 8.0), 0.0, 1.0));
 }

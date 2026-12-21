@@ -6,20 +6,45 @@
 #include "common.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 shared float part[6][64];
-vec2 vel(ivec2 c) { vec4 q = pc.g.U[pc.u].d[idx(c)]; return q.x > 2e-3 ? clamp(q.yz / q.x, vec2(-6.0), vec2(6.0)) : vec2(0.0); }
+
+vec2 vel(ivec2 c) {
+  vec4 q = pc.g.U[pc.u].d[idx(c)];
+  return q.x > 2e-3 ? clamp(q.yz / q.x, vec2(-6.0), vec2(6.0)) : vec2(0.0);
+}
+
 void main() {
   if (pc.k == 1u) {
-    if (gl_GlobalInvocationID.xy != uvec2(0)) return; vec4 a, b, c;
-    for (int i = 0; i < 4; i++) { a[i] = float(pc.g.CNT.d[1 + i]) / 1024.0; } b = vec4(float(pc.g.CNT.d[5]) / 1024.0, float(pc.g.CNT.d[6]) / 1024.0, float(pc.g.CNT.d[7]) / 1000.0, float(pc.g.CNT.d[8]) / 1000.0); c = vec4(float(pc.g.CNT.d[9]) / 1000.0, float(pc.g.CNT.d[10]), 0.0, 0.0);
-    pc.g.ST.d[3] = a; pc.g.ST.d[4] = b; pc.g.ST.d[5] = c; for (int i = 1; i < 11; i++) pc.g.CNT.d[i] = 0u; return;
+    if (gl_GlobalInvocationID.xy != uvec2(0)) return;
+    vec4 a, b, c;
+    for (int i = 0; i < 4; i++) { a[i] = float(pc.g.CNT.d[1 + i]) / 1024.0; }
+    b = vec4(float(pc.g.CNT.d[5]) / 1024.0, float(pc.g.CNT.d[6]) / 1024.0, float(pc.g.CNT.d[7]) / 1000.0,
+             float(pc.g.CNT.d[8]) / 1000.0);
+    c = vec4(float(pc.g.CNT.d[9]) / 1000.0, float(pc.g.CNT.d[10]), 0.0, 0.0);
+    pc.g.ST.d[3] = a;
+    pc.g.ST.d[4] = b;
+    pc.g.ST.d[5] = c;
+    for (int i = 1; i < 11; i++) pc.g.CNT.d[i] = 0u;
+    return;
   }
-  uint l = gl_LocalInvocationIndex; ivec2 c = cellOf(gl_GlobalInvocationID.xy * 2u); vec4 q = pc.g.U[pc.u].d[idx(c)]; float v[6] = float[](0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+  uint l = gl_LocalInvocationIndex;
+  ivec2 c = cellOf(gl_GlobalInvocationID.xy * 2u);
+  vec4 q = pc.g.U[pc.u].d[idx(c)];
+  float v[6] = float[](0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
   if (q.x > 0.002) {
-    vec2 u = q.yz / q.x, p = (vec2(c) + 0.5) * DX - pc.g.cam.xz; p = localDelta(p); float d2 = dot(p, p) + 2.0, pan = 0.5 + 0.45 * dot(p / sqrt(d2), pc.g.right.xz), sp = length(u);
+    vec2 u = q.yz / q.x, p = (vec2(c) + 0.5) * DX - pc.g.cam.xz;
+    p = localDelta(p);
+    float d2 = dot(p, p) + 2.0, pan = 0.5 + 0.45 * dot(p / sqrt(d2), pc.g.right.xz), sp = length(u);
     float div = (vel(c + ivec2(1, 0)).x - vel(c - ivec2(1, 0)).x + vel(c + ivec2(0, 1)).y - vel(c - ivec2(0, 1)).y) / (2.0 * DX);
-    float crash = smoothstep(2.0, 10.0, -div) * sp * q.x * 30.0 / (1.0 + d2 * 0.02), fizz = pc.g.F[pc.f].d[idx(c)].x / (1.0 + d2 * 0.12), hiss = smoothstep(0.08, 0.01, q.x) * sp / (1.0 + d2 * 0.10);
+    float crash = smoothstep(2.0, 10.0, -div) * sp * q.x * 30.0 / (1.0 + d2 * 0.02),
+          fizz = pc.g.F[pc.f].d[idx(c)].x / (1.0 + d2 * 0.12), hiss = smoothstep(0.08, 0.01, q.x) * sp / (1.0 + d2 * 0.10);
     v = float[](crash * (1.0 - pan), crash * pan, fizz * (1.0 - pan), fizz * pan, hiss * (1.0 - pan), hiss * pan);
   }
-  for (int i = 0; i < 6; i++) part[i][l] = v[i]; barrier();
-  if (l == 0u) for (int i = 0; i < 6; i++) { float s = 0.0; for (int k = 0; k < 64; k++) s += part[i][k]; atomicAdd(pc.g.CNT.d[1 + i], uint(s * 1024.0 / 64.0)); }
+  for (int i = 0; i < 6; i++) part[i][l] = v[i];
+  barrier();
+  if (l == 0u)
+    for (int i = 0; i < 6; i++) {
+      float s = 0.0;
+      for (int k = 0; k < 64; k++) s += part[i][k];
+      atomicAdd(pc.g.CNT.d[1 + i], uint(s * 1024.0 / 64.0));
+    }
 }
