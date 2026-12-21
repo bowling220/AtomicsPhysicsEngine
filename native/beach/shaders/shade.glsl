@@ -293,14 +293,20 @@ float sunVisible(vec2 p, float y, int self) { return sunVisibleOn(p, y, self, fa
 const vec3 SANDC = vec3(0.60, 0.47, 0.31), DIRT = vec3(0.165, 0.108, 0.066), STONE = vec3(0.235, 0.21, 0.18),
            MOSS = vec3(0.066, 0.096, 0.026);
 
+// the last answer: lookAt and sandLit ask for the same place, and outside the window it takes up to four octaves of noise
+vec2 madeAt = vec2(1e9);
+vec3 madeWas;
+
 vec3 madeOf(vec2 p) {
-  if (inWin(p)) return bil(pc.g.M[pc.s], p).xyz;
-  {
-    vec3 top, deep;
+  if (p == madeAt) return madeWas;
+  madeAt = p;
+  if (inWin(p)) madeWas = bil(pc.g.M[pc.s], p).xyz;
+  else {
+    vec3 deep;
     earthHere(p);
-    strataAt(eDl, footG, eHere, length(chartSlope(eHere.mg)), top, deep);
-    return top;
+    strataAt(eDl, footG, eHere, length(chartSlope(eHere.mg)), madeWas, deep);
   }
+  return madeWas;
 }
 
 // sand, mud, stones and green of each climate: red sand in the desert, red earth and deep green in the jungle
