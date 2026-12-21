@@ -58,14 +58,21 @@ vec3 crackWeb(vec2 q, int salt) {
       }
     }
   vec3 w = vec3(9.0, 1.0, 0.0);
-  for (int z = -2; z <= 2; z++)
-    for (int x = -2; x <= 2; x++) {
-      ivec2 o = bc + ivec2(x, z);
-      if (o == bc) continue;
-      vec2 r = vec2(o) + hash3(c + o, salt).xy * 0.86 + 0.07 - f, n = normalize(r - best);
-      float d = dot(0.5 * (best + r), n);
-      if (d < w.x) w = vec3(d, n);
-    }
+  // The eight cells round it first, then the sixteen round those. A crack runs half way between two points, so it is no nearer
+  // than half of how much farther away the other point is. By then that rules out nearly all of the sixteen without asking for
+  // their points: they lie between 0.07 and 0.93 in their cells
+  float near = sqrt(bd);
+  for (int ring = 1; ring <= 2; ring++)
+    for (int z = -ring; z <= ring; z++)
+      for (int x = -ring; x <= ring; x++) {
+        if (max(abs(x), abs(z)) != ring) continue;
+        ivec2 o = bc + ivec2(x, z);
+        vec2 lo = vec2(o) + 0.07 - f;
+        if (ring == 2 && 0.5 * (length(clamp(vec2(0.0), lo, lo + 0.86)) - near) > w.x) continue;
+        vec2 r = vec2(o) + hash3(c + o, salt).xy * 0.86 + 0.07 - f, n = normalize(r - best);
+        float d = dot(0.5 * (best + r), n);
+        if (d < w.x) w = vec3(d, n);
+      }
   return w;
 }
 
