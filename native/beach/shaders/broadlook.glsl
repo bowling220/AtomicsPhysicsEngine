@@ -224,12 +224,21 @@ vec4 broadLit() {
         best = firSpray(u, key, foot, pick);
         found = best > 0.02;
       }
-    } else if (foot < 0.42)
-      for (int k = 0; k < 7; k++) {  // the leaves on this card: the last one lies on top
+    } else if (foot < 0.42) {
+      // no leaf reaches farther from its middle than this
+      float reach = (style == 0   ? 0.40
+                     : style == 1 ? 0.52
+                     : style == 2 ? 0.48
+                     : style == 3 ? 0.56
+                     : style == 7 ? 0.66
+                                  : 0.46) +
+                    0.13 + 0.5 * foot;
+      for (int k = 6; k >= 0; k--) {  // the leaves on this card, from the top one down to the first that is met
         vec3 h = hash3(ivec2(k, key), 931);
         vec2 c = k == 0 ? vec2(0.0) : 0.62 * vec2(cos(float(k) * 1.0472 + h.x), sin(float(k) * 1.0472 + h.x));
         float a = h.y * 6.2832;
         vec2 q = u - c;
+        if (dot(q, q) > reach * reach) continue;
         q = vec2(cos(a) * q.x - sin(a) * q.y, sin(a) * q.x + cos(a) * q.y);
         q.y /= 0.65 + 0.35 * h.z;
         float i1 = 0.0, d = style == 0   ? petals(q, 0.40, i1)
@@ -250,12 +259,14 @@ vec4 broadLit() {
             pick = h.x;
             in_ = i1;
             bq = q;
+            break;
           }
         }
       }
-    float flat_ = smoothstep(0.22, 0.42, foot), l = length(u),
-          blob = smoothstep(1.0, 0.75, l + 0.45 * (vnoise(u * 2.6 + vW.x * 50.0) - 0.5)) * 0.72,
-          cover = mix(found ? best : 0.0, style == 6 ? blob * smoothstep(1.05, 0.35, abs(u.x) + 0.45 * u.y) * 1.2 : blob, flat_);
+    }
+    float flat_ = smoothstep(0.22, 0.42, foot), blob = 0.0;
+    if (flat_ > 0.0) blob = smoothstep(1.0, 0.75, length(u) + 0.45 * (vnoise(u * 2.6 + vW.x * 50.0) - 0.5)) * 0.72;
+    float cover = mix(found ? best : 0.0, style == 6 ? blob * smoothstep(1.05, 0.35, abs(u.x) + 0.45 * u.y) * 1.2 : blob, flat_);
     bool wood_ = style == 6 && pick < 0.0;
     if (wood_) pick = 0.0;
     CUT(cover < 0.04 + 0.92 * dither)
