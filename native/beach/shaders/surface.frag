@@ -279,14 +279,15 @@ void main() {
       }
     }
     // foam: torn sheets, solid towards the front, made of lit bubbles
-    float w1 = age.x / (age.x + age.y), tiny = mix(vnoise(q2 * 9.0), vnoise(q * 9.0), w1);
-    float tear = mix(vnoise(q2 * 1.3) * 0.45 + vnoise(q2 * 3.3 + 5.0) * 0.3, vnoise(q * 1.3) * 0.45 + vnoise(q * 3.3 + 5.0) * 0.3,
-                     w1) +
-                 tiny * 0.25,
-          front = near * exp(-max(rs, 0.0) / 0.25) * smoothstep(0.02, 0.25, fm.x);
-    float grit = (vnoise(q * 110.0) - 0.5) * clamp(2.0 - px * 250.0, 0.0, 1.0),
-          foam = smoothstep(-0.13, 0.2, fm.x * 1.05 + 0.5 * front - tear + grit * 0.3) *
-                 mix(0.45, 1.0, smoothstep(0.1, 0.8, fm.x + front));
+    float w1 = age.x / (age.x + age.y), front = near * exp(-max(rs, 0.0) / 0.25) * smoothstep(0.02, 0.25, fm.x), tiny = 0.0,
+          foam = 0.0, much = fm.x * 1.05 + 0.5 * front;
+    // tears take foam away. The finest of them do too and the grit adds at most 0.15: no need for either where none can be left
+    much -= mix(vnoise(q2 * 1.3) * 0.45 + vnoise(q2 * 3.3 + 5.0) * 0.3, vnoise(q * 1.3) * 0.45 + vnoise(q * 3.3 + 5.0) * 0.3, w1);
+    if (much > -0.28) {
+      tiny = mix(vnoise(q2 * 9.0), vnoise(q * 9.0), w1);
+      float see = clamp(2.0 - px * 250.0, 0.0, 1.0), grit = see > 0.0 ? (vnoise(q * 110.0) - 0.5) * see : 0.0;
+      foam = smoothstep(-0.13, 0.2, much - tiny * 0.25 + grit * 0.3) * mix(0.45, 1.0, smoothstep(0.1, 0.8, fm.x + front));
+    }
     if (foam > 0.01) {
       vec2 n = vec2(0.0);
       float sh = 0.0, m = 0.0;
