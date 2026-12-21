@@ -152,6 +152,20 @@ void main() {
     o = vec4(finish(col, P), 1.0);
     return;
   }
+  // Half way over to the view from afar. Asked for here, while the formulas still hold the land and the sea at p: refraction
+  // moves on to another place, and they would have to work out this one again
+  vec3 farCol = vec3(0.0);
+  float farIce = -1.0;
+  if (farK > 0.0) {
+    vec3 at;
+    float cold = coldUp;
+    iceClear = -1.0;
+    farCol = planetFar(p, at);
+    farIce = iceClear;
+    iceClear = 0.0;
+    coldUp = cold;
+  }
+
   // the water's edge: a rounded front on a wavy line just before the depth reaches zero. rs: metres in from that line
   // where it ends, the water's depth jumps from a film to nothing between two cells, which would draw the cells as steps: take
   // the edge from a depth smoothed over them
@@ -312,10 +326,8 @@ void main() {
     }
     col = mix(dryCol, col, inside);
   }
-  if (farK > 0.0) {
-    vec3 at;
-    col = mix(col, planetFar(p, at), farK);
-  }
+  if (farK > 0.0) col = mix(col, farCol, farK);
+  if (farIce >= 0.0) iceClear = farIce;
   // how wet the sand is, for what it mirrors (upscale.comp)
   o = vec4(finish(col, P), inside > 0.5     ? 0.8
                            : iceClear > 0.0 ? 1.0 - 0.07 * iceClear
