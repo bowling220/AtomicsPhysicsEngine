@@ -94,6 +94,13 @@ float wetSand(vec2 p) {
   return smoothstep(0.3, 0.0, m.y + m.z);
 }
 
+// is x above 0 (it is never below) at any of the four pixels that are shaded together? They all get the same answer, so what
+// depends on it may still take differences between them
+bool anyOfFour(float x) {
+  x += abs(dFdxFine(x));
+  return x + abs(dFdyFine(x)) > 0.0;
+}
+
 void main() {
   vec2 p = vP, ax = dFdx(vR), ay = dFdy(vR);
   px = max(sqrt(abs(ax.x * ay.y - ax.y * ay.x)), 0.35 * max(length(ax), length(ay)));
@@ -145,22 +152,6 @@ void main() {
     o = vec4(finish(col, P), 1.0);
     return;
   }
-  // q, q2: position in the water's two drifting frames
-  vec4 fm = inWin(p) ? bil(pc.g.F[pc.f], p) : vec4(seaHere(p).foam, 0.0, 0.0, 0.0);
-  vec2 q = p - fm.yz, q2 = q, age = driftAge(pc.t);
-  if (inWin(p)) {
-    vec2 u = p / DX - 0.5;
-    ivec2 i = ivec2(floor(u));
-    vec2 t = u - vec2(i);
-    V4 b = pc.g.F[pc.f];
-    const int O = NX * NZ;
-    q2 = p + 37.0 -
-         mix(mix(b.d[O + idx(i)].xy, b.d[O + idx(i + ivec2(1, 0))].xy, t.x),
-             mix(b.d[O + idx(i + ivec2(0, 1))].xy, b.d[O + idx(i + ivec2(1, 1))].xy, t.x), t.y);
-  }
-
-  vec2 qx = dFdx(q), qy = dFdy(q), q2x = dFdx(q2), q2y = dFdy(q2);
-
   // the water's edge: a rounded front on a wavy line just before the depth reaches zero. rs: metres in from that line
   // where it ends, the water's depth jumps from a film to nothing between two cells, which would draw the cells as steps: take
   // the edge from a depth smoothed over them
@@ -173,11 +164,32 @@ void main() {
     hs = 0.25 * (a + b + c + d);
     if (hs > 0.0) dhs = vec2(b + d - a - c, c + d - a - b) / (4.0 * e);
   }
-  float near = smoothstep(40.0, 20.0, dist), E = hs - 0.0015 - near * (0.005 * vnoise(p * 1.9 + 11.0) + 0.0015 * vnoise(p * 9.0));
+  // dry land all round: nothing of the water is asked for
+  bool water = anyOfFour(max(h, hs));
+  float near = smoothstep(40.0, 20.0, dist), rs = -1.0;
   vec2 dh = dhs;
-  float gl = max(length(dh), 0.015), rs = E / gl, soft = clamp(fwidth(rs) * 0.7, 0.7 * px, 4.0 * pxLong),
-        inside = hs > 0.0 ? smoothstep(-soft, soft, rs) : 0.0;
+  float gl = max(length(dh), 0.015);
+  if (water) rs = (hs - 0.0015 - near * (0.005 * vnoise(p * 1.9 + 11.0) + 0.0015 * vnoise(p * 9.0))) / gl;
+  float soft = clamp(fwidth(rs) * 0.7, 0.7 * px, 4.0 * pxLong), inside = hs > 0.0 ? smoothstep(-soft, soft, rs) : 0.0;
   vec2 outw = -dh / gl;
+  // q, q2: position in the water's two drifting frames
+  vec4 fm = vec4(0.0);
+  vec2 q = p, q2 = p, age = driftAge(pc.t);
+  if (water) {
+    fm = inWin(p) ? bil(pc.g.F[pc.f], p) : vec4(seaHere(p).foam, 0.0, 0.0, 0.0);
+    q2 = q = p - fm.yz;
+    if (inWin(p)) {
+      vec2 u = p / DX - 0.5;
+      ivec2 i = ivec2(floor(u));
+      vec2 t = u - vec2(i);
+      V4 b = pc.g.F[pc.f];
+      const int O = NX * NZ;
+      q2 = p + 37.0 -
+           mix(mix(b.d[O + idx(i)].xy, b.d[O + idx(i + ivec2(1, 0))].xy, t.x),
+               mix(b.d[O + idx(i + ivec2(0, 1))].xy, b.d[O + idx(i + ivec2(1, 1))].xy, t.x), t.y);
+    }
+  }
+  vec2 qx = dFdx(q), qy = dFdy(q), q2x = dFdx(q2), q2y = dFdy(q2);
   // where there is water: its surface, and the place on the sand that shows through it
   vec2 rg = vec2(0.0), sl = vec2(0.0), pb = p;
   vec3 N = vec3(0, 1, 0), T = -V;
