@@ -115,19 +115,18 @@ vec4 broadLit() {
   if (vL.x == 0) {
     float fine = clamp(1.5 - px / 0.004, 0.0, 1.0), seen = clamp(1.5 - px / 0.02, 0.0, 1.0);
     vec3 q = vec3(vW.xyz);
-    float broad = n3(q * 3.0), bands = n3(vec3(q.x * 5.0, q.y * 46.0, q.z * 5.0)),
-          cracks = n3(vec3(q.x * 34.0, q.y * 6.0, q.z * 34.0)), h;
+    float broad = n3(q * 3.0), h;
     // cherry: dark satin skin with pale level stripes
     if (style == 0) {
       alb = mix(vec3(0.085, 0.055, 0.045), vec3(0.175, 0.125, 0.105), broad);
-      h = smoothstep(0.60, 0.78, bands);
+      h = smoothstep(0.60, 0.78, n3(vec3(q.x * 5.0, q.y * 46.0, q.z * 5.0)));
       alb = mix(alb, vec3(0.30, 0.22, 0.17), 0.55 * h * seen);
       shine = 0.12;
     }
     // birch
     else if (style == 4) {
       alb = mix(vec3(0.43, 0.40, 0.35), vec3(0.62, 0.60, 0.56), 0.6 * broad + 0.4 * n3(q * vec3(9.0, 30.0, 9.0)));
-      alb *= 1.0 - 0.42 * seen * smoothstep(0.64, 0.74, n3(q * vec3(16.0, 125.0, 16.0)));
+      if (seen > 0.0) alb *= 1.0 - 0.42 * seen * smoothstep(0.64, 0.74, n3(q * vec3(16.0, 125.0, 16.0)));
       h = smoothstep(0.64, 0.70, 0.75 * n3(vec3(q.x * 7.0, q.y * 24.0, q.z * 7.0) + 5.0) + 0.25 * n3(q * 60.0));
       float foot_ = smoothstep(1.4, 0.1, vP.y - vH.w);
       h = max(h, smoothstep(0.50, 0.62, 0.55 * foot_ + 0.45 * n3(q * vec3(26.0, 9.0, 26.0))));
@@ -165,8 +164,8 @@ vec4 broadLit() {
         q += at;
         w += at * squash;
       }
-      float big = barkPlates(w, id), grain = 0.6 * n3(q * vec3(95.0, 21.0, 95.0)) + 0.4 * n3(q * vec3(210.0, 90.0, 210.0) + 9.0),
-            see = clamp(1.6 - px / 0.010, 0.0, 1.0);
+      float big = barkPlates(w, id), grain = 0.5, see = clamp(1.6 - px / 0.010, 0.0, 1.0);
+      if (see > 0.0) grain = 0.6 * n3(q * vec3(95.0, 21.0, 95.0)) + 0.4 * n3(q * vec3(210.0, 90.0, 210.0) + 9.0);
       h = mix(0.48, big * (0.50 + 0.50 * grain), see);
       // grey green lichen
       vec3 low = fir ? vec3(0.038, 0.024, 0.018) : vec3(0.026, 0.021, 0.017),
@@ -185,8 +184,8 @@ vec4 broadLit() {
         N = normalize(mix(N, normalize(bumped(N, vP, 0.0026 * grain) - t1 * g.x - t2 * g.y), see));
       }
     }
-    alb *= mix(1.0, 0.75 + 0.5 * n3(q * 140.0), fine);
-    if (style < 2 || style == 4 || style == 7 || style == 8)
+    if (fine > 0.0) alb *= mix(1.0, 0.75 + 0.5 * n3(q * 140.0), fine);
+    if (seen > 0.0 && (style < 2 || style == 4 || style == 7 || style == 8))
       N = normalize(N + 0.45 * seen *
                             (vec3(n3(q * vec3(30.0, 9.0, 30.0)), n3(q * vec3(30.0, 9.0, 30.0) + 7.0),
                                   n3(q * vec3(30.0, 9.0, 30.0) + 13.0)) -
@@ -197,10 +196,12 @@ vec4 broadLit() {
             boot = smoothstep(1.5, 0.05, up),
             side = smoothstep(0.0, 0.8, dot(normalize(vN), vec3(0.48, 0.12, 0.87))) * smoothstep(8.0, 2.5, up);
       vec3 x = vec3(vP.x, up, vP.z);
-      float want = clamp(damp * (0.85 * boot + 0.62 * side + 0.35 * smoothstep(0.45, 0.95, N.y)) +
-                             (0.55 * (n3(x * 2.6) - 0.5) + 0.35 * (n3(x * 9.0) - 0.5)) * damp,
-                         0.0, 1.0) *
-                   smoothstep(0.05, 0.2, damp) * smoothstep(0.06, 0.04, px);
+      // where it cannot grow the noise of its edge is not asked for
+      float want = damp <= 0.05 ? 0.0
+                                : clamp(damp * (0.85 * boot + 0.62 * side + 0.35 * smoothstep(0.45, 0.95, N.y)) +
+                                            (0.55 * (n3(x * 2.6) - 0.5) + 0.35 * (n3(x * 9.0) - 0.5)) * damp,
+                                        0.0, 1.0) *
+                                      smoothstep(0.05, 0.2, damp) * smoothstep(0.06, 0.04, px);
       want = mix(want, want * want * 1.1, 1.0 - boot);
       if (want > 0.01) {
         gritSun = S;
