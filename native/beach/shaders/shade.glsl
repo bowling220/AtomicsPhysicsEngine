@@ -689,7 +689,8 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {  // s: from sandAt(); depth:
   }
   if (!LUNA && up_ > (WORN ? 8.0 : 18.0) && PL.alt < 4000.0) {
     earthHere(p);
-    float r = cragOf(up_, length(chartSlope(eHere.mg)) + 0.25 * (vnoise(p * 0.35) - 0.5));
+    // too gentle a slope for rock wherever the noise puts the edge
+    float grade = length(chartSlope(eHere.mg)), r = grade < 0.29 ? 0.0 : cragOf(up_, grade + 0.25 * (vnoise(p * 0.35) - 0.5));
     if (inWin(p)) r *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w);
     if (r > 0.0) {
       float lie = snow * smoothstep(0.35, 0.75, N.y + 0.5 * (vnoise(p * 1.1) - 0.5));
@@ -700,15 +701,16 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {  // s: from sandAt(); depth:
       else {
         earthFine(p);
         vec3 c, Nr = normalize(vec3(-s.y, 1.0, -s.z));
-        float o;
-        strataAt(eDl, footG, eHere, length(chartSlope(eHere.mg)), c, c);
+        // of strataAt only this is wanted
+        float o, sb = seen(O_BROAD, footG);
+        eBroad = sb > 0.0 ? planetNoise(O_BROAD, eDl).x * sb : 0.0;
         rockFace(eDl, normalize(PL.N + eDl), up_, footG, Nr, c, o);
         float fine_ = clamp(1.6 - px * 16.0, 0.0, 1.0);
         if (fine_ > 0.0) {
           vec3 x = vec3(p.x, 1.5 * up_, p.y);
           float i1, e1, f2 = clamp(1.5 - px * 60.0, 0.0, 1.0);
-          vec4 m1 = blocks(ivec3(0), x / 0.36, 0x51u, i1, e1), m2 = latNoise(ivec3(0), x / 0.07, 1.0, 0x52u),
-               m3 = latNoise(ivec3(0), x / 0.8, 1.0, 0x53u);
+          vec4 m1 = blocks(ivec3(0), x / 0.36, 0x51u, i1, e1),
+               m2 = f2 > 0.0 ? latNoise(ivec3(0), x / 0.07, 1.0, 0x52u) : vec4(0.0), m3 = latNoise(ivec3(0), x / 0.8, 1.0, 0x53u);
           vec3 gm = 0.22 * m1.yzw + 0.12 * f2 * m2.yzw + 0.10 * m3.yzw;
           Nr = normalize(Nr - fine_ * (gm - Nr * dot(Nr, gm)));
           // hand-sized breaks and grains, close up
