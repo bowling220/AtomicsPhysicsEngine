@@ -1,5 +1,5 @@
 // Everything the Esc menu can change. Each setting is one number with a range and, if it costs frames, a value for each of the
-// six quality levels. Kept in saves\settings.txt as "key value" lines. beachmap.cpp hands them to the shaders in Globals::opt.
+// six quality levels. Kept in saves\settings.txt as "key value" lines. menu.inc hands them to the shaders in Globals::opt.
 #pragma once
 
 struct Settings {

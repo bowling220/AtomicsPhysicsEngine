@@ -371,3 +371,7 @@ private:
     }
   }
 };
+
+static Recorder filmer;
+static FilmPlace filmPlace;
+static bool filmAsked = false;  // the button was pressed: the next frame starts the film

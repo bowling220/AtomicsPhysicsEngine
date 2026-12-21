@@ -1,7 +1,7 @@
-// The dive (dive.h) as a part of struct Game: which thing you point at, the keys, the numbers for the card and the words on screen.
-Dive dive;
+// The dive (dive.h) as a part of struct Game (game.h): which thing you point at, the keys, the numbers for the card and the
+// words on screen.
 
-void diveInto() {
+void Game::diveInto() {
   const float* hit = beach.stateAt(18);
   const int slot = (int)beach.stateAt(19)[3] - 1;
   if (hit[3] != 3 || slot < 0 || beach.stateAt(22)[0] > 6) {
@@ -22,7 +22,7 @@ void diveInto() {
   pitch = std::clamp(pitch, -1.1f, -0.35f);
 }
 
-void diveOn(float dt) {  // instead of control() for as long as you are inside
+void Game::diveOn(float dt) {  // instead of control() for as long as you are inside
   const float turn = 0.0022f * set_[Settings::MOUSE];
   yaw -= in.dx * turn;
   pitch = std::clamp(pitch - in.dy * turn * (set_.on(Settings::INVERT) ? -1 : 1), -1.45f, -0.12f);
@@ -36,7 +36,7 @@ void diveOn(float dt) {  // instead of control() for as long as you are inside
   memset(in.hit, 0, sizeof in.hit);
 }
 
-void diveNumbers(Globals& g) {
+void Game::diveNumbers(Globals& g) {
   beach.inside = { dive.on, (float)dive.depth, dive.seconds, (int)dive.kind };
   if (!dive.on) return;
   if (!dive.still()) g.jit[0] = g.jit[1] = g.wasP[3] = 0;  // while it moves, no frame fits the one before
@@ -44,7 +44,7 @@ void diveNumbers(Globals& g) {
   g.opt[1][2] = g.opt[2][0] = g.opt[2][2] = g.opt[3][0] = g.opt[9][0] = 0;
 }
 
-void diveWords(int W, int H) {
+void Game::diveWords(int W, int H) {
   const std::string size = dive.size();
   const char *where = dive.where(), *keys = "W or LMB: deeper   S or RMB: back   mouse: turn   Y: out";
   float y = H - 3 * ui.lineH - 38.f;

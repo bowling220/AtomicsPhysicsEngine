@@ -1,201 +1,8 @@
 // The powers: what each of them is called, what it does when you use it, and everything that goes on afterwards. Part of struct
-// Game (beachmap.cpp). The card does the work (shaders/power.comp, powers.glsl, fx.frag); here is only what starts where, and
-// when it ends. as in powers.glsl and fx.vert
-enum Kind {
-  HOLE = 1,
-  TORNADO,
-  PULLED,
-  FLOATS,
-  FLIPPED,
-  SHIELD,
-  WHIRL,
-  PARTING,
-  GEYSER,
-  VOLCANO,
-  HILL,
-  PIT,
-  FLOOD,
-  DRAIN,
-  QUAKE,
-  PUSH,
-  FIREBALL = 20,
-  SHELL,
-  BEAM,
-  BOLT,
-  METEOR,
-  MUSHROOM,
-  SPARK
-};
+// Game (game.h). The card does the work (shaders/power.comp, powers.glsl, fx.frag); here is only what starts where, and
+// when it ends.
 
-enum Power {
-  CANBOMB,
-  CRATEBOMB,
-  CLUSTER,
-  IMPLODE,
-  NUKE,
-  DEPTHS,
-  AIRSTRIKE,
-  ONEMETEOR,
-  SHOWER,
-  THUNDER,
-  ORBITAL,
-  LASER,
-  CHISEL,
-  AXE,
-  HAMMER,
-  CANNON,
-  GROW,
-  SHRINK,
-  TRACTOR,
-  SHOVE,
-  BLACKHOLE,
-  TWISTER,
-  ZEROG,
-  FLIPG,
-  DOME,
-  SHAKEN,
-  RAISE,
-  SINK,
-  ERUPT,
-  SPOUT,
-  FLOODED,
-  DRAINED,
-  SPIN,
-  PART,
-  TSUNAMI,
-  LEAP,
-  ROCKETJUMP,
-  FREEZE,
-  SLOW,
-  BLOWUP,
-  PUTBACK,
-  CAMPFIRE,
-  PLANCKDIVE,
-  POWERS
-};
-
-struct PowerName {
-  const char *group, *name, *what;
-};
-
-static constexpr PowerName POWER[POWERS] = {
-  { "Bombs", "Can bomb", "Throw a can that goes off after 2 seconds." },
-  { "Bombs", "Crate bomb", "Throw a crate that goes off after 5 seconds, twice as hard." },
-  { "Bombs", "Cluster bomb", "A ball that bursts into eight smaller blasts." },
-  { "Bombs", "Implosion", "Pulls everything together, then blows it apart." },
-  { "Bombs", "Nuke", "A crater 20 m wide. Stand well back." },
-  { "Bombs", "Depth charge", "Throw it in the water: it goes off on the bottom." },
-  { "From above", "Air strike", "Nine bombs in a row, away from you." },
-  { "From above", "Meteor", "One burning rock, where you look." },
-  { "From above", "Meteor shower", "Sixteen of them in ten seconds." },
-  { "From above", "Lightning", "A stroke where you look." },
-  { "From above", "Orbital beam", "A beam from orbit that bores into the ground." },
-  { "Hands", "Laser eyes",
-    "Hold: burns lines into rock and ground and sets wood, trees and grass on fire. L works at any time. Wheel: width." },
-  { "Hands", "Chisel", "Hold: cuts into rock and ground within reach. Wheel: width." },
-  { "Hands", "Axe", "Hold: chops palms. They fall where the notch and their own lean take them. Chop the trunk into logs." },
-  { "Hands", "Hammer", "Breaks rocks and crates into pieces you can pick up." },
-  { "Hands", "Rock cannon", "Hold: a stream of fast rocks." },
-  { "Hands", "Grow ray", "Hold on a rock, crate, ball or can." },
-  { "Hands", "Shrink ray", "Hold on a rock, crate, ball or can." },
-  { "Hands", "Tractor beam", "Hold: loose things come and hang in front of you." },
-  { "Hands", "Force push", "Knocks everything in front of you away." },
-  { "Fields", "Black hole", "Swallows sand, water and things for 14 seconds." },
-  { "Fields", "Tornado", "Wanders off and takes loose things along." },
-  { "Fields", "Zero gravity", "A bubble where nothing weighs anything." },
-  { "Fields", "Flip gravity", "A bubble where things fall up." },
-  { "Fields", "Shield dome", "Keeps rocks, sand and water away from you." },
-  { "Ground", "Earthquake", "Shakes the ground for 8 seconds." },
-  { "Ground", "Raise hill", "Pushes the ground up where you look." },
-  { "Ground", "Sinkhole", "Lets the ground fall in where you look." },
-  { "Ground", "Volcano", "Grows a cone and throws hot rock for 30 seconds." },
-  { "Ground", "Geyser", "Water shoots up where you look." },
-  { "Water", "Flood", "Pours water over the place you look at." },
-  { "Water", "Drain", "Takes the water away where you look." },
-  { "Water", "Whirlpool", "Look at the water." },
-  { "Water", "Part the sea", "Opens a way through the water in front of you." },
-  { "Water", "Giant wave", "The same wave as in the Showcase." },
-  { "You, time", "Super jump", "About 10 m high on the planet." },
-  { "You, time", "Rocket jump", "A blast under your feet." },
-  { "You, time", "Freeze time", "Stops everything but you. Use it again to go on." },
-  { "You, time", "Slow motion", "One fifth of the speed. Use it again to go back." },
-  { "Sky", "Blow up", "The moon, or the planet when you are on the moon. Look at it. J does the same." },
-  { "Sky", "Put it back", "Runs the explosion backwards." },
-  { "Fire", "Campfire", "Stones, wood and a fire, where you look. What you throw in burns too." },
-  { "Voxels", "Planck dive",
-    "Look at a rock, crate, stick, can, bucket or ice and shrink into it, down to 1.6e-35 m." }
-};
-
-// c: a direction or far end. v: metres per second. blow: how hard it blows up at its end (meteors)
-struct Effect {
-  int kind;
-  Vec3 p;
-  float R, S, age, life;
-  Vec3 c, v;
-  float seed, blow;
-};
-
-std::vector<Effect> fx;
-
-struct Fuse {
-  int slot, what;
-  double at;
-  float strength;
-};
-
-std::vector<Fuse> fuses;
-int power = LASER;
-bool using_ = false, etching = false, frozen = false, cutOnce = false, tractor = false, rayOn = false, bubble = false,
-     bubbled = false;
-// deed: Globals::act
-float slowTo = 1, etchMode = 0, deed[4] = {}, shotIn = 0, swingIn = 0, toldFor = 0, shakeFor = 0, rumble = 0, picked = 0,
-      floatIn = 0;
-char told[140] = {};
-Effect ray{};
-
-void tell(const char* s, float t = 4) {
-  snprintf(told, sizeof told, "%s", s);
-  toldFor = t;
-}
-
-float timeRate() const { return frozen ? 0.f : speedOfTime * slowTo; }
-
-void start(int kind, Vec3 p, float R, float S, float life, Vec3 c = {}, Vec3 v = {}, float blow = 0, float wait = 0) {
-  if (fx.size() >= 60) fx.erase(fx.begin());
-  fx.push_back({ kind, p, R, S, -wait, life, c, v, any(0, 1), blow });
-}
-
-void later(Job j) {
-  jobs.insert(std::upper_bound(jobs.begin(), jobs.end(), j, [](const Job& a, const Job& b) { return a.at < b.at; }), j);
-}
-
-void blastAfter(float wait, Vec3 p, float strength) { later({ beach.simTime + wait, 0, strength, p, {}, false }); }
-
-void jerk(float k) { jolt = std::min(1.5f, jolt + k * set_[Settings::SHAKE]); }
-
-float loud() const { return mute ? 0.f : set_[Settings::VOLUME]; }
-
-float groundAt(float x, float z) const {
-  return float(std::max(planet::height(W.chart.dir(x, z)), planet::body ? -1e9 : 0.0) - W.datum);
-}
-
-bool playable() const { return beach.live() && (beach.liveFrames > 4); }
-
-// the place in the window that you point at, else one on the ground in front of you
-Vec3 spot(float ahead = 9, float most = 18) const {
-  const float* s = beach.stateAt(18);
-  if (s[3] > 0.5f && std::hypot(s[0] - eye.x, s[2] - eye.z) < most) return { s[0], s[1], s[2] };
-  if (bubble) return add(eye, fwd(), ahead);
-  const float x = eye.x + std::sin(yaw) * ahead, z = eye.z + std::cos(yaw) * ahead;
-  return { x, groundAt(x, z), z };
-}
-
-// ---- fire. The card burns the ground and what lies about (shaders/fire.comp); the standing trees burn here, for they are known
-// here
-float fireFor = 0, spreadIn = 0;
-bool scorched = false;
-
-void ignite(const planet::Wood::Tree* t, float q) {
+void Game::ignite(const planet::Wood::Tree* t, float q) {
   if (!t || t->kind < 24 || t->kind > 33) return;
   auto& w = W.wood;
   auto it = w.burns.find({ t->face, t->i, t->j });
@@ -219,7 +26,7 @@ void ignite(const planet::Wood::Tree* t, float q) {
   }
 }
 
-void burn(float dt, float rain) {  // once a frame. dt: seconds of the world
+void Game::burn(float dt, float rain) {  // once a frame. dt: seconds of the world
   auto& w = W.wood;
   auto& pg = beach.pg;
   const float* s = beach.stateAt(18);
@@ -323,24 +130,13 @@ void burn(float dt, float rain) {  // once a frame. dt: seconds of the world
   }
 }
 
-// ---- ice. Every blow makes cracks, hard ones a hole; the shape of both is worked out from the place, the seed and the size
-// (shaders/icecrack.glsl)
-struct Blow {
-  planet::D3 n;
-  float E = 0, reach = 0, goal = 0, hole = 0, was = 0, seed = 0, born = 0, broke = -9;
-  bool due = false;
-};
-
-std::vector<Blow> blows;
-float iceSeen = 0;
-
-bool onIce(float x, float z) const {
+bool Game::onIce(float x, float z) const {
   if (planet::body) return false;
   const planet::D3 n = W.chart.dir(x, z);
   return planet::clime(n).cold > 0.2 && std::fabs(planet::height(n) - planet::ICE) < 1e-3;
 }
 
-void iceBlow(float x, float z, float E, float hole = 0) {  // E: joule
+void Game::iceBlow(float x, float z, float E, float hole) {  // E: joule
   if (!onIce(x, z)) return;
   const planet::D3 n = W.chart.dir(x, z);
   Blow* b = nullptr;
@@ -370,7 +166,7 @@ void iceBlow(float x, float z, float E, float hole = 0) {  // E: joule
   }
 }
 
-void iceStep(float dt) {
+void Game::iceStep(float dt) {
   auto& pg = beach.pg;
   memset(pg.ice, 0, sizeof pg.ice);
   memset(pg.ices, 0, sizeof pg.ices);
@@ -420,7 +216,7 @@ void iceStep(float dt) {
 }
 
 // what you see of a blast, and the trees it takes
-void blastSeen(Vec3 p, float s) {
+void Game::blastSeen(Vec3 p, float s) {
   const float R = 1.15f * std::pow(s, 0.6f);
   if (p.y < float(planet::ICE - W.datum) + 1.5f * R) iceBlow(p.x, p.z, 5000 * s, 0.85f * R);
   fellTrees(p, R);
@@ -435,26 +231,14 @@ void blastSeen(Vec3 p, float s) {
   if (s > 0.8f) start(SHELL, { p.x, p.y + 0.3f, p.z }, 0.6f * R, 1, 0.35f + 0.05f * R);
 }
 
-// palms that come down, one a frame
-struct Fell {
-  std::array<int, 3> who;
-  float at, side, kick;
-};
-
-std::vector<Fell> falling;
-
-const planet::Wood::Tree* palmAt(int place) const {
+const planet::Wood::Tree* Game::palmAt(int place) const {
   const auto& w = W.wood;
   if (place < 0 || place >= (int)w.placed.size() || w.placed[place] < 0) return nullptr;
   const auto& t = w.t[w.placed[place]];
   return t.kind >= 24 ? &t : nullptr;
 }
 
-// driftwood you look at becomes a thing that can be moved, cut and burnt. kick: less than 0 for a blow of the axe, else how fast
-// it flies off
-int driftLook = 0;
-
-bool touchDrift(float kick) {
+bool Game::touchDrift(float kick) {
   const float* s = beach.stateAt(23);
   const auto* t = s[0] > 0.5f ? palmAt(int(s[0]) - 1) : nullptr;
   if (!t || t->kind != 36) return false;
@@ -467,7 +251,7 @@ bool touchDrift(float kick) {
 }
 
 // one blow of the axe: into the palm you look at, else into what lies there
-void swing() {
+void Game::swing() {
   const float* s = beach.stateAt(23);
   const auto* t = s[0] > 0.5f && s[3] < 2.6f ? palmAt(int(s[0]) - 1) : nullptr;
   jerk(0.05f);
@@ -503,7 +287,7 @@ void swing() {
   }
 }
 
-void fallNext() {  // once a frame, when no other deed is done in it
+void Game::fallNext() {  // once a frame, when no other deed is done in it
   if (deed[0] == 0 && !planet::body && !bubble && playable()) {
     // driftwood you reach for, burn or walk into
     if (beach.stateAt(18)[3] == 6 && (etchMode == 2 || power != AXE && power != HAMMER && in.left && beach.stateAt(23)[3] < 4))
@@ -556,7 +340,7 @@ void fallNext() {  // once a frame, when no other deed is done in it
     }
 }
 
-void fellTrees(Vec3 p, float R) {
+void Game::fellTrees(Vec3 p, float R) {
   if (planet::body || R < 0.9f) return;
   const planet::D3 n = W.chart.dir(p.x, p.z);
   const double r = 1.7 * R / planet::R;
@@ -590,25 +374,22 @@ void fellTrees(Vec3 p, float R) {
     }
 }
 
-void meteor(Vec3 to, float strength, float R, float wait, Vec3 from = { 30, 62, 22 }) {
+void Game::meteor(Vec3 to, float strength, float R, float wait, Vec3 from) {
   const float l = std::sqrt(from.x * from.x + from.y * from.y + from.z * from.z), T = std::max(0.2f, l / 48);
   start(METEOR, add(to, from), R, strength, T, {}, { -from.x / T, -from.y / T, -from.z / T }, strength, wait);
 }
 
-void bomb(int type, float size, float speed, int what, float after, float strength) {
+void Game::bomb(int type, float size, float speed, int what, float after, float strength) {
   if (spawn[3] != 0) return;
   toss(type, size, speed);
   fuses.push_back({ slot, what, beach.simTime + after, strength });
 }
 
-void poured_() {
+void Game::poured_() {
   if (planet::body) beach.wetMoon = true;
 }
 
-// ---- a sandbox far out in space: a small piece of the world is opened round you, without ground and without weight
-double bubbleAt = 0;
-
-void openBubble() {
+void Game::openBubble() {
   if (bubble || !deep() || beach.live()) return;
   bubble = true;
   bubbleAt = eye.y + W.datum;
@@ -616,22 +397,7 @@ void openBubble() {
   tell("You float. The sandbox works here: RMB makes a ball of your material, R B C V X Z throw things. F flies on.", 9);
 }
 
-// ---- the other body blown up. Each remembers when; its picture is worked out from that in sky.frag
-struct Lost {
-  bool on = false, back = false;
-  float age = 0, seed = 0;
-  int said = 0;
-};
-
-Lost lost[2];
-static constexpr float SPLIT = 1.6f;
-static constexpr int FALLING = 5;
-float skyFlash = 0;
-double arrives = -1;
-
-bool gone() const { return lost[1 - planet::body].on; }
-
-float offTarget() const {
+float Game::offTarget() const {
   const planet::D3 o = other();
   const Frame3 q = frame3();
   const double l = std::sqrt(planet::dot(o, o));
@@ -639,7 +405,7 @@ float offTarget() const {
                std::asin(std::min(1.0, (planet::body ? planet::RPLANET : planet::RMOON) / l)));
 }
 
-void blowUp() {
+void Game::blowUp() {
   const char* n = planet::body ? "planet" : "moon";
   char t[140];
   Lost& l = lost[1 - planet::body];
@@ -662,7 +428,7 @@ void blowUp() {
   sound.boom = 0.5f * loud();
 }
 
-void debris(Lost& l, float dt) {
+void Game::debris(Lost& l, float dt) {
   const float was = l.age;
   if (l.back) {
     l.age = std::min(l.age, 30.f) - 5 * dt;
@@ -714,7 +480,7 @@ void debris(Lost& l, float dt) {
 }
 
 // ---- using one. press: the key has just gone down
-void use(int P, bool press, float dt) {
+void Game::use(int P, bool press, float dt) {
   switch (P) {  // these work anywhere
     case BLOWUP:
       if (press) blowUp();
@@ -913,7 +679,7 @@ void use(int P, bool press, float dt) {
 }
 
 // once a frame: keys, fuses, and everything that flies or burns out
-void powers(float dt) {
+void Game::powers(float dt) {
   etchMode = 0;
   tractor = rayOn = false;
   deed[0] = 0;
@@ -999,7 +765,7 @@ void powers(float dt) {
 }
 
 // ---- for the card: those that act first, then what is only seen
-void powerNumbers(Globals& g, float dt) {
+void Game::powerNumbers(Globals& g, float dt) {
   std::vector<Effect> list;
   const Vec3 d = fwd(), r = right(), u = cross(r, d);
   const float* s = beach.stateAt(18);
@@ -1061,7 +827,7 @@ void powerNumbers(Globals& g, float dt) {
 }
 
 // ---- the page of the Esc menu (Tab opens it), and what the screen says about powers
-void powerPage() {
+void Game::powerPage() {
   const int bw = 100;
   auto row = [&] {
     ui.cx = ui.cx0();
@@ -1093,7 +859,7 @@ void powerPage() {
   ui.label("L: laser eyes   J: blow up what is in the sky   Tab: this list");
 }
 
-void powerPanels(int w, int h) {
+void Game::powerPanels(int w, int h) {
   if (toldFor > 0) {
     const float x = (w - ui.textW(told)) / 2.f, y = h * 0.16f;
     ui.chip(x - 10, y - 5, ui.textW(told) + 20.f, ui.lineH + 10.f, 0.75f);

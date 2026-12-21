@@ -1,0 +1,304 @@
+// Moving about: the keys and the mouse, walking, jumping and flying near the ground. Further out it is space.inc. Part
+// of struct Game (game.h).
+
+void Game::control(float dt) {
+  if (dive.on && !menuOpen && !in.hit[VK_ESCAPE]) {
+    diveOn(dt);
+    return;
+  }
+  if (in.hit[VK_ESCAPE]) {
+    in.hit[VK_ESCAPE] = false;
+    setMenu(!menuOpen);
+  }
+  if (in.hit[VK_TAB] && !editing) {
+    in.hit[VK_TAB] = false;
+    const bool on = !menuOpen;
+    menuPage = Settings::POWERPAGE;
+    setMenu(on);
+  }
+  stretchOrb(dt);
+  jolt *= std::exp(-4.5f * dt);
+  play();
+  if (menuOpen) {
+    ui.wheel += (int)std::lround(in.wheel);
+    in.wheel = in.dx = in.dy = 0;
+    in.left = in.right = false;
+    memset(in.key, 0, sizeof in.key);
+    memset(in.hit, 0, sizeof in.hit);
+  }
+  {
+    const float d = set_[Settings::DAYSPEED];
+    if (d > 0) sunAngle += d * 0.021f * dt;
+  }
+  hint -= dt;
+  note -= dt;
+  if (in.hit[VK_DELETE] && bubble) tell("The editor needs ground. The keys work here.");
+  else if (in.hit[VK_DELETE] && (beach.live() || editing)) setEdit(!editing);
+  if (editing) {
+    ui.wheel += (int)std::lround(in.wheel);
+    in.wheel = 0;
+  }
+  weather(dt);
+  powers(dt);
+  if (in.hit['F'] && !editing) {
+    if (bubble) {
+      bubble = false;
+      tell("You fly on", 2);
+    } else {
+      fly = !fly;
+      airborne = false;
+    }
+  }
+  if (inSpace && !bubble && !editing) {
+    bool want = in.right;
+    for (char k : { 'R', 'B', 'C', 'V', 'X', 'Z' }) want = want || in.hit[k];
+    if (want) openBubble();
+  }
+  if (in.hit['K'] && !editing) {
+    set_.v[Settings::WEATHER] = float(((int)set_[Settings::WEATHER] + 1) % 5);
+    set_.dirty = true;
+    saidSky = 4;
+    if (set_[Settings::WEATHER] < 0.5f) skyFor = 60;
+  }
+  if (in.hit[VK_SPACE] && !fly && !editing) {
+    if (!airborne) {
+      airborne = true;
+      jump = 3;
+    } else {
+      fly = true;
+      airborne = false;
+      vel.y = std::max(vel.y, jump);
+      hint = 0;
+    }
+  }
+  if (beach.live() && in.hit['G']) {
+    bigWave = (float)beach.simTime;
+    waveHigh = 1;
+  }
+  if (in.hit['P']) shot = docs + L"\\planet_screenshot.png";
+  if (in.hit['M']) {
+    capture(false);
+    wantMenu = true;
+  }
+  if (in.hit['N']) mute = !mute;
+  if (in.hit['U']) {
+    picture.set(picture.mode + 1);
+    take();
+    set_.dirty = true;
+    note = 4;
+  }
+  held = beach.stateAt(2)[0] > 0.5f;
+  if (in.hit['E'] && !editing && (!inSpace || bubble)) grab = 1;
+  if (beach.live() && in.hit['H']) {
+    Vec3 p;
+    if (looksAt(p)) boom(p, set_[Settings::BLAST]);
+  }
+  if (beach.live() && in.hit['V']) toss(4, sizes[4], 7);
+  if (beach.live() && in.hit['R']) toss(1, 0.08f + 0.16f * (float)(rand() % 100) / 100, 7);
+  if (beach.live() && in.hit['B']) toss(2, 0.19f, 7);
+  if (beach.live() && in.hit['C']) toss(3, 0.24f, 5);
+  if (beach.live() && in.hit['X']) toss(8, sizes[8], 1.5f);
+  if (beach.live() && in.hit['Z']) toss(9, sizes[9], 1.0f);
+  if (beach.live() && in.hit['T'] && !editing && (!held || beach.stateAt(2)[3] == 6)) toss(6, 0.135f, 13.0f);
+  for (int k = 0; k < 5; k++)
+    if ((in.hit['1' + k] || in.hit[VK_NUMPAD1 + k]) && !editing) {
+      stuff = k;
+      char t[80];
+      snprintf(t, sizeof t, "%s. RMB pours it, the wheel sets how much.", STUFF[k]);
+      tell(t, 2.5f);
+    }
+  // LMB: take hold of what you point at, for as long as you press: a loose thing, or a clump of the ground or the water. RMB
+  // throws it
+  const bool press = in.left && !prevL, pressR = in.right && !prevR;
+  prevL = in.left;
+  prevR = in.right;
+  // a bucket or cup in your hands: RMB tips it
+  const bool bin = held && (beach.stateAt(2)[3] == 8 || beach.stateAt(2)[3] == 9);
+  tip += (bin && in.right && !editing ? 1.f : -2.f) * dt * 1.1f;
+  tip = std::clamp(tip, 0.f, 1.f);
+  const bool stick = held && hasStick();
+  traceMode = 0.f;
+  if (!editing && stick && (in.look || testing) && !in.hit['E']) {
+    if (press && !clickHold) traceDrag = true;
+    if (!in.left) traceDrag = false;
+    if (traceDrag) traceMode = press ? 1.f : 2.f;
+  } else traceDrag = false;
+  if (stick) clickHold = false;  // LMB may pick up a stick, but the next press starts the stroke
+  if (!editing && !shovel && !stick) {
+    if (clickHold && keepOrb) {
+      if (press) keepOrb = false;
+      else if (pressR) {
+        grab = 12;
+        clickHold = keepOrb = strand = false;
+        in.right = false;
+      }
+    } else if (clickHold && !in.left) {
+      if (beach.stateAt(2)[3] != 5) grab = 11;
+      clickHold = false;
+    } else if (clickHold && pressR && !bin) {
+      grab = 12;
+      clickHold = false;
+      in.left = in.right = prevL = false;
+    } else if (held && press && !clickHold && beach.stateAt(2)[3] != 5) {
+      grab = 2;
+      in.left = false;
+    } else if (press && !held && beach.live()) {
+      grab = 10;
+      clump = (clump + 1) % 8;
+      clickHold = true;
+      morphPickup = in.key[VK_SHIFT];
+      blobShape = 0.f;
+    }
+  } else clickHold = false;
+  if (!clickHold) morphPickup = false;
+  if (morphPickup && (grab == 10 || beach.stateAt(2)[3] == 7.f)) morphWheel(in.wheel);
+  else if (fly && !editing && !beach.live()) pace = std::clamp(pace * std::pow(1.15f, in.wheel), 0.1f, 5.f);
+  else if (grab != 11 && grab != 12) brush = std::clamp(brush * std::pow(1.12f, in.wheel), 0.1f, 2.5f);
+  {
+    const float m = 0.0016f * set_[Settings::MOUSE] * std::min(1.f, tan_() / 0.58f);
+    turnX = in.dx * m;
+    turnY = -in.dy * m * (set_.on(Settings::INVERT) ? -1 : 1);
+    if (!(inSpace = deep())) {
+      yaw -= turnX;
+      pitch = std::clamp(pitch + turnY, -1.5f, 1.5f);
+      roll *= std::exp(-2.5f * dt);
+      if (std::fabs(roll) < 1e-4f) roll = 0;
+    }
+  }
+  if (in.key[VK_OEM_4]) sunAngle -= 0.25f * dt;
+  if (in.key[VK_OEM_6]) sunAngle += 0.25f * dt;
+  if (sunAngle < 0) sunAngle += 6.2831853f;
+  if (sunAngle > 6.2831853f) sunAngle -= 6.2831853f;
+  float f = float(in.key['W']) - float(in.key['S']), r = float(in.key['D']) - float(in.key['A']),
+        sp = (crouching()        ? 0.78f
+              : in.key[VK_SHIFT] ? 5.5f
+                                 : 1.8f) *
+             (fly ? 2.f : 1.f),
+        n = std::hypot(f, r);
+  Vec3 d = fwd();
+  if (n > 0) {
+    f /= n;
+    r /= n;
+  }
+  // a trunk is in the way
+  float cx = std::sin(yaw), cz = std::cos(yaw);
+  if (inSpace) spaceMove(dt, f, r);
+  else { planetMove(dt, f, r, sp); }
+  const bool low = crouching();
+  const float* gr = beach.stateAt(1);
+  if (airborne && !fly) {
+    const float g0 = !(beach.live() && beach.liveFrames > 4) ? float(std::max(planet::height(under()), -1.4) - W.datum)
+                                                             : std::max(gr[0], gr[1] - 1.48f),
+                floor_ = g0 + 1.6f;
+    jump -= grav() * dt;
+    eye.y += jump * dt;
+    if (jump <= 0 && eye.y <= floor_) {
+      if (jump < -1.5f) iceBlow(eye.x, eye.z, 12 * jump * jump);
+      eye.y = floor_;
+      airborne = false;
+      stride = 9;
+    }
+  } else if (!(beach.live() && beach.liveFrames > 4)) {
+    planetGround(dt, low);
+  } else {
+    float target = fly ? gr[0] + 0.15f : low ? gr[0] + 0.60f : std::max(gr[0] + 1.60f, gr[1] + 0.12f);
+    if (fly) eye.y = std::max(eye.y, target);
+    else eye.y += (target - eye.y) * (1.0f - std::exp(-dt * (low ? 12.0f : 9.0f)));
+  }
+  stride += fly || airborne ? 0 : std::min(n, 1.0f) * sp * dt;
+  stamp = false;
+  if (stride > (low ? 0.47f : 0.72f)) {
+    stride = 0;
+    sound.stepWet = gr[2] > 0.75f;
+    sound.step = low ? 0.24f : 0.5f;
+    leftFoot = !leftFoot;
+    stamp = true;
+  }
+  tool[0] = beach.live() && in.right && !clickHold && !held ? 2.f : 0.f;
+  floatIn -= dt;
+  if (tool[0] > 0 && bubble) {
+    tool[0] = 0;
+    if (floatIn <= 0) {
+      floatIn = 0.35f;
+      clump = (clump + 1) % 8;
+      deed[0] = 5;
+      deed[1] = std::clamp(0.18f * brush / 0.35f, 0.075f, 0.34f);
+      deed[2] = 120.f + clump;
+      deed[3] = (float)stuff;
+    }
+  }
+  if (tool[0] > 0 && stuff == 4) poured_();
+  {
+    Vec3 q = fwd();
+    aim[0] = q.x;
+    aim[1] = q.y;
+    aim[2] = q.z;
+  }
+  panels();
+  if (editing && !menuOpen) editWorld();
+  ui.end();
+  useShovel(dt);
+  in.dx = in.dy = in.wheel = 0;
+  memset(in.hit, 0, sizeof in.hit);
+}
+
+void Game::planetMove(float dt, float f, float r, float sp) {
+  const Vec3 d = fwd();
+  const float h = std::hypot(d.x, d.z), cx = std::sin(yaw), cz = std::cos(yaw);
+  Vec3 want{ (cx * f * (fly ? h : 1) - cz * r), 0, (cz * f * (fly ? h : 1) + cx * r) };
+  if (fly) {
+    const double alt = eye.y + W.datum, agl = std::max(0.0, alt - std::max(0.0, planet::height(under(), true)));
+    sp = float(std::clamp(3.6 + agl * 0.8, 3.6, 60000.0)) * (in.key[VK_SHIFT] ? 3.f : 1.f) * (beach.live() ? 1.f : pace);
+    if (editing) sp = std::min(sp, 8.f);
+    want.y = d.y * f + float(in.key[VK_SPACE]) - float(in.key[VK_CONTROL]) +
+             (editing ? float(in.key['E']) - float(in.key['Q']) : 0.f);
+  }
+  // a boulder: slide along it
+  if (!fly && beach.live() && beach.liveFrames > 4) {
+    const float* w = beach.stateAt(13);
+    const float l = std::hypot(w[0], w[1]);
+    if (l > 0.01f) {
+      const float nx = w[0] / l, nz = w[1] / l, into = std::min(0.f, want.x * nx + want.z * nz);
+      want.x -= nx * into;
+      want.z -= nz * into;
+      if (sp > 0) {
+        want.x += nx * 0.4f / sp;
+        want.z += nz * 0.4f / sp;
+      }
+    }
+  }
+  // on ice you get going slowly and slide on
+  const bool ice = !fly && beach.live() && beach.liveFrames > 4 &&
+                   std::fabs(beach.stateAt(1)[0] + W.datum - planet::ICE) < 0.004 && planet::clime(under()).cold > 0.5;
+  // a trunk is in the way
+  const float k = fly ? 1 - std::exp(-dt * 3.5f) : ice ? 1 - std::exp(-dt * 2.0f) : 1.f;
+  vel = { vel.x + (want.x * sp - vel.x) * k, vel.y + (want.y * sp - vel.y) * k, vel.z + (want.z * sp - vel.z) * k };
+  const float over = float(planet::R / (planet::R + std::max(0.0, eye.y + W.datum)));
+  eye.x += vel.x * over * dt;
+  eye.z += vel.z * over * dt;
+  if (fly) eye.y += vel.y * dt;
+  else vel.y = 0;
+  if (!fly && beach.live() && beach.liveFrames > 4) {
+    const float* t = beach.stateAt(14);
+    const float x = eye.x - t[0], z = eye.z - t[1], l = std::hypot(x, z), gap = t[2] + 0.30f - l;
+    if (t[2] > 0 && gap > 0 && l > 1e-3f) {
+      eye.x += x / l * gap;
+      eye.z += z / l * gap;
+    }
+  }
+}
+
+void Game::planetGround(float dt, bool low) {
+  // nothing is simulated here yet: the formula says where the ground is
+  const float g = float(std::max(planet::height(under()), fly ? 0.0 : -1.4) - W.datum);
+  if (fly) {
+    if (eye.y < g + 0.4f) {
+      eye.y = g + 0.4f;
+      vel.y = std::max(vel.y, 0.f);
+    }
+    return;
+  }
+  // you come down fast from high up and gently at the end
+  const float target = g + (low ? 0.6f : 1.6f), gap = target - eye.y, most = dt * std::max(8.f, std::fabs(gap) * 1.4f);
+  eye.y += std::clamp(gap * (1 - std::exp(-dt * 9.f)), -most, most);
+}

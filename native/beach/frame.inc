@@ -1,0 +1,312 @@
+// One frame: the numbers for the card, the sums, the picture and the sound. Part of struct Game (game.h).
+
+void Game::picturePart(Globals& g, double dt) {
+  const double gpu = ctx.gpuMs();
+  const bool nv = set_[Settings::UPSCALER] > 2.5f, had = ctx.useDlss;
+  ctx.choose(cine ? 1.f : picture.size(dt, gpu), nv, picture.mode == 0);
+  if (ctx.useDlss != had) hadFrame = false;
+  ctx.frameMs = float(dt * 1000);
+  const float lw = (float)ctx.low.width, lh = (float)ctx.low.height, W = (float)ctx.size.width, H = (float)ctx.size.height;
+  auto halton = [](int i, int b) {
+    float f = 1, r = 0;
+    while (i > 0) {
+      f /= b;
+      r += f * (i % b);
+      i /= b;
+    }
+    return r;
+  };
+  shiftNo++;
+  const int n = 1 + shiftNo % (ctx.useDlss && ctx.scale < 0.45f ? 80 : 32);
+  g.jit[0] = halton(n, 2) - 0.5f;
+  g.jit[1] = halton(n, 3) - 0.5f;
+  g.jit[2] = 0.8f * lw / W / set_[Settings::GROUND];
+  g.jit[3] = float(shiftNo % 64);
+  if (set_[Settings::UPSCALER] > 0.5f && !nv) g.jit[0] = g.jit[1] = g.jit[3] = 0;
+  g.res[0] = lw;
+  g.res[1] = lh;
+  g.res[2] = W;
+  g.res[3] = H;
+  g.res2[0] = picture.sharpen * (0.10f + 0.10f * (1 - lw / W));
+  g.res2[1] = nv && ctx.useDlss ? 0.f : 1.f;
+  const Vec3 d{ lastCam[3].x - eye.x, lastCam[3].y - eye.y, lastCam[3].z - eye.z };
+  const bool same = hadFrame && !ctx.histNew &&
+                    std::fabs(d.x) + std::fabs(d.y) + std::fabs(d.z) < 3 + 0.3f * float(std::fabs(eye.y));
+  float* to_[4] = { g.wasR, g.wasU, g.wasF, g.wasP };
+  const Vec3 v[4] = { lastCam[0], lastCam[1], lastCam[2], d };
+  bool true_ = false;
+  {
+    // higher up the flat chart is no good for this: take the last camera from its place in space
+    const Frame3 q = frame3();
+    const planet::D3 p = standAt(), n = under();
+    if (!beach.live() && hadWorld && hadFrame && !ctx.histNew) {
+      planet::D3 cx, cz;
+      this->W.chart.axes(n, cx, cz);
+      const planet::D3 m[4] = { wasTo.R, wasTo.U, wasTo.F, wasAt - p };
+      for (int i = 0; i < 4; i++) {
+        to_[i][0] = (float)planet::dot(m[i], cx);
+        to_[i][1] = (float)planet::dot(m[i], n);
+        to_[i][2] = (float)planet::dot(m[i], cz);
+      }
+      g.wasP[3] = 1;
+      true_ = true;
+    }
+    wasTo = q;
+    wasAt = p;
+    hadWorld = true;
+  }
+  if (!true_)
+    for (int i = 0; i < 4; i++) {
+      to_[i][0] = v[i].x;
+      to_[i][1] = v[i].y;
+      to_[i][2] = v[i].z;
+    }
+  if (!true_) g.wasP[3] = same ? 1.f : 0.f;
+  lastCam[0] = g.right;
+  lastCam[1] = g.up;
+  lastCam[2] = g.fwd;
+  lastCam[3] = eye;
+  hadFrame = true;
+}
+
+Vec3 Game::planetSun(Vec3 s) const {
+  const planet::D3 w = home[0] * s.x + home[1] * s.y + home[2] * s.z, n = under();
+  planet::D3 cx, cz;
+  W.chart.axes(n, cx, cz);
+  return { (float)planet::dot(w, cx), (float)planet::dot(w, n), (float)planet::dot(w, cz) };
+}
+
+// hand the GPU's sums to the synthesiser
+void Game::hear() {
+  const float *a = beach.stateAt(3), *e = beach.stateAt(4), *h = beach.stateAt(5);
+  const float on = mute ? 0.f : set_[Settings::VOLUME];
+  auto lev = [&](float v, float k) { return on * (1 - std::exp(-v * k)); };
+  sound.crashL = lev(a[0], 0.10f);
+  sound.crashR = lev(a[1], 0.10f);
+  sound.fizzL = lev(a[2], 0.05f);
+  sound.fizzR = lev(a[3], 0.05f);
+  sound.hissL = lev(e[0], 0.07f);
+  sound.hissR = lev(e[1], 0.07f);
+  const bool moon = planet::body;
+  sound.under = moon ? 0.75f : eye.y < beach.stateAt(1)[1] ? 1.f : 0.f;
+  {
+    const float w = windy() * high(3000, 14000);
+    sound.wind = on * std::min(1.f, std::pow(std::max(0.f, w - 2) / 17, 1.2f));
+    sound.rain = on * (sky.rain * high(1200, 1700));
+  }
+  sound.dig = on * (tool[0] > 0 ? 0.5f : 0.f);
+  // a level that jumps up is a new hit
+  const float ev[3] = { e[2], e[3], h[0] };
+  std::atomic<float>* to[3] = { &sound.rock, &sound.thud, &sound.splash };
+  for (int i = 0; i < 3; i++) {
+    if (ev[i] > seen[i] + 0.02f) *to[i] = on * std::min(1.f, ev[i]);
+    seen[i] = std::max(ev[i], seen[i] * 0.85f);
+  }
+}
+
+void Game::frame(double dt) {
+  {
+    const float want = cine ? 1.f
+                       : picture.mode == Picture::N
+                           ? std::min(set_[Settings::SCALE],
+                                      std::min(3830.f / std::max(1u, ctx.size.width), 2170.f / std::max(1u, ctx.size.height)))
+                           : 1.f,
+                big = want > 1.001f ? want : 1.f;
+    if (std::fabs(big - ctx.big) > 0.004f && !ui.mDown) {
+      ctx.big = big;
+      ctx.resized = true;
+    }
+    const bool sync = !testing && set_.on(Settings::VSYNC);
+    if (sync != ctx.vsync) {
+      ctx.vsync = sync;
+      ctx.resized = true;
+    }
+  }
+  // serial: one queue, when each pass is timed on its own
+  ctx.serial = beach.profile || (beach.old & 32);
+  VkCommandBuffer c = ctx.begin();
+  if (!c) {
+    Sleep(5);
+    return;
+  }
+  if (reset) {
+    beach.forget(beach.pg.win, nullptr);
+    beach.toolsNew = true;
+    reset = false;
+    beach.fresh = true;
+    bigWave = -100;
+    slot = 97;
+    load = 0;
+    clickHold = morphPickup = editorBlob = blobDrag = blobRotate = keepOrb = strand = false;
+    blobShape = 0.f;
+    jobs.clear();
+  }
+  {
+    float* o = (float*)beach.UIV[ctx.frame % vk::Context::FRAMES].map;
+    beach.uiN = (uint32_t)std::min<size_t>(ui.verts.size() / 8, beach.UIMAX);
+    for (uint32_t i = 0; i < beach.uiN; i++) {
+      const float* v = &ui.verts[i * 8];
+      o[0] = v[0] / ui.screenW * 2 - 1;
+      o[1] = v[1] / ui.screenH * 2 - 1;
+      memcpy(o + 2, v + 2, 24);
+      o += 8;
+    }
+  }
+  if (cine) beach.uiN = 0;  // a film without writing on it
+  planetFrame();
+  // a blast shakes you
+  const float yaw0 = yaw, pitch0 = pitch;
+  if (jolt > 0.002f) {
+    const float t = (float)(filmClock >= 0 ? filmClock : now());
+    yaw += 0.016f * jolt * (std::sin(61 * t) + 0.6f * std::sin(97 * t + 1));
+    pitch += 0.020f * jolt * (std::sin(73 * t + 2) + 0.6f * std::sin(113 * t));
+  }
+  Globals g{};
+  g.cam = eye;
+  g.time = (float)beach.simTime;
+  Vec3 d = fwd();
+  g.fwd = d;
+  g.right = right();
+  g.up = { g.right.y * d.z - g.right.z * d.y, g.right.z * d.x - g.right.x * d.z, g.right.x * d.y - g.right.y * d.x };
+  const float aspect = (float)ctx.size.width / ctx.size.height, tanV = tan_();
+  g.fy = 1 / tanV;
+  g.fx = g.fy / aspect;
+  // the fan of the mesh covers the directions on screen; looking steeply down or up it goes all the way round
+  float half = 0;
+  for (int i = 0; i < 4; i++) {
+    const float x = (i & 1 ? 1 : -1) / g.fx, y = (i & 2 ? 1 : -1) / g.fy, ex = d.x + g.right.x * x + g.up.x * y,
+                ez = d.z + g.right.z * x + g.up.z * y, along = ex * std::sin(yaw) + ez * std::cos(yaw),
+                side = ez * std::sin(yaw) - ex * std::cos(yaw);
+    half = std::max(half, along <= 0.05f ? 3.1416f : std::atan2(std::fabs(side), along));
+  }
+  if (std::fabs(roll) > 0.3f) half = 3.1416f;
+  g.azMid = yaw;
+  g.azHalf = half > 1.5f ? 3.14159265f : std::min(3.14159265f, half + 0.05f);
+  const float t = 0.45f;
+  g.sun = { -std::cos(sunAngle) * std::cos(t), std::sin(sunAngle), std::cos(sunAngle) * std::sin(t) };
+  {
+    float n = std::sqrt(g.sun.x * g.sun.x + g.sun.y * g.sun.y + g.sun.z * g.sun.z);
+    g.sun = { g.sun.x / n, g.sun.y / n, g.sun.z / n };
+  }
+  g.sun = planetSun(g.sun);
+  g.day[0] = g.sun.x;
+  g.day[1] = g.sun.y;
+  g.day[2] = g.sun.z;
+  {
+    // once the sun is well down it gives the light
+    const planet::D3 o = other(), n = under(), w = planet::unit(o);
+    planet::D3 cx, cz;
+    W.chart.axes(n, cx, cz);
+    const Vec3 m{ (float)planet::dot(w, cx), (float)planet::dot(w, n), (float)planet::dot(w, cz) };
+    g.moon[0] = m.x;
+    g.moon[1] = m.y;
+    g.moon[2] = m.z;
+    g.moon[3] = float((planet::body ? planet::RPLANET : planet::RMOON) / std::sqrt(planet::dot(o, o)));
+    if (g.sun.y < -0.10f && m.y > 0.04f) {
+      g.day[3] = std::clamp((-0.10f - g.sun.y) / 0.10f, 0.f, 1.f) * std::clamp((m.y - 0.04f) / 0.12f, 0.f, 1.f);
+      g.sun = m;
+    }
+  }
+  g.brush[0] = tool[0];
+  g.brush[1] = brush;
+  g.brush[2] = 0.55f;
+  g.brush[3] = (float)std::min(dt, 0.05);
+  if (shovel && tool[0] > 0) {
+    g.brush[1] = BITE;
+    g.brush[2] = DEEP * dig;
+    g.brush[3] = 1;
+  }
+  if (shovel) memcpy(g.paint, loadMat, 12);
+  else if (stuff) g.paint[stuff - 1] = 1;
+  powerNumbers(g, (float)std::min(dt, 0.05) * timeRate());
+  g.grab[0] = 120.f + clump;
+  g.grab[1] = std::clamp(0.18f * brush / 0.35f, 0.075f, 0.34f);
+  g.grab[2] = 0.70f * g.grab[1];
+  g.grab[3] = tip * tip * (3 - 2 * tip);
+  float side = leftFoot ? 0.11f : -0.11f;
+  g.foot[0] = eye.x - g.right.x * side;
+  g.foot[1] = eye.z - g.right.z * side;
+  g.foot[2] = yaw;
+  g.foot[3] = stamp ? 1.f : 0.f;
+  stamp = false;
+  for (int i = 0; i < 4; i++) {
+    g.spawn[i] = spawn[i];
+    g.spawnV[i] = spawnV[i];
+  }
+  g.ctl[0] = grab;
+  g.ctl[1] = (float)slot;
+  g.ctl[2] = fly || testing ? 0.f : 1.f;
+  g.ctl[3] = editing ? 1.f : 0.f;
+  if (aim[0] == 0 && aim[1] == 0 && aim[2] == 0) {
+    aim[0] = d.x;
+    aim[1] = d.y;
+    aim[2] = d.z;
+  }
+  for (int i = 0; i < 3; i++) g.aim[i] = aim[i];
+  g.tool[0] = shovel ? 1.f : 0.f;
+  g.tool[1] = std::max(0.f, load - poured);
+  g.tool[2] = loadWet;
+  for (int i = 0; i < 4; i++) {
+    g.pour[i] = pour[i];
+    g.pourV[i] = pourV[i];
+    g.holdP[i] = holdP[i];
+    g.holdQ[i] = holdQ[i];
+  }
+  g.aim[3] = (morphPickup || editorBlob) ? 2.f + blobShape : 0.f;
+  g.holdP[3] = editorBlob ? (blobDrag ? 2.f : 1.f) : 0.f;
+  if (strand && !editorBlob) {
+    auto world = [&](Vec3 v) {
+      return Vec3{ g.right.x * v.x + g.up.x * v.y + g.fwd.x * v.z, g.right.y * v.x + g.up.y * v.y + g.fwd.y * v.z,
+                   g.right.z * v.x + g.up.z * v.y + g.fwd.z * v.z };
+    };
+    const Vec3 C = add(eye, world(add(endA, endB)), 0.5f), hf = world(add(endB, endA, -1));
+    g.aim[3] = 0;
+    g.holdP[0] = C.x;
+    g.holdP[1] = C.y;
+    g.holdP[2] = C.z;
+    g.holdP[3] = 3;
+    g.holdQ[0] = 0.5f * hf.x;
+    g.holdQ[1] = 0.5f * hf.y;
+    g.holdQ[2] = 0.5f * hf.z;
+    g.holdQ[3] = 0;
+  }
+  g.tool[3] = traceMode;
+  if (grab == 14) {
+    g.holdQ[0] = blobRoll;
+    g.holdQ[1] = blobPitch;
+  }
+  pour[3] = 0;
+  spawn[3] = grab = 0;
+  hear();
+  // under trees the eye opens wider, and closes again in the open or looking up at the sky
+  float shade = 0;
+  if (planet::body == 0) {
+    const planet::D3 n = under();
+    const double y = planet::height(n, true), up = eye.y + W.datum - y;
+    if (up < 12)
+      shade = float(std::min(1.0, planet::Wood::density(n, y) / 0.24) * planet::step(12, 5, up)) *
+              (1 - 0.8f * std::clamp(d.y, 0.f, 1.f));
+  }
+  eyeWide += (shade - eyeWide) * float(1 - std::exp(-std::min(dt, 0.1) / 0.8));
+  const float light = exposure * (1 + 0.45f * eyeWide);
+  g.sea[0] = waves;
+  g.sea[1] = bigWave;
+  g.sea[2] = soak ? 1.f : 0.f;
+  g.sea[3] = walls ? -light : light;
+  options(g);
+  picturePart(g, dt);
+  diveNumbers(g);
+  yaw = yaw0;
+  pitch = pitch0;
+  beach.record(c, g, dive.on ? 0 : dt * timeRate());
+  vk::Buffer s;
+  if (!shot.empty()) s = ctx.buffer((VkDeviceSize)ctx.size.width * ctx.size.height * 4, false);
+  auto sz = ctx.size;
+  ctx.end(c, film ? film : shot.empty() ? nullptr : &s);
+  if (!shot.empty()) {
+    vkDeviceWaitIdle(ctx.dev);
+    writePng(shot, (uint8_t*)s.map, sz.width, sz.height);
+    ctx.destroy(s);
+    shot.clear();
+  }
+}
