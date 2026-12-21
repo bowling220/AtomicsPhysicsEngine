@@ -6,7 +6,7 @@ A whole planet, drawn and simulated by its own Vulkan engine, near photo realism
 
 - `native/src`: the window and the start menu (`main.cpp`), OpenGL for it (`glload`), the planet on it (`planet_card.h`, worked out by shaders, nothing loaded), the widgets both menus use (`ui.h`).
 - `native/beach`: the engine. `game.h` is `struct Game`, everything known while the game runs; its large functions are in one file per topic (`frame.inc`, `moving.inc`, `hands.inc`, `space.inc`, `weather.inc`, `clouds.inc`, `shows.inc`, `menu.inc`, `panels.inc`, `editor.inc`, `charts.inc`, `dive.inc`); `beachmap.cpp` starts it, runs it and includes them all as one translation unit; `beach.h` buffers and passes; `vk.h` Vulkan; `planet.h` the land in double precision for the processor; `powers.inc` the powers; `settings.h`, `recorder.h`, `sound.h` and `synth.h` (every sound, as formulas), `dive.h` (the dive to the Planck length), `dlss.h`; `shaders/` everything the card does. Files named `*_test.inc` are the checks.
-- `assets`: `beach/plants.bin` (ferns, seedlings, clover, flowers), `beach/*.prop` (bucket, cup, stick, crate, shovel, can), `sound`.
+- `assets`: `beach/plants.bin` (ferns, seedlings, clover, flowers). It is the only file the game loads; everything else is made in code.
 - The maps before the planet (Day at the Beach, Mossbrook, the procedural world, the sandbox, the range and the village) and the OpenGL engine were deleted on 2026-12-20. Git has them up to 910f768.
 
 ## Rules we hold to
@@ -55,7 +55,8 @@ A whole globe of 120 km radius: walk on it, dig in it, swim, fly up to space and
 
 ## Props and sky (2026-12-16)
 
-- Bucket, cup, stick and crate are Meshy models, cut down by `tools/bake_mesh.py` to `assets/beach/*.prop`. Physics still uses the simple shapes in `bodies.glsl`; only the drawing changed. Without a `.prop` file the old drawn shape comes back. A new prop needs a place in `propOf()` and in the name list in `beach.h`.
+- Bucket, cup, stick, crate, shovel and can are code: their shapes in `shaders/things.glsl`, what they are made of in `shaders/thinglook.glsl`. Physics uses the simple shapes in `bodies.glsl`. `--beach-shot terrain things` pictures them all.
+- The dive (`dive.h`, `dive.inc`, `shaders/dive.frag`): point at anything and shrink into it, in voxels that are always a power of two times the Planck length, down to one. No voxel is stored; each is a formula, asked only where a ray passes. The world stands still meanwhile. From the nucleus down it is a picture, not physics, and the words on screen say so.
 - Clouds have a body when you look from below 700 m (`sky.comp` k = 5, a sixteenth of the sky per frame). Higher up they fade to the flat ones, which are also what you see from space. Their shade on the land comes from a map made every frame (k = 4, `cloudLight()`).
 - `mist()` in `view.glsl`: low haze, thickest while the sun is low.
 - `upscale.comp` k = 2 works out ambient occlusion, rays of light and mirror images of the land in water and wet sand, at a quarter of the scene's pixels. It only sees what is on the screen.

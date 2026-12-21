@@ -19,7 +19,9 @@ const int STONE_ = 0, METAL = 1, WOOD = 2, FROZEN = 3;   // what you dive into; 
 const int SURFACE = 0, FRACTURE = 1, LATTICE = 2, ATOM = 3, NUCLEUS = 4, NUCLEON = 5, UNKNOWN = 6, FOAM = 7;
 
 float depth = pc.t;                    // you are 10^-depth metres away
-int kind = int(pc.k);
+int kind = pc.k == 4u ? STONE_ : pc.k == 5u ? FROZEN : int(pc.k);
+bool loose = pc.k == 4u;               // sand and soil: stone, but in round grains
+bool liquid = pc.k == 5u;              // water: ice whose molecules have let go of each other
 int scene;                             // which of the eight the functions below describe
 float voxel;                           // edge of a voxel
 float unit;                            // your distance in the scene's own unit: mm, micrometres, Angstrom or femtometres
@@ -59,6 +61,7 @@ float roughness(vec2 at, float level, int k) {
   vec2 stretch = kind == WOOD ? vec2(0.12, 1.0) : kind == METAL && scene == SURFACE ? vec2(0.03, 1.6) : vec2(1.0);
   float seed = 37.0 * (level - float(k));
   vec2 q = at * stretch / wide + vec2(seed, 91.0 - seed);
+  if (liquid) return wide * 0.05 * fade * vnoise(q + pc.dt * vec2(0.5, 0.3));
   float n = vnoise(q);
   if (kind == METAL) return wide * 0.45 * n * n * fade;
   if (kind == WOOD) return wide * 0.30 * n * fade;
@@ -75,6 +78,48 @@ Matter rough(vec3 p) {
            : kind == FROZEN  ? vec3(0.24, 0.42, 0.53)
                           : vec3(0.50, 0.43, 0.37);
   return Matter((P.y - y) / unit * 0.50, c, kind == FROZEN ? 0.10 : 0.0);
+}
+
+Matter sandGrains(vec3 p) {  // unit: millimetres. Rounded by the sea, lying loose on each other
+  const float CELL = 0.46;
+  vec3 P = p * unit, of = vec3(0.5);
+  if (P.y > 0.50) return Matter((P.y - 0.36) / unit, of, 0.0);
+  ivec3 b = ivec3(floor(P / CELL - 0.5));
+  float best = 9.0;
+  for (int k = 0; k < 8; k++) {
+    ivec3 c = b + ivec3(k & 1, k >> 1 & 1, k >> 2);
+    if (c.y > -1) continue;
+    vec3 h = cellNoise(c, 3), v = P - (vec3(c) + 0.5 + (h - 0.5) * 0.5) * CELL;
+    float d = length(v * (0.82 + 0.36 * h.zxy)) - CELL * (0.42 + 0.20 * h.y);
+    if (d < best) {
+      best = d;
+      of = h;
+    }
+  }
+  vec3 c = of.z < 0.62   ? mix(vec3(0.62, 0.50, 0.34), vec3(0.66, 0.60, 0.50), of.x)
+           : of.z < 0.80 ? vec3(0.52, 0.29, 0.17)
+           : of.z < 0.92 ? vec3(0.68, 0.66, 0.62)
+                         : vec3(0.08, 0.075, 0.07);
+  return Matter(min(best, 0.20) * 0.75 / unit, c * (0.8 + 0.4 * of.y), 0.0);
+}
+
+Matter molecules(vec3 p) {  // unit: Angstrom. Water: one oxygen, two hydrogens, near its neighbours but tied to none
+  const float CELL = 3.1;
+  vec3 P = p * unit;
+  if (P.y > 3.0) return Matter((P.y - 2.0) / unit, vec3(0.5), 0.0);
+  ivec3 b = ivec3(floor(P / CELL - 0.5));
+  float oxygen = 9.0, hydrogen = 9.0;
+  for (int k = 0; k < 8; k++) {
+    ivec3 c = b + ivec3(k & 1, k >> 1 & 1, k >> 2);
+    if (c.y > -1) continue;
+    vec3 h = cellNoise(c, 11), g = cellNoise(c, 12), swing = sin(pc.dt * (0.8 + g) + 6.28 * h);
+    vec3 v = P - (vec3(c) + 0.5 + 0.35 * (h - 0.5) + 0.10 * swing) * CELL;
+    vec3 u = normalize(g - 0.5 + 0.25 * swing.zxy + 0.01), w = normalize(cross(u, h - 0.5 + 0.02));
+    oxygen = min(oxygen, ball(v, 1.05));
+    hydrogen = min(hydrogen, min(ball(v - (0.59 * u + 0.76 * w), 0.62), ball(v - (0.59 * u - 0.76 * w), 0.62)));
+  }
+  bool o_ = oxygen < hydrogen;
+  return Matter(min(min(oxygen, hydrogen), 1.0) * 0.9 / unit, o_ ? vec3(0.72, 0.11, 0.09) : vec3(0.80, 0.83, 0.88), 0.0);
 }
 
 Matter grains(vec3 p) {  // unit: millimetres. Grains of quartz, feldspar and mica grown into each other, each broken off its own way
@@ -197,9 +242,9 @@ Matter foam(vec3 p) {  // space itself, if it has a grain: voxels that come and 
 
 Matter solid(vec3 p) {
   switch (scene) {
-    case SURFACE: return kind == STONE_ ? grains(p) : kind == WOOD ? fibres(p) : rough(p);
+    case SURFACE: return loose ? sandGrains(p) : kind == STONE_ ? grains(p) : kind == WOOD ? fibres(p) : rough(p);
     case FRACTURE: return rough(p);
-    case LATTICE: return lattice(p);
+    case LATTICE: return liquid ? molecules(p) : lattice(p);
     case NUCLEUS: return nucleus(p);
     case UNKNOWN: return unknown(p);
     case FOAM: return foam(p);

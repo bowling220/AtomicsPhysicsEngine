@@ -118,4 +118,3 @@ Free and open source. The code is under the [MIT licence](LICENSE). NVIDIA DLSS 
 
 - NVIDIA DLSS by NVIDIA. It is a choice on the Picture page of the Esc menu and works on NVIDIA RTX cards; on other cards the engine uses its own upscaler.
 - Small plants from Geo-Scatter.
-- Bucket, cup, stick and crate models generated with Meshy AI.

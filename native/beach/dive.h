@@ -1,4 +1,4 @@
-// The dive into a thing: how deep you are, what the keys do meanwhile and what is written about it. The world stands still for as
+// The dive into whatever you look at: how deep you are, what the keys do meanwhile and what is written about it. The world stands still for as
 // long as it lasts. What there is to see is in shaders/dive.frag.
 #pragma once
 #include <algorithm>
@@ -7,11 +7,11 @@
 #include <string>
 
 struct Dive {
-  enum Kind { STONE, METAL, WOOD, ICE };  // as in dive.frag
+  enum Kind { STONE, METAL, WOOD, ICE, SAND, WATER };  // as in dive.frag
 
   static constexpr double PLANCK = 1.616255e-35;             // metres
   static constexpr double DEEPEST = 33.80;                   // a voxel one Planck length wide is a tenth of your distance there
-  static constexpr double TOP[4] = { 2.35, 4.4, 3.1, 4.4 };  // where a dive begins: grains, scratches, fibres, ice
+  static constexpr double TOP[6] = { 2.35, 4.4, 3.1, 4.4, 2.35, 4.4 };  // where a dive begins
 
   bool on = false;
   Kind kind = STONE;
@@ -54,17 +54,21 @@ struct Dive {
   }
 
   const char* where() const {
-    static constexpr const char* FIRST[4] = { "Grains of quartz, feldspar and mica", "Scratches in the metal",
-                                              "The hollow fibres of wood", "Ice" };
-    static constexpr const char* CLOSER[4] = { "The broken face of one grain", "The surface of the metal", "The wall of one fibre",
-                                               "Ice, closer" };
-    static constexpr const char* LATTICE[4] = { "A crystal: silicon and oxygen", "Atoms of metal, packed as close as they go",
-                                                "Carbon and hydrogen", "Oxygen and hydrogen, frozen in place" };
-    static constexpr const char* NUCLEUS[4] = { "The nucleus of silicon: 14 protons, 14 neutrons",
+    static constexpr const char* FIRST[6] = { "Grains of quartz, feldspar and mica", "Scratches in the metal",
+                                              "The hollow fibres of wood", "Ice",
+                                              "Grains of sand", "The skin of the water" };
+    static constexpr const char* CLOSER[6] = { "The broken face of one grain", "The surface of the metal", "The wall of one fibre",
+                                               "Ice, closer", "The worn face of one grain", "The skin of the water, closer" };
+    static constexpr const char* LATTICE[6] = { "A crystal: silicon and oxygen", "Atoms of metal, packed as close as they go",
+                                                "Carbon and hydrogen", "Oxygen and hydrogen, frozen in place",
+                                                "A crystal: silicon and oxygen", "Molecules of water, always on the move" };
+    static constexpr const char* NUCLEUS[6] = { "The nucleus of silicon: 14 protons, 14 neutrons",
                                                 "The nucleus of aluminium: 13 protons, 14 neutrons",
                                                 "The nucleus of carbon: 6 protons, 6 neutrons",
+                                                "The nucleus of oxygen: 8 protons, 8 neutrons",
+                                                "The nucleus of silicon: 14 protons, 14 neutrons",
                                                 "The nucleus of oxygen: 8 protons, 8 neutrons" };
-    if (depth < (kind == STONE ? 4.2 : 5.3)) return FIRST[kind];
+    if (depth < (kind == STONE || kind == SAND ? 4.2 : 5.3)) return FIRST[kind];
     if (depth < 8.75) return CLOSER[kind];
     if (depth < 9.95) return LATTICE[kind];
     if (depth < 11.6) return "One atom: where its electrons may be";

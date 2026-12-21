@@ -104,6 +104,11 @@ std::string testSpeed(void (*pump)()) {
     run(200);
     live("High, facing the sea");
     passes();
+    if (wcsstr(GetCommandLineW(), L" short")) {  // the levels and two views, about a minute: for before and after a change
+      set_ = keep;
+      G.give();
+      return log;
+    }
     for (int u = 0; u < 4; u++) {
       set_.preset(3);
       set_.v[S::WEATHER] = 1;

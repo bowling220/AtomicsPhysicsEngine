@@ -3,21 +3,27 @@
 
 void Game::diveInto() {
   const float* hit = beach.stateAt(18);
-  const int slot = (int)beach.stateAt(19)[3] - 1;
-  if (hit[3] != 3 || slot < 0 || beach.stateAt(22)[0] > 6) {
-    tell("Go up to a loose thing and look at it: a rock, crate, stick, can, bucket or a piece of ice.");
+  const int what = (int)hit[3], slot = (int)beach.stateAt(19)[3] - 1;
+  if (what < 1 || beach.stateAt(22)[0] > 6 || what == 3 && slot < 0) {
+    tell("Go closer to what you want to go into: ground, water, a tree, a rock or a thing.");
     return;
   }
-  const bool ice = beach.stateAt(22)[1] > 0.5f;
-  switch ((int)beach.stateAt(32 + slot)[3]) {
-    case 1: dive.begin(ice ? Dive::ICE : Dive::STONE); break;
-    case 3:
-    case STICK: dive.begin(Dive::WOOD); break;
-    case 4:
-    case 5:
-    case 8:
-    case 9: dive.begin(Dive::METAL); break;
-    default: tell("There is no way into that one. Try a rock."); return;
+  if (what == 1) dive.begin(Dive::SAND);
+  else if (what == 2) dive.begin(Dive::WATER);
+  else if (what > 3) dive.begin(Dive::WOOD);
+  else {
+    const bool ice = beach.stateAt(22)[1] > 0.5f;
+    switch ((int)beach.stateAt(32 + slot)[3]) {
+      case 1: dive.begin(ice ? Dive::ICE : Dive::STONE); break;
+      case 3:
+      case STICK:
+      case 11: dive.begin(Dive::WOOD); break;
+      case 4:
+      case 5:
+      case 8:
+      case 9: dive.begin(Dive::METAL); break;
+      default: dive.begin(Dive::SAND);
+    }
   }
   pitch = std::clamp(pitch, -1.1f, -0.35f);
 }

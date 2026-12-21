@@ -14,19 +14,6 @@ Atomics Physics Engine is free and open source. Its own code is under the MIT li
 
 - Plants from Geo-Scatter, under Geo-Scatter's own licence.
 
-## Models made with Meshy
-
-- Bucket, cup, stick and crate (`assets/beach/*.prop`) were generated with [Meshy](https://www.meshy.ai). Where Meshy's terms require it, they are credited here as "Model generated with Meshy AI (meshy.ai)", under CC BY 4.0.
-
-## Sounds (`assets/sound`)
-
-- Splash and moving water recordings from "40 CC0 water / splash / slime SFX" by rubberduck on [OpenGameArt](https://opengameart.org/content/40-cc0-water-splash-slime-sfx), under CC0 1.0 (public domain). No attribution is required; it is given here with thanks. The files were trimmed, levelled and the loops made seamless for this game.
-- The sea, foam, steps and knocks are made by the engine's own code in `native/beach/sound.h`.
-
-## Trademarks
-
-- The drink can model shows the Monster Energy brand. Monster Energy is a trademark of Monster Energy Company. This project is not affiliated with, sponsored or endorsed by Monster Energy Company.
-
 ## Tools used to make assets (not shipped)
 
 - Blender, used through the scripts in `tools/` to bake models. Blender is under the GNU GPL; the baked files it produced are not covered by the GPL.

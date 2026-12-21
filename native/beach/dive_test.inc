@@ -18,10 +18,10 @@ std::string testDive(void (*pump)()) {
   };
   run(60);
 
-  static const wchar_t* const KIND[4] = { L"stone", L"metal", L"wood", L"ice" };
+  static const wchar_t* const KIND[6] = { L"stone", L"metal", L"wood", L"ice", L"sand", L"water" };
   const double AT[] = { 0, 3.6, 6.5, 9.0, 10.0, 12.0, 14.0, 14.7, 15.5, 25.0, 33.3, Dive::DEEPEST };
   G.yaw = 0.7f;
-  for (int kind = 0; kind < 4; kind++)
+  for (int kind = 0; kind < 6; kind++)
     for (int i = 0; i < (int)std::size(AT); i++) {
       if (kind > 0 && i > 3 && i != 6) continue;  // further down they are all alike
       G.dive.begin((Dive::Kind)kind);

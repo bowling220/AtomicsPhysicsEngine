@@ -35,7 +35,7 @@ struct Game {
 
   void morphWheel(float ticks) { blobShape = std::clamp(blobShape + 0.16f * ticks, -1.f, 1.f); }
 
-  static constexpr const char* NAME[11] = { "",      "Rock",   "Ball", "Crate",        "Monster can", "Shovel", "Flying disc",
+  static constexpr const char* NAME[11] = { "",      "Rock",   "Ball", "Crate",        "Can", "Shovel", "Flying disc",
                                             "Clump", "Bucket", "Cup",  "Tracing stick" };
   static constexpr int STICK = 10;
   bool traceDrag = false;
@@ -257,7 +257,7 @@ struct Game {
     { "Sky", "Blow up", "The moon, or the planet when you are on the moon. Look at it. J does the same." },
     { "Sky", "Put it back", "Runs the explosion backwards." },
     { "Fire", "Campfire", "Stones, wood and a fire, where you look. What you throw in burns too." },
-    { "Voxels", "Planck dive", "Look at a rock, crate, stick, can, bucket or ice and shrink into it, down to 1.6e-35 m." }
+    { "Voxels", "Planck dive", "Look at anything near you, ground, water, trees or things, and shrink into it, down to 1.6e-35 m." }
   };
 
   // c: a direction or far end. v: metres per second. blow: how hard it blows up at its end (meteors)
