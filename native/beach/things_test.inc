@@ -11,7 +11,7 @@ std::string testThings(void (*pump)()) {
   };
 
   Thing things[] = { { CRATE, L"crate", -0.95f, 0.30f, 0.85f, 0.45f }, { BUCKET, L"bucket", -0.30f, 0.25f, 0.55f, 0.38f },
-                     { CAN, L"can", 0.02f, -0.10f, 0.24f, 0.10f },     { CUP, L"cup", 0.25f, 0.00f, 0.28f, 0.17f },
+                     { CAN, L"can", 0.02f, -0.10f, 0.36f, 0.22f },     { CUP, L"cup", 0.25f, 0.00f, 0.36f, 0.22f },
                      { STICK, L"stick", 0.30f, 0.45f, 0.50f, 0.40f },  { SHOVEL, L"shovel", 0.95f, 0.20f, 0.62f, 0.55f } };
 
   Game& G = *game;
@@ -64,7 +64,7 @@ std::string testThings(void (*pump)()) {
     if (!there) continue;
     G.lookAt({ c.x - fx * t.away + rx * 0.3f * t.away, c.y + t.up, c.z - fz * t.away + rz * 0.3f * t.away }, c);
     run(20);
-    G.lookAt(G.eye, c);  // the ground may have lifted the eye
+    G.lookAt(G.eye, placeOf(t.slot));  // the ground may have lifted the eye, and the thing may have rolled
     run(40);
     picture_(t.name);
   }

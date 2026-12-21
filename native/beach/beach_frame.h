@@ -122,7 +122,7 @@ inline void Beach::bringTrees(Now& now) {
     pg.shNext[0] = (int)std::floor(g.cam.x / 0.2f) - 512;
     pg.shNext[1] = (int)std::floor(g.cam.z / 0.2f) - 512;
   }
-  if (shadeRow >= 0) {
+  if (shadeRow >= 0 && !inside.on) {  // inside a thing nothing of the world is drawn, its shadows neither
     const int rows = pg.shNow[3] ? 128 : 1024;
     pg.shNext[2] = shadeRow;
     pg.shNext[3] = std::min(rows, 1024 - shadeRow);
