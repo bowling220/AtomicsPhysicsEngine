@@ -149,6 +149,7 @@ void ripples(vec2 p, float strength, out vec2 g, out vec3 H) {
 // caustics: how strongly the sun rays bent by the surface above converge at p, `depth` metres down. The surface is the
 // simulated waves plus the ripples; where its curvature brings rays together the light is stronger.
 float focusAt(vec2 p, float depth) {
+  if (depth >= 2.5) return 1.0;  // so deep the rays have crossed and spread evenly again: the last line would say the same
   vec3 R = refract(-pc.g.sun, vec3(0, 1, 0), 0.75), H;
   vec2 up = p - R.xz / max(-R.y, 0.2) * depth, gg;
   ripples(up, smoothstep(0.0, 0.12, depth), gg, H);
