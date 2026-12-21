@@ -1,0 +1,62 @@
+// What the program tells every shader about a frame.
+#pragma once
+
+struct Vec3 {
+  float x = 0, y = 0, z = 0;
+};
+
+// Must match Globals in shaders/common.glsl, byte by byte; what each number means is written there
+struct Globals {
+  // the camera: where it stands, its axes and focal lengths; the fan of the land mesh; the light. The single numbers fill up the
+  // fourth place behind each vector
+  Vec3 cam;
+  float time;
+  Vec3 right;
+  float fx;
+  Vec3 up;
+  float fy;
+  Vec3 fwd;
+  float azHalf;
+  Vec3 sun;
+  float azMid;
+
+  // hands, feet and tools
+  float brush[4], foot[4];
+  float sea[4];
+  float spawn[4], spawnV[4];
+  float ctl[4], aim[4];
+  float tool[4], pour[4], pourV[4], holdP[4], holdQ[4];
+  float paint[4], grab[4];
+
+  // the picture: shift within a pixel, sizes, and the camera of the frame before
+  float jit[4], res[4], res2[4];
+  float wasR[4], wasU[4], wasF[4], wasP[4];
+
+  // where the buffers are (Beach says what is in them)
+  VkDeviceAddress U[2], S[2], F[2], DS, DW;  // water, ground, foam, both laid out for drawing
+  VkDeviceAddress SKY, ST;  // sky table, state handed back
+  VkDeviceAddress B[2], MT, MB;  // bodies and the map of them
+  VkDeviceAddress PT, DEP, CNT;  // grains and drops, what has landed, counters
+  VkDeviceAddress SKC, RK, DRW;  // sky with clouds, faces of the rocks, draw commands
+  VkDeviceAddress UIV, FONT;  // panels
+  VkDeviceAddress M[2], BSH, TILE, BIN;  // kinds of ground, shadows of bodies, tiles awake, what is in buckets
+  VkDeviceAddress TREE, TPX, TSH, INST, TDR;  // plants
+  VkDeviceAddress PLN, WOOD, OUTP, INP;  // planet, its trees, tiles on their way to the program and back
+  VkDeviceAddress CLD, FX;  // clouds, effects of the picture
+
+  float day[4], moon[4];
+  VkDeviceAddress TP[2], TDEP;  // earth on top of rocks
+  float opt[10][4];  // settings
+  float cloudA[8][4], cloudB[8][4];  // clouds moved by hand
+  float wind[4], weather[4], drift[4], bolt[4];
+
+  VkDeviceAddress ETCH, RMAP;  // marks
+  float powA[24][4], powB[24][4], powC[24][4], powN[4];  // powers at work
+  float etch[4], act[4];
+
+  VkDeviceAddress SHD;  // the ground's shadow
+  float gone[4];
+  VkDeviceAddress GRS, FIR;  // grass, fire
+};
+
+static_assert(sizeof(Globals) == 2512);
