@@ -214,21 +214,18 @@ std::string testFields(void (*pump)()) {
     const char* NAME[5] = { "wheat", "lavender", "green", "ploughed", "stubble" };
     D3 first = home;
     for (int c = 0; c < 5; c++) {
-      double room = 70;
+      const double room = c ? 25 : 70;  // metres of farmland wanted on every side; the wheat is also seen from the air
       auto fits = [&](D3 q) {
         if (crop(q) != c || !farm(q)) return false;
         for (int i = 0; i < 8; i++)
           if (!farm(off(q, cx * std::cos(i * 0.785) + cz * std::sin(i * 0.785), room))) return false;
         return true;
       };
-      D3 p = home;
-      if (c) {
-        room = 25;
-        p = find(fits, 14, 400, first);
-        room = 70;
-      }
-      if (apart(p, first) < 1 || !c) p = find(fits, 60, 1500, home); /* they are few, and far between, but stand together */
-      if (apart(p, home) < 1 || c && apart(p, first) < 1) {
+      // fields are few and far between, but stand together: look round the wheat first, then everywhere. find() gives home back
+      // when there is nothing
+      D3 p = c ? find(fits, 14, 400, first) : home;
+      if (apart(p, home) < 1) p = find(fits, 60, 1500, home);
+      if (apart(p, home) < 1) {
         note("%s: ", NAME[c]);
         say("such a field was found", false);
         continue;
