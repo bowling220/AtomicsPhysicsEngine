@@ -362,9 +362,9 @@ float leafEdge(vec2 d, vec3 e, float len) {
 void leafLitter(vec2 p, vec3 V, vec3 S, float much, inout vec3 alb, inout vec3 N, inout float open) {
   const float LEAF = 0.078;
   float fine = clamp(1.8 - px / 0.011, 0.0, 1.0);
-  vec3 far = vec3(0.088, 0.058, 0.034) * (0.75 + 0.50 * vnoise(p * 2.3)) * (0.85 + 0.30 * vnoise(p * 11.0));
   if (much < 0.02) return;
-  vec3 c0 = mix(far, vec3(0.052, 0.036, 0.024) * (0.6 + 0.8 * vnoise(p * 60.0)), fine);
+  vec3 c0 = vec3(0.088, 0.058, 0.034) * (0.75 + 0.50 * vnoise(p * 2.3)) * (0.85 + 0.30 * vnoise(p * 11.0));
+  if (fine > 0.0) c0 = mix(c0, vec3(0.052, 0.036, 0.024) * (0.6 + 0.8 * vnoise(p * 60.0)), fine);
   float o0 = mix(1.0, 0.45, fine), hold = smoothstep(0.10, 0.55, much);
   vec3 n0 = N;
   const float GAP = 0.0065;
@@ -375,8 +375,9 @@ void leafLitter(vec2 p, vec3 V, vec3 S, float much, inout vec3 alb, inout vec3 N
       float t = 1.1 * float(k) + 0.4, cs = cos(t), sn = sin(t);
       vec2 q = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) / LEAF + vec2(0.37, 0.71) * float(k);
       ivec2 c = ivec2(floor(q));
-      vec3 h = hash3(c, 981 + k), e = hash3(c, 991 + k), w = hash3(c, 1001 + k);
+      vec3 w = hash3(c, 1001 + k);
       if (w.z > 0.25 + 0.75 * much) continue;
+      vec3 h = hash3(c, 981 + k), e = hash3(c, 991 + k);
       vec2 d = fract(q) - 0.5 - (h.xy - 0.5) * 0.22;
       float a = h.z * 6.2832;
       d = vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y);
@@ -578,10 +579,9 @@ void lookAt(vec2 p, vec4 s, vec3 V) {
       crest = k * h.x / 0.0042;
     }
   }
-  vec3 h1 = grain > 0.0 ? hash3(ivec2(floor(p / 0.0022)), 1) : vec3(0.5),
-       h2 = fine > 0.0 ? hash3(ivec2(floor(p / 0.006)), 2) : vec3(0.5);
   N = normalize(vec3(-g.x, 1.0, -g.y));
-  alb = SANDC * (0.88 + 0.24 * vnoise(p * 0.9)) * mix(1.0, 0.90 + 0.20 * n3(P3 * 13.0), fine) * (1.06 - 0.14 * crest);
+  alb = SANDC * (0.88 + 0.24 * vnoise(p * 0.9)) * (1.06 - 0.14 * crest);
+  if (fine > 0.0) alb *= mix(1.0, 0.90 + 0.20 * n3(P3 * 13.0), fine);
   if (earth < 0.985 && px < 0.03 && !LUNA && snow0 < 0.9) {
     if (fine > 0.0) {
       float a;
@@ -597,7 +597,8 @@ void lookAt(vec2 p, vec4 s, vec3 V) {
     petalsOn = c.z;
   }
   if (snow > 0.0) {
-    alb = mix(alb, SNOWC * 1.18 * (0.97 + 0.05 * h1.z * grain), snow);
+    float h1 = grain > 0.0 ? hash3(ivec2(floor(p / 0.0022)), 1).z : 0.5;
+    alb = mix(alb, SNOWC * 1.18 * (0.97 + 0.05 * h1 * grain), snow);
     vec2 w = s.yz + driftSlope(p) * smoothstep(0.7, 0.2, length(s.yz));
     if (fine > 0.0) w += 0.10 * fine * (vec2(vnoise(p * 90.0), vnoise(p * 90.0 + 50.0)) - 0.5);
     N = normalize(mix(N, normalize(vec3(-w.x, 1.0, -w.y)), snow));
@@ -658,8 +659,9 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {  // s: from sandAt(); depth:
   dry *= max(0.0, 1.0 - 1.6 * earth);
   vec3 S = pc.g.sun, N, alb;
   float open = 1.0, between = 1.0, gloss = 0.0, glint = 0.0, up_ = s.x - PL.sea, snow = snowHere(up_);
-  vec3 h1 = grain > 0.0 ? hash3(ivec2(floor(p / 0.0022)), 1) : vec3(0.5),
-       h2 = fine > 0.0 ? hash3(ivec2(floor(p / 0.006)), 2) : vec3(0.5);
+  bool mirror = depth < 0.004 && wet > 0.6;  // freshly wet sand, unless it is earth
+  // small clumps
+  vec3 h2 = fine > 0.0 && (mirror || !haveLook) ? hash3(ivec2(floor(p / 0.006)), 2) : vec3(0.5);
   if (haveLook) {
     alb = look.alb;
     N = look.N;
@@ -714,7 +716,8 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {  // s: from sandAt(); depth:
           vec3 gm = 0.22 * m1.yzw + 0.12 * f2 * m2.yzw + 0.10 * m3.yzw;
           Nr = normalize(Nr - fine_ * (gm - Nr * dot(Nr, gm)));
           // hand-sized breaks and grains, close up
-          c *= 1.0 + fine_ * (0.24 * (i1 - 0.5) + 0.14 * f2 * m2.x + 0.12 * m3.x) + 0.35 * grain * (h1.z - 0.5);
+          float h1 = grain > 0.0 ? hash3(ivec2(floor(p / 0.0022)), 1).z : 0.5;
+          c *= 1.0 + fine_ * (0.24 * (i1 - 0.5) + 0.14 * f2 * m2.x + 0.12 * m3.x) + 0.35 * grain * (h1 - 0.5);
           o *= 1.0 - 0.40 * fine_ * smoothstep(0.25, 0.0, m1.x) * max(e1, 0.0) * 2.0;
         }
         if (px < 0.05) {
