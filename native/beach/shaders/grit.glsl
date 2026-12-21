@@ -65,7 +65,9 @@ bool gritLayer(vec3 P, vec3 V, vec3 N0, float cell, int size, float most, bool s
   vec3 oP = GRIT_TURN * (P / cell);
   oP += 0.45 * sin(oP.yzx * 0.50 + float(size));
   vec3 d = GRIT_TURN * (shade ? V : -V), o = oP - d * (shade ? 0.0 : up / cell);
+  // a larger piece already stands before the rest of the ray. At least the cell it starts in is looked at
   float end = (shade ? up : up + down) / cell;
+  if (!shade) end = max(min(end, (g.t + up) / cell), 1e-4);
   ivec3 c = ivec3(floor(o)), s = ivec3(sign(d));
   vec3 inv = 1.0 / max(abs(d), 1e-4), tn = (mix(o - vec3(c), vec3(c) + 1.0 - o, greaterThan(d, vec3(0.0)))) * inv;
   float t = 0.0;
@@ -99,7 +101,7 @@ bool gritLayer(vec3 P, vec3 V, vec3 N0, float cell, int size, float most, bool s
         float cut = 1.0;
         float u = h.x;
         vec4 q4 = gritShare(size, made);
-        float S = q4.x, C = q4.y, L = q4.z, B = q4.w * (0.2 + 1.8 * smoothstep(0.45, 0.75, vnoise(w.xz * 0.9 + 31.0)));
+        float S = q4.x, C = q4.y, L = q4.z;
         if (u < S) {
           kind = 0;
           cut = f.x < 0.25 ? 1.0 : mix(0.50, 0.80, f.y);
@@ -108,7 +110,9 @@ bool gritLayer(vec3 P, vec3 V, vec3 N0, float cell, int size, float most, bool s
           kind = f.x < 0.07 ? 3 : f.x < 0.16 ? 0 : f.y < leafFall ? 2 : 1;
           cut = kind == 0 ? 0.70 : 0.62;
         } else if (u < S + C + L) kind = f.x < 0.10 ? 3 : 2;
-        else if (u < S + C + L + B) kind = size > 1 && f.x < 0.40 ? 4 : f.x < 0.52 ? 3 : 0;
+        // litter lies in drifts
+        else if (u < S + C + L + q4.w * (0.2 + 1.8 * smoothstep(0.45, 0.75, vnoise(w.xz * 0.9 + 31.0))))
+          kind = size > 1 && f.x < 0.40 ? 4 : f.x < 0.52 ? 3 : 0;
         else here = false;
         if (here) {
           if (kind == 1) axes = vec3(1.0, 0.88, 0.80);
@@ -210,9 +214,10 @@ void sandGrains(vec3 P, vec3 V, vec3 N0, float wet, inout vec3 alb, inout vec3 N
       float c = k0 * (i == 0 ? 1.0 : 2.0), w = (i == 0 ? 1.0 - f : f) * (1.0 - ball) * clamp(0.0030 / c, 0.0, 1.0);
       if (w <= 0.005) continue;
       vec3 q = GRIT_TURN * (P / c);
-      vec3 h = unit3(gritHash(ivec3(floor(q)), 77u));
+      uvec3 a = gritHash(ivec3(floor(q)), 77u);
+      vec3 h = unit3(a);
       alb *= mix(vec3(1.0), sandGrain(h) / vec3(0.60, 0.475, 0.325), w * 0.75);
-      N += (unit3(pcg(gritHash(ivec3(floor(q)), 77u))) - 0.5) * 0.55 * w;
+      N += (unit3(pcg(a)) - 0.5) * 0.55 * w;
       glint = max(glint, w * step(0.985, h.z));
     }
   }
@@ -361,8 +366,11 @@ void soilLook(vec3 P, vec3 V, vec3 N0, vec3 m, float wet, inout vec3 alb, inout 
     if (most < (toSun ? 0.05 : 0.002)) continue;
     bool hit = gritLayer(Q, toSun ? S : V, N0, CELL[k], k, min(most, 0.95), toSun, g);
     if (hit) {
-      if (toSun) hide = max(hide, seen[k]);
-      else its = seen[k];
+      if (toSun) {
+        hide = seen[k];  // smaller pieces are never seen better than this one: none of them can hide more
+        break;
+      }
+      its = seen[k];
     }
   }
   sun *= 1.0 - 0.92 * hide;
