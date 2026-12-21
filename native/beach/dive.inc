@@ -28,12 +28,15 @@ void Game::diveOn(float dt) {  // instead of control() for as long as you are in
   pitch = std::clamp(pitch - in.dy * turn * (set_.on(Settings::INVERT) ? -1 : 1), -1.45f, -0.12f);
   const float deeper = in.key['W'] || in.left ? 1.f : 0.f, back = in.key['S'] || in.right ? 1.f : 0.f;
   if (in.hit['Y'] || in.use) dive.on = false;
-  dive.move(deeper - back + 3 * in.wheel, dt);
+  dive.pace += 1.2 * in.wheel;
+  dive.move(deeper - back, dt);
   if (in.hit['P']) shot = docs + L"\\planet_screenshot.png";
   in.dx = in.dy = in.wheel = 0;
   in.use = false;
   using_ = true;  // the key that got you out must not take you in again
   memset(in.hit, 0, sizeof in.hit);
+  panels();
+  ui.end();
 }
 
 void Game::diveNumbers(Globals& g) {

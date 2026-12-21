@@ -30,7 +30,7 @@ void Game::panels() {
     if (filmer.on) ui.rect(x - 14, y + ui.lineH / 2.f, 8, 8, 0.95f, 0.15f, 0.12f, 1);
     ui.text(x, y + 4, t, 1, 0.95f, 0.92f);
   }
-  if (dive.on) {
+  if (dive.on && !menuOpen) {
     diveWords(W, H);
     return;
   }

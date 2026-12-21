@@ -64,7 +64,7 @@ struct Dive {
                                                 "The nucleus of aluminium: 13 protons, 14 neutrons",
                                                 "The nucleus of carbon: 6 protons, 6 neutrons",
                                                 "The nucleus of oxygen: 8 protons, 8 neutrons" };
-    if (depth < (kind == WOOD ? 5.3 : 4.2)) return FIRST[kind];
+    if (depth < (kind == STONE ? 4.2 : 5.3)) return FIRST[kind];
     if (depth < 8.75) return CLOSER[kind];
     if (depth < 9.95) return LATTICE[kind];
     if (depth < 11.6) return "One atom: where its electrons may be";

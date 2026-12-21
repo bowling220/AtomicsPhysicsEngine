@@ -63,7 +63,9 @@ std::string testThings(void (*pump)()) {
     say(t.name, there);
     if (!there) continue;
     G.lookAt({ c.x - fx * t.away + rx * 0.3f * t.away, c.y + t.up, c.z - fz * t.away + rz * 0.3f * t.away }, c);
-    run(50);
+    run(20);
+    G.lookAt(G.eye, c);  // the ground may have lifted the eye
+    run(40);
     picture_(t.name);
   }
   G.lookAt({ eye.x + fx * 0.3f, ground + 1.0f, eye.z + fz * 0.3f }, spot(0, 0.2f, 0.05f));

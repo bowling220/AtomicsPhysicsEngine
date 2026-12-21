@@ -24,7 +24,7 @@ int scene;                             // which of the eight the functions below
 float voxel;                           // edge of a voxel
 float unit;                            // your distance in the scene's own unit: mm, micrometres, Angstrom or femtometres
 float scroll;                          // for shapes that look alike at every size: how far on the way to the next power
-float atOrigin[6];                     // heights of the rough surface at the origin, so that it runs through there
+float atOrigin[5];                     // heights of the rough surface at the origin, so that it runs through there
 
 float power10(float x) { return exp2(x * DECADE); }
 
@@ -53,45 +53,58 @@ struct Matter {
   float shine;   // light of its own
 };
 
-// a broken surface that looks alike at every size: six sizes of noise, the largest fading out while a smaller one fades in
+// a broken surface that looks alike at every size: five sizes of noise, the largest fading out while a smaller one fades in
 float roughness(vec2 at, float level, int k) {
-  float wide = exp2(level + 1.0 - float(k)), fade = k == 0 ? 1.0 - scroll : k == 5 ? scroll : 1.0;
+  float wide = exp2(level + 1.0 - float(k)), fade = k == 0 ? 1.0 - scroll : k == 4 ? scroll : 1.0;
   vec2 stretch = kind == WOOD ? vec2(0.12, 1.0) : kind == METAL && scene == SURFACE ? vec2(0.03, 1.6) : vec2(1.0);
   float seed = 37.0 * (level - float(k));
-  return wide * (kind == FROZEN ? 0.10 : 0.20) * fade * vnoise(at * stretch / wide + vec2(seed, 91.0 - seed));
+  vec2 q = at * stretch / wide + vec2(seed, 91.0 - seed);
+  float n = vnoise(q);
+  if (kind == METAL) return wide * 0.45 * n * n * fade;
+  if (kind == WOOD) return wide * 0.30 * n * fade;
+  float shell = 1.0 - abs(2.0 * vnoise(q * 0.7 + 17.0) - 1.0);   // glassy things break in shells with sharp rims
+  return wide * (0.20 * n + 0.26 * shell * shell) * fade;
 }
 
 Matter rough(vec3 p) {
   float level = floor(log2(unit)), y = 0.0;
   vec3 P = p * unit;
-  for (int k = 0; k < 6; k++) y += roughness(P.xz, level, k) - atOrigin[k];
-  vec3 c = kind == METAL  ? vec3(0.62, 0.64, 0.67)
+  for (int k = 0; k < 5; k++) y += roughness(P.xz, level, k) - atOrigin[k];
+  vec3 c = kind == METAL  ? vec3(0.30, 0.315, 0.335)
            : kind == WOOD ? vec3(0.50, 0.33, 0.18)
-           : kind == FROZEN  ? vec3(0.46, 0.72, 0.86)
-                          : vec3(0.66, 0.56, 0.47);
-  return Matter((P.y - y) / unit * 0.62, c, kind == FROZEN ? 0.10 : 0.0);
+           : kind == FROZEN  ? vec3(0.24, 0.42, 0.53)
+                          : vec3(0.50, 0.43, 0.37);
+  return Matter((P.y - y) / unit * 0.50, c, kind == FROZEN ? 0.10 : 0.0);
 }
 
-Matter grains(vec3 p) {  // unit: millimetres. Grains of quartz, feldspar and mica grown together
+Matter grains(vec3 p) {  // unit: millimetres. Grains of quartz, feldspar and mica grown into each other, each broken off its own way
   const float CELL = 0.56;
-  vec3 P = p * unit + vec3(0.0, 0.27, 0.0), of = vec3(0.5);
-  if (P.y > 0.75) return Matter((P.y - 0.55) / unit, of, 0.0);
-  ivec3 b = ivec3(floor(P / CELL - 0.5));
-  float best = 9.0;
-  for (int k = 0; k < 8; k++) {
-    ivec3 c = b + ivec3(k & 1, k >> 1 & 1, k >> 2);
-    if (c.y > 0) continue;
-    bool middle = c == ivec3(0);
-    vec3 h = middle ? vec3(0.5, 0.3, 0.2) : cellNoise(c, 3);
-    vec3 v = P - (middle ? vec3(0.0) : (vec3(c) + (h - 0.5) * 0.45) * CELL), facet = normalize(h - 0.5 + 0.01);
-    float d = middle ? length(v) - 0.27 : max(length(v * (0.85 + 0.3 * h.zxy)) - 0.25 - 0.10 * h.y, abs(dot(v, facet)) - 0.23);
-    if (d < best) {
-      best = d;
-      of = h;
-    }
+  vec3 P = p * unit;
+  if (P.y > 0.45) return Matter((P.y - 0.30) / unit, vec3(0.5), 0.0);
+  // whose grain this is: the nearest middle; and how far the next one is. Seen from above the grains are a flat pattern, so nine
+  // middles are enough; the lean makes their sides slant
+  vec2 q = P.xz + P.y * vec2(0.45, -0.3), middle = vec2(0.0);
+  ivec2 b = ivec2(floor(q / CELL));
+  float first = 9.0, second = 9.0;
+  vec3 of = vec3(0.5);
+  for (int k = 0; k < 9; k++) {
+    ivec2 c = b + ivec2(k % 3, k / 3) - 1;
+    vec3 h = hash3(c, 3);
+    vec2 at = (vec2(c) + 0.1 + 0.8 * h.xy) * CELL;
+    float d = length(q - at);
+    if (d < first) {
+      second = first;
+      first = d;
+      middle = at;
+      of = h.zxy;
+    } else second = min(second, d);
   }
-  vec3 c = of.z < 0.55 ? vec3(0.80, 0.74, 0.65) : of.z < 0.85 ? vec3(0.74, 0.46, 0.35) : vec3(0.10, 0.095, 0.09);
-  return Matter(min(best, 0.20) * 0.8 / unit, c * (0.75 + 0.5 * of.x), 0.0);
+  vec3 tilt = normalize(vec3(of.x - 0.5, 0.75, of.y - 0.5));   // the plane it broke along
+  float top = dot(P - vec3(middle.x, 0.16 * (of.z - 0.5), middle.y), tilt), seam = 0.035 - 0.5 * (second - first);
+  float d = max(top, seam);
+  vec3 c = of.z < 0.55 ? vec3(0.62, 0.59, 0.55) : of.z < 0.85 ? vec3(0.66, 0.38, 0.28) : vec3(0.07, 0.065, 0.06);
+  float stripe = of.z < 0.55 ? 0.0 : step(0.5, fract(dot(P, normalize(of - 0.4)) * 14.0));   // feldspar and mica cleave in sheets
+  return Matter(clamp(d, -0.2, 0.2) * 0.7 / unit, c * (0.70 + 0.45 * of.x - 0.16 * stripe), 0.0);
 }
 
 Matter fibres(vec3 p) {  // unit: 0.1 mm. Wood is tubes: the empty cells of what grew
@@ -101,15 +114,15 @@ Matter fibres(vec3 p) {  // unit: 0.1 mm. Wood is tubes: the empty cells of what
   float row = floor(P.y / HIGH);
   vec2 q = vec2(P.z / WIDE + 0.5 * mod(row, 2.0), P.y / HIGH), id = floor(q), f = (fract(q) - 0.5) * vec2(WIDE, HIGH);
   vec3 h = hash3(ivec2(id), 7);
-  float tube = abs(length(f) - WIDE * 0.41) - WIDE * (0.06 + 0.035 * h.x), end = P.x - 0.9 * (h.y - 0.35) - 0.4;
-  float d = max(max(tube, P.y - 0.06), end);
+  float tube = abs(length(f) - WIDE * 0.41) - WIDE * (0.06 + 0.035 * h.x), end = abs(P.x + 1.3) - 1.7 - 0.9 * (h.y - 0.35);
+  float d = max(max(tube, P.y - 0.06 - 0.22 * step(0.0, P.x + 3.4) * h.x), end);
   return Matter(min(d, WIDE * 0.35) * 0.8 / unit, mix(vec3(0.56, 0.37, 0.20), vec3(0.72, 0.53, 0.33), h.z), 0.0);
 }
 
 Matter lattice(vec3 p) {  // unit: Angstrom. One atom sits at the origin
   const vec3 OXYGEN = vec3(0.80, 0.12, 0.09), HYDROGEN = vec3(0.86, 0.88, 0.92);
   float edge = kind == METAL ? 4.05 : kind == FROZEN ? 4.5 : 4.2, high = 0.0, small = 9.0;
-  vec3 colour = kind == METAL  ? vec3(0.62, 0.66, 0.74)
+  vec3 colour = kind == METAL  ? vec3(0.36, 0.40, 0.48)
                 : kind == WOOD ? vec3(0.13, 0.13, 0.15)
                 : kind == FROZEN  ? OXYGEN
                                : vec3(0.80, 0.62, 0.38);
@@ -206,7 +219,8 @@ vec3 atomCloud(vec3 P, vec3 p) {  // three shells of silicon-like orbitals, unit
   vec3 c = vec3(0.16, 0.42, 1.00) * exp(-pow((r - 0.95) / 0.32, 2.0)) * (0.35 + 1.3 * pow(abs(u.y * u.x + 0.6 * u.z), 1.2));
   c += vec3(0.32, 0.85, 0.80) * exp(-pow((r - 0.27) / 0.09, 2.0)) * (0.8 + 1.9 * u.y * u.y);
   c += vec3(0.75, 0.65, 1.00) * exp(-pow((r - 0.045) / 0.020, 2.0)) * 3.0;
-  return 0.9 * c / max(1.0, unit) + vec3(0.02, 0.03, 0.07) * n3(p * 5.0 + 20.0);
+  float grain = smoothstep(0.38, 0.72, n3(p * 4.0 + 20.0)) + 0.25;   // more likely here, less there
+  return 0.55 * c * grain / max(1.0, unit);
 }
 
 vec3 protonField(vec3 P, vec3 p) {  // the colour field runs in tubes from quark to quark
@@ -235,14 +249,14 @@ vec3 points(vec3 eye, vec3 d) {
 vec3 glowing(vec3 eye, vec3 d) {  // gathered along the ray, block by block
   const int STEPS = 72;
   const float FAR = 2.4;
-  float block = 4.0 * voxel, from = hash3(ivec2(gl_FragCoord.xy), int(pc.g.jit.w)).x;
+  float block = 2.0 * voxel, from = hash3(ivec2(gl_FragCoord.xy), int(pc.g.jit.w)).x;
   vec3 sum = vec3(0.0);
   for (int i = 0; i < STEPS; i++) {
     vec3 at = (eye + d * (float(i) + from) * FAR / float(STEPS)) / block, c = (floor(at) + 0.5) * block, f = abs(fract(at) - 0.5);
     float blink = 0.55 + 0.9 * cellNoise(ivec3(floor(at)), int(pc.dt * 7.0)).x, rim = smoothstep(0.40, 0.48, max(f.x, max(f.y, f.z)));
     sum += (scene == ATOM ? atomCloud(c * unit, c) : protonField(c * unit, c)) * blink * (0.75 + 0.8 * rim);
   }
-  return sum * 2.6 / float(STEPS);
+  return (scene == ATOM ? 1.1 : 1.5) * sum / float(STEPS);
 }
 
 // ---- the ray: strides through empty space by the distance formula, and goes voxel by voxel once something is near
@@ -296,7 +310,7 @@ vec3 look(int which, vec3 eye, vec3 d) {
   unit = power10((scene != SURFACE || kind == STONE_ ? UNIT[scene] : kind == WOOD ? 4.0 : 6.0) - depth);
   scroll = scene == UNKNOWN ? 2.0 * fract(depth * DECADE * 0.5) : 1.0 - fract(log2(unit));
   if (scene <= FRACTURE)
-    for (int k = 0; k < 6; k++) atOrigin[k] = roughness(vec2(0.0), floor(log2(unit)), k);
+    for (int k = 0; k < 5; k++) atOrigin[k] = roughness(vec2(0.0), floor(log2(unit)), k);
 
   vec3 back = backdrop(d);
   if (scene == ATOM || scene == NUCLEON) return back + glowing(eye, d) + points(eye, d);
@@ -318,14 +332,14 @@ vec3 look(int which, vec3 eye, vec3 d) {
   vec3 alb = m.colour * (0.86 + 0.28 * h.x) * (1.0 + seen * (0.25 * bevel - 0.40 * groove));
   vec3 sky = mix(vec3(0.16, 0.14, 0.13), vec3(0.42, 0.52, 0.68), 0.5 + 0.5 * n.y);
   float gloss = kind == METAL && scene <= LATTICE || kind == FROZEN && scene < LATTICE ? 0.9 : 0.12;
-  vec3 col = alb * (vec3(3.0, 2.75, 2.35) * sun + sky * open) + m.colour * m.shine +
+  vec3 col = alb * (vec3(2.05, 1.88, 1.60) * sun + 0.8 * sky * open) + m.colour * m.shine +
              gloss * pow(max(dot(normalize(L - d), n), 0.0), 24.0) * sun;
   return mix(back, col, exp(-(scene >= UNKNOWN ? 0.29 : 0.16) * max(t - 1.0, 0.0)));
 }
 
 void main() {
   // the depth at which each scene takes over; dive.h names them by the same numbers
-  float start[9] = float[](0.0, kind == WOOD ? 5.3 : 4.2, 8.75, 9.95, 13.75, 15.0, 17.6, 33.0, 99.0);
+  float start[9] = float[](0.0, kind == STONE_ ? 4.2 : 5.3, 8.75, 9.95, 13.75, 15.0, 17.6, 33.0, 99.0);
   int now = 0;
   while (depth > start[now + 1]) now++;
 

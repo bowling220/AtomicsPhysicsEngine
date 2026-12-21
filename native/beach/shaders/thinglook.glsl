@@ -100,6 +100,12 @@ vec3 scuffed(vec3 q, vec3 n, float much) {
   return normalize(n + much * (0.10 * d + 0.16 * seen * s));
 }
 
+// how far something has spread over a surface, 0 to 1: patches with ragged edges and specks round them
+float blooms(vec3 y, float seed) {
+  vec3 q = y + 0.006 * (vec3(n3(y * 130.0 + seed), n3(y * 130.0 + seed + 31.0), n3(y * 130.0 + seed + 67.0)) - 0.5);
+  return 0.42 * n3(q * 26.0 + seed) + 0.30 * n3(q * 75.0 + seed) + 0.17 * n3(q * 230.0 + seed) + 0.11 * n3(q * 700.0 + seed);
+}
+
 Finish canLook(Body b, vec3 x, vec3 y, vec3 n) {
   float r = length(x.xz), a = atan(x.z, x.x), aa = max(px / b.r.x, 0.004);
   Finish o;
@@ -130,7 +136,7 @@ Finish canLook(Body b, vec3 x, vec3 y, vec3 n) {
   float bands = smoothstep(0.010 + aa, 0.006, abs(abs(h) - 0.84));
   line = max(line, bands);
   if (abs(h) > 0.86) c = vec3(0.035, 0.105, 0.245);
-  float worn = smoothstep(0.70, 0.76, n3(y * 60.0 + b.seed)) * smoothstep(0.55, 0.65, n3(y * 300.0));
+  float worn = smoothstep(0.70, 0.76, blooms(y * 1.8, b.seed) + 0.10 * smoothstep(0.70, 0.90, abs(h)));
   o.alb = mix(mix(c, vec3(0.80), line), o.alb, 0.8 * worn);
   o.metal = mix(0.42, 0.92, max(line, worn));
   return o;
@@ -141,11 +147,11 @@ Finish zincLook(vec3 y, vec3 n) {
   vec3 u, e;
   float edge = cellsAt(y / 0.017 + 0.35 * n3(y * 90.0), u, e), seen = thingFine(0.012), dull = n3(y * 21.0);
   Finish o;
-  o.alb = vec3(0.49, 0.51, 0.525) * mix(1.0, 0.78 + 0.44 * e.x, seen) * (0.80 + 0.32 * dull);
+  o.alb = vec3(0.40, 0.42, 0.435) * mix(1.0, 0.78 + 0.44 * e.x, seen) * (0.80 + 0.32 * dull);
   o.alb *= 1.0 - 0.10 * seen * smoothstep(0.06, 0.0, edge);
-  // white rust
-  float white = smoothstep(0.64, 0.80, n3(y * 47.0 + 9.0));
-  o.alb = mix(o.alb, vec3(0.56, 0.57, 0.56), 0.55 * white);
+  // white rust, a thin bloom
+  float white = smoothstep(0.56, 0.86, blooms(y, 9.0));
+  o.alb = mix(o.alb, vec3(0.50, 0.51, 0.50), 0.45 * white);
   o.n = normalize(scuffed(y, n, 0.5) + (e - 0.5) * 0.13 * seen);
   o.metal = mix(0.82, 0.30, white);
   o.shine = 0.12;
@@ -174,9 +180,13 @@ Finish bucketLook(vec3 x, vec3 y, vec3 n, float part) {
     o.alb *= 1.0 - 0.40 * smoothstep(0.0022, 0.0006, abs(seam - 0.004));
     o.n = normalize(o.n + 0.5 * vec3(0, 0, sign(a)) * smoothstep(0.004, 0.002, abs(seam - 0.004)));
   }
-  float rust = smoothstep(0.62, 0.78, n3(y * 38.0 + 3.0) + 0.30 * smoothstep(-0.86, -1.0, x.y));
-  o.alb = mix(o.alb, vec3(0.235, 0.105, 0.042) * (0.7 + 0.6 * n3(y * 260.0)), 0.8 * rust);
-  o.metal *= 1.0 - rust;
+  // rust starts where water stands and where the zinc is folded or knocked off: at the foot, the rim and the seam. Its stain runs down
+  float foot = smoothstep(-0.70, -1.0, x.y), rim = smoothstep(0.93, 1.0, x.y), fold = part < 0.5 ? smoothstep(0.012, 0.0, seam) : 0.0;
+  float grows = blooms(y, 3.0) + 0.24 * foot + 0.17 * rim + 0.16 * fold, runs = n3(vec3(y.x * 150.0, y.y * 9.0, y.z * 150.0) + 5.0);
+  float stain = smoothstep(0.56, 0.80, grows + 0.16 * (runs - 0.5)), rust = smoothstep(0.69, 0.80, grows);
+  o.alb = mix(o.alb, o.alb * vec3(0.86, 0.62, 0.40), 0.65 * stain);
+  o.alb = mix(o.alb, mix(vec3(0.110, 0.045, 0.022), vec3(0.260, 0.110, 0.040), n3(y * 260.0)), 0.9 * rust);
+  o.metal *= (1.0 - rust) * (1.0 - 0.4 * stain);
   return o;
 }
 
