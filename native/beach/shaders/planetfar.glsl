@@ -41,6 +41,41 @@ void crowns(vec2 p, float k, inout vec3 alb, inout vec3 N) {
   N = normalize(N + k * vec3(tilt.x, 0.0, tilt.y) * 0.75);
 }
 
+// The sea at p from afar, right after planetFar's earthHere(p). up: straight up there, h: how deep it is, alb: colour of its
+// floor, mu: how high the sun S stands, at: where its surface is
+vec3 seaFar(vec3 up, vec2 p, Sea s, float h, vec3 alb, vec3 S, float mu, vec3 sunC, vec3 amb, vec3 at) {
+  // ripples fade by themselves when a pixel is wider than they are
+  vec3 V = normalize(pc.g.cam - at), U = toEye(up);
+  vec2 rg;
+  vec3 H;
+  vec2 q = p;
+  ripples(q, 0.9, rg, H);
+  // what the pixel no longer shows of the waves spreads the glint
+  vec2 sl = s.g + rg;
+  vec3 W = normalize(U - vec3(sl.x, 0.0, sl.y));
+  float nv = max(dot(W, V), 0.02), rough = clamp(0.10 + 0.10 * smoothstep(0.05, 3.0, px), 0.0, 0.2);
+  float F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 10.0 * rough), down = 1.0 / max(sqrt(1.0 - (1.0 - nv * nv) * 0.5625), 0.3),
+        t = h * down;
+  vec3 scat = vec3(0.008, 0.044, 0.060) * (sunC * max(mu, 0.0) * 0.30 + amb * 0.45),
+       under = alb / PI * (sunC * max(mu, 0.0) * 0.9 + amb) * exp(-ABSORB * (t + h)) + scat * (1.0 - exp(-1.1 * t));
+  vec3 R = reflect(-V, W), lowSky = amb / PI * mix(vec3(1.0), vec3(0.75, 0.95, 1.25), 0.5), mirror;
+  float ru = dot(R, U);
+  R = normalize(R + U * max(0.0, 0.03 - ru) * 2.0);
+  mirror = mix(skyR(vec3(R.x, abs(R.y), R.z)), lowSky, smoothstep(0.004, 0.05, 1.0 - U.y + PL.dark));
+  vec3 hv = normalize(S + V);
+  float a2 = rough * rough + 0.0006, nh = max(dot(W, hv), 0.0), dd = nh * nh * (a2 - 1.0) + 1.0, D = a2 / (PI * dd * dd),
+        fh = 0.02 + 0.98 * pow(1.0 - max(dot(hv, V), 0.0), 5.0);
+  vec3 col = mix(under, mirror, F) + sunC * D * fh * 0.25 / max(nv, 0.12) * smoothstep(-0.02, 0.08, mu) * max(dot(W, S), 0.0);
+  if (s.foam > 0.0) {
+    float tiny = seen(O_TUFT, footG);
+    if (tiny > 0.0) tiny *= planetNoise(O_TUFT, eDl).x;
+    float tear = 0.5 + 0.5 * tiny + 0.25 * eF[1], foam = smoothstep(0.10, 0.75, s.foam * (0.65 + 0.7 * tear));
+    vec3 fc = vec3(0.82) / PI * (sunC * max((dot(U, S) + 0.35) / 1.35, 0.0) + amb);
+    col = mix(col, fc, foam * 0.85);
+  }
+  return col;
+}
+
 vec3 planetFar(vec2 p, out vec3 at) {
   if (LUNA) return moonFar(p, at);
   earthHere(p);
@@ -63,6 +98,19 @@ vec3 planetFar(vec2 p, out vec3 at) {
     at = placeAt(p, y + PL.sea);
     return iceCol(p, normalize(pc.g.cam - at), toEye(up), S, sunC, smoothstep(-0.02, 0.06, mu) * woodShade(p) * l.x, amb * l.y,
                   eIce, SANDC * 0.5);
+  }
+  // open water, where nothing of the land shows but the light its floor sends up
+  Sea s;
+  float h = 0.0, shore = 0.0;
+  if (y <= 0.25) {
+    s = seaHere(p);
+    h = s.e - y;
+    shore = smoothstep(-0.7 * px, 0.7 * px, h / max(length(slope), 0.02));
+    // from 80 m not even that: a part in 100000 is left of the last colour, blue
+    if (shore >= 1.0 && h > 80.0) {
+      at = placeAt(p, max(y, s.e) + PL.sea);
+      return seaFar(up, p, s, h, vec3(0.0), S, mu, sunC, amb, at);
+    }
   }
   vec3 top, deep;
   strataAt(eDl, footG, eHere, length(eHere.mg) / PL.R, top, deep);
@@ -108,6 +156,12 @@ vec3 planetFar(vec2 p, out vec3 at) {
               eClime.z * (0.01 + 0.42 * under) * 0.55 * smoothstep(0.25, 0.7, vnoise(p * 0.9 + 3.0) + 0.5 * under) *
                   (1.0 - crag) * (1.0 - snow));
   }
+  float wet = max(smoothstep(0.45, 0.0, y), 0.35 * pc.g.weather.z * (1.0 - snow));
+  if (shore >= 1.0) {  // nor does the light on it, nor woods and rock, which do not grow in the sea
+    alb = mix(alb, alb * alb * vec3(0.95, 0.92, 0.86) + alb * 0.10, smoothstep(0.1, 0.8, wet));
+    at = placeAt(p, max(y, s.e) + PL.sea);
+    return seaFar(up, p, s, h, alb, S, mu, sunC, amb, at);
+  }
   vec3 N = toEye(normalize(up - g));
   float rockOpen = 1.0;
   crowns(p, canopy * (1.0 - crag), alb, N);
@@ -124,7 +178,6 @@ vec3 planetFar(vec2 p, out vec3 at) {
     alb = mix(alb, mix(mix(vec3(0.17, 0.155, 0.14), vec3(0.31, 0.275, 0.235), bed) * (1.0 + 0.25 * tiny + 0.2 * mid), SNOWC, lie),
               crag);
   }
-  float wet = max(smoothstep(0.45, 0.0, y), 0.35 * pc.g.weather.z * (1.0 - snow));
   alb = mix(alb, alb * alb * vec3(0.95, 0.92, 0.86) + alb * 0.10, smoothstep(0.1, 0.8, wet));
   // the land shades itself: mountains throw shadows, valleys see less sky
   vec2 lit = landLight(p);
@@ -146,34 +199,7 @@ vec3 planetFar(vec2 p, out vec3 at) {
     }
   }
   if (y > 0.25) return land;
-  Sea s = seaHere(p);
   at = placeAt(p, max(y, s.e) + PL.sea);
-  float h = s.e - y, shore = smoothstep(-0.7 * px, 0.7 * px, h / max(length(slope), 0.02));
   if (shore <= 0.0) return land;
-  // ripples fade by themselves when a pixel is wider than they are
-  vec3 V = normalize(pc.g.cam - at), U = toEye(up);
-  vec2 rg;
-  vec3 H;
-  vec2 q = p;
-  ripples(q, 0.9, rg, H);
-  // what the pixel no longer shows of the waves spreads the glint
-  vec2 sl = s.g + rg;
-  vec3 W = normalize(U - vec3(sl.x, 0.0, sl.y));
-  float nv = max(dot(W, V), 0.02), rough = clamp(0.10 + 0.10 * smoothstep(0.05, 3.0, px), 0.0, 0.2);
-  float F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 10.0 * rough), down = 1.0 / max(sqrt(1.0 - (1.0 - nv * nv) * 0.5625), 0.3),
-        t = h * down;
-  vec3 scat = vec3(0.008, 0.044, 0.060) * (sunC * max(mu, 0.0) * 0.30 + amb * 0.45),
-       under = alb / PI * (sunC * max(mu, 0.0) * 0.9 + amb) * exp(-ABSORB * (t + h)) + scat * (1.0 - exp(-1.1 * t));
-  vec3 R = reflect(-V, W), lowSky = amb / PI * mix(vec3(1.0), vec3(0.75, 0.95, 1.25), 0.5), mirror;
-  float ru = dot(R, U);
-  R = normalize(R + U * max(0.0, 0.03 - ru) * 2.0);
-  mirror = mix(skyR(vec3(R.x, abs(R.y), R.z)), lowSky, smoothstep(0.004, 0.05, 1.0 - U.y + PL.dark));
-  vec3 hv = normalize(S + V);
-  float a2 = rough * rough + 0.0006, nh = max(dot(W, hv), 0.0), dd = nh * nh * (a2 - 1.0) + 1.0, D = a2 / (PI * dd * dd),
-        fh = 0.02 + 0.98 * pow(1.0 - max(dot(hv, V), 0.0), 5.0);
-  vec3 col = mix(under, mirror, F) + sunC * D * fh * 0.25 / max(nv, 0.12) * smoothstep(-0.02, 0.08, mu) * max(dot(W, S), 0.0);
-  float tear = 0.5 + 0.5 * tiny + 0.25 * mid, foam = smoothstep(0.10, 0.75, s.foam * (0.65 + 0.7 * tear));
-  vec3 fc = vec3(0.82) / PI * (sunC * max((dot(U, S) + 0.35) / 1.35, 0.0) + amb);
-  col = mix(col, fc, foam * 0.85);
-  return mix(land, col, shore);
+  return mix(land, seaFar(up, p, s, h, alb, S, mu, sunC, amb, at), shore);
 }
