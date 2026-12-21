@@ -229,48 +229,28 @@ struct UI {
     return a;
   }
 #ifndef UI_NO_GL
-  GLuint cardTex = 0;
+  // the picture on the card and the one behind the menu, each made in the size it is shown (planet_card.h)
+  GLuint cardTex = 0, backTex = 0;
 
-  void loadCardStrip(const std::wstring& path) {
-    // the card picture of the planet, and under it a 16:9 one for behind the menu
-    constexpr int W = 1536, H = 384 + 864;
-    FILE* f = _wfopen(path.c_str(), L"rb");
-    if (!f) return;
-    std::vector<uint8_t> data(W * H * 3);
-    size_t n = fread(data.data(), 1, data.size(), f);
-    fclose(f);
-    if (n != data.size()) return;
-    glGenTextures(1, &cardTex);
-    glBindTexture(GL_TEXTURE_2D, cardTex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, W, H, 0, GL_RGB, GL_UNSIGNED_BYTE, data.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  // u from 2 on: the picture of the card, from 4 on: the one behind. Pictures start at the bottom
+  void image(float x, float y, float w, float h, float from) {
+    const float c[4] = { 1, 1, 1, 1 };
+    quad(x, y, x + w, y + h, from, 1, from + 1, 0, c);
   }
 
-  // the picture behind the menu, filling the window, cut to its shape
+  // the picture behind the menu, filling the window
   void backdrop(int W, int H) {
-    if (!cardTex) return;
-    const float c[4] = { 1, 1, 1, 1 }, a = float(W) / std::max(1, H) / (16.f / 9), su = std::min(1.f, a),
-                sv = std::min(1.f, 1 / a), top = 384.f / 1248, k = 1 - top;
-    quad(0, 0, (float)W, (float)H, 2.5f - 0.5f * su, top + k * (0.5f - 0.5f * sv), 2.5f + 0.5f * su, top + k * (0.5f + 0.5f * sv),
-         c);
+    if (backTex) image(0, 0, (float)W, (float)H, 4);
   }
 
   // the picture of a place to go to. True when clicked
-  bool sceneCard(int x, int y, int w, int h, int image) {
+  bool sceneCard(int x, int y, int w, int h, int image_) {
     const bool hover = over(x, y, w, h);
-    uintptr_t id = 0x1530u + image;
+    uintptr_t id = 0x1530u + image_;
     if (hover && mPressed) active = id;
     const bool click = hover && mReleased && active == id;
-    // as much of the picture as fits the shape of the card
-    if (cardTex) {
-      const float c[4] = { 1, 1, 1, 1 }, want = float(w) / std::max(1, h) / 4.0f, su = std::min(1.0f, want),
-                  sv = std::min(1.0f, 1 / want), k = 384.f / 1248, inset = 0.5f / 1248;
-      quad(x, y, x + w, y + h, 2.5f - 0.5f * su, k * (0.5f - 0.5f * sv) + inset, 2.5f + 0.5f * su, k * (0.5f + 0.5f * sv) - inset,
-           c);
-    } else rect(x, y, w, h, 0, 0, 0);
+    if (cardTex) image((float)x, (float)y, (float)w, (float)h, 2);
+    else rect(x, y, w, h, 0, 0, 0);
     edge(x, y, w, h, ACCENT, hover ? 1.f : 0.45f, 0);
     if (hover) edge(x - 1.f, y - 1.f, w + 2.f, h + 2.f, ACCENT, 0.45f, 0);
     return click;
@@ -288,7 +268,12 @@ struct UI {
 layout(location=0) in vec2 aP; layout(location=1) in vec2 aUV; layout(location=2) in vec4 aC; uniform vec2 uScreen; out vec2 vUV; out vec4 vC;
 void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScreen.x*2.0-1.0, 1.0-aP.y/uScreen.y*2.0, 0.0, 1.0); })";
     const char* fs = R"(#version 450
-in vec2 vUV; in vec4 vC; uniform sampler2D uTex, uCards; out vec4 o; void main(){ o = vUV.x >= 2.0 ? vec4(texture(uCards, vUV - vec2(2,0)).rgb, 1.0) : vec4(vC.rgb, vC.a*texture(uTex, vUV).r); })";
+in vec2 vUV; in vec4 vC; uniform sampler2D uTex, uCard, uBack; out vec4 o;
+void main(){
+  if (vUV.x >= 4.0) o = vec4(textureLod(uBack, vUV - vec2(4,0), 0.0).rgb, 1.0);
+  else if (vUV.x >= 2.0) o = vec4(textureLod(uCard, vUV - vec2(2,0), 0.0).rgb, 1.0);
+  else o = vec4(vC.rgb, vC.a*textureLod(uTex, vUV, 0.0).r);
+})";
     std::string err;
     prog = compileProgram(vs, fs, err);
     glGenVertexArrays(1, &vao);
@@ -330,7 +315,10 @@ in vec2 vUV; in vec4 vC; uniform sampler2D uTex, uCards; out vec4 o; void main()
     glUniform2f(glGetUniformLocation(prog, "uScreen"), (float)screenW, (float)screenH);
     glActiveTexture(GL_TEXTURE0 + 1);
     glBindTexture(GL_TEXTURE_2D, cardTex);
-    glUniform1i(glGetUniformLocation(prog, "uCards"), 1);
+    glUniform1i(glGetUniformLocation(prog, "uCard"), 1);
+    glActiveTexture(GL_TEXTURE0 + 2);
+    glBindTexture(GL_TEXTURE_2D, backTex);
+    glUniform1i(glGetUniformLocation(prog, "uBack"), 2);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, fontTex);
     glUniform1i(glGetUniformLocation(prog, "uTex"), 0);

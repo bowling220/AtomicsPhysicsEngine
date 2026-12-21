@@ -2,6 +2,7 @@
 // Vulkan in a window of its own over this one; this one draws the menu with OpenGL.
 #include "glload.h"
 #include "ui.h"
+#include "planet_card.h"
 #include "../beach/beachmap.h"
 #include <shellapi.h>
 #include <algorithm>
@@ -30,11 +31,14 @@ static HWND hwnd;
 static HDC hdc;
 static int winW = 1600, winH = 900;
 static UI ui;
+static planetcard::Pictures pictures;
 // testRun: your mouse and keys must not disturb it. playing: the planet covers this window
 static bool running = true, testRun = false, enterPlanet = false, playing = false;
 // what went wrong, at the foot of the menu
 static std::string msg;
 static double msgTill = 0;
+// the planet on the menu turns from then on
+static const double startedAt = now();
 static const wchar_t* TITLE = L"AtomicsVoxelEngine";
 
 // ---- screenshots: PNG, stored without packing
@@ -209,6 +213,8 @@ static bool createWindow(HINSTANCE inst) {
 static void play() {
   std::string e;
   SetCursor(LoadCursor(nullptr, IDC_WAIT));
+  // before, because the planet looks how much memory is free
+  pictures.release();
   if (beachmap::enter(hwnd, docsDir(), testRun, e)) playing = true;
   else {
     msg = e;
@@ -242,6 +248,10 @@ struct LaunchLayout {
 };
 
 static void menu() {
+  const LaunchLayout m(winW, winH);
+  pictures.draw(now() - startedAt, m.pw, m.ph, winW, winH);
+  ui.cardTex = pictures.card.tex;
+  ui.backTex = pictures.back.tex;
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glViewport(0, 0, winW, winH);
   glClearColor(0.04f, 0.05f, 0.07f, 1);
@@ -249,7 +259,6 @@ static void menu() {
   ui.begin(winW, winH);
   ui.backdrop(winW, winH);
   ui.rect(0, 0, (float)winW, (float)winH, 0.01f, 0.02f, 0.03f, 0.25f);
-  const LaunchLayout m(winW, winH);
   const float mid = m.x + m.w * 0.5f;
   const auto A = UI::ACCENT, S = UI::SOFT, T = UI::WHITE;
   ui.glass(m.x, m.y, m.w, m.h, 0.90f, 9);
@@ -273,7 +282,11 @@ static void menu() {
                          : "Enter or click the picture to play";
   const char* credit = "NVIDIA DLSS by NVIDIA";
   const float fy = winH - ui.lineH - 8.f;
-  if (fy > m.y + m.h) ui.text(14, fy, t, S.r, S.g, S.b);
+  if (fy > m.y + m.h) {
+    // clouds pass behind it
+    ui.chip(6, fy - 5, ui.textW(t) + 16.f, ui.lineH + 8.f);
+    ui.text(14, fy, t, S.r, S.g, S.b);
+  }
   ui.text(mid - ui.textW(credit) * 0.5f, m.y + m.h - 9 - ui.lineH - 6.f, credit, S.r * 0.85f, S.g * 0.85f, S.b * 0.85f);
   ui.end();
   SwapBuffers(hdc);
@@ -376,7 +389,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     complain("The menu could not be drawn.");
     return 1;
   }
-  ui.loadCardStrip(exeDir() + L"\\..\\..\\assets\\ui\\planet_card.rgb");
+  pictures.start();
   try {
     if (const wchar_t* t = cmd ? wcsstr(cmd, L"--beach-shot") : nullptr) {
       runTests(t + 12);
