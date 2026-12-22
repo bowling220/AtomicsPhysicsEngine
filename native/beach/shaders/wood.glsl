@@ -7,8 +7,8 @@ float barkAt(vec3 q, float s, out float scar, out float crack) {
                0.010 * (n3(vec3(q.x * 22.0, s * 4.0, q.z * 22.0)) - 0.5),
         k = (s + bend) / 0.072, r = fract(k), id = floor(k);
   float strong = smoothstep(0.22, 0.62, n3(vec3(q.x * 9.0 + id * 3.7, id * 5.1, q.z * 9.0)));
-  scar = strong * exp(-pow(min(r, 1.0 - r) / 0.085, 2.0));
-  float lip = strong * exp(-pow((r - 0.20) / 0.10, 2.0)),
+  scar = strong * exp(-square(min(r, 1.0 - r) / 0.085));
+  float lip = strong * exp(-square((r - 0.20) / 0.10)),
         c = 0.7 * n3(vec3(q.x * 120.0, s * 9.0, q.z * 120.0)) + 0.3 * n3(vec3(q.x * 260.0, s * 30.0, q.z * 260.0));
   crack = smoothstep(0.60, 0.76, c) * smoothstep(0.30, 0.65, n3(vec3(q.x * 13.0, s * 3.0, q.z * 13.0) + 7.0));
   return 0.0040 * lip - 0.0045 * scar - 0.0030 * crack + 0.0034 * (n3(vec3(q.x * 80.0, s * 26.0, q.z * 80.0)) - 0.5) +

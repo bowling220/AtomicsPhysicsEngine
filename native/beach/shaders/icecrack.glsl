@@ -11,7 +11,7 @@ float iceHash(int a, int b, float seed) { return hash3(ivec2(a, b), 1201 + int(s
 // from ring to ring the number of rays doubles, up to 96
 int ringLevel(int j) { return min((j + 1) / 2, 4); }
 
-float ringBase(int j) { return 0.13 * pow(1.62, float(j)); }
+float ringBase(int j) { return 0.13 * raised(1.62, float(j)); }
 
 // the two rays sector s of level L lies between, in turns. A new ray splits the sector of the level below it, not quite in the
 // middle
@@ -63,7 +63,7 @@ Shard shardOf(int j, int s, float seed) {
 }
 
 Shard shardAt(vec2 q, float seed) {
-  float a = fract(atan(q.y, q.x) / 6.2831853 + 1.0);
+  float a = fract(bearing(q.y, q.x) / 6.2831853 + 1.0);
   int b = int(a * 6.0);
   {
     vec2 r = sectorRays(b, 0, seed);

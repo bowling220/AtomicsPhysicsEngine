@@ -25,8 +25,8 @@ vec4 floorAt(vec2 p) { return bil(pc.g.DS, clamp(p, winLo() + DX, winLo() + vec2
 // footG: how fine it has to be (m)
 float footG = DX;
 vec2 eAt = vec2(1e9), wAt = vec2(1e9);
-vec3 eDl;
-Earth eHere;
+vec3 eDl = vec3(0.0, 1.0, 0.0);
+Earth eHere = Earth(0.0, vec3(0.0), 0.0, vec3(0.0), 0.0, 0.0, vec2(0.0), 0.0);
 Sea wHere;
 
 void earthHere(vec2 p) {
@@ -78,7 +78,7 @@ vec4 waterAt(vec2 p, float b) {  // depth, surface slope x, slope z, speed
 }
 
 vec3 dome(V4 T, int W, int H, vec3 d) {  // a table over the sky: direction round, square root of height up
-  float v = sqrt(clamp((d.y - PL.y0) / (1.0 - PL.y0), 0.0, 1.0)) * float(H - 1), a = atan(d.z, d.x) / (2.0 * PI);
+  float v = sqrt(clamp((d.y - PL.y0) / (1.0 - PL.y0), 0.0, 1.0)) * float(H - 1), a = bearing(d.z, d.x) / (2.0 * PI);
   a = (a < 0.0 ? a + 1.0 : a) * float(W) - 0.5;
   int y = min(int(v), H - 2), x = int(floor(a));
   float fy = v - float(y), fx = a - float(x);
@@ -127,7 +127,7 @@ vec3 airAlongFrom(float alt, vec3 S, vec3 D, float dist, int n, out vec3 T) {
   float t1 = min(dist, -b + q), L = t1 - t0;
   if (L <= 0.0) return vec3(0.0);
   float m = dot(D, S), g = 0.76, pr = 3.0 / (16.0 * PI) * (1.0 + m * m),
-        pm = 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + m * m) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * m, 1.5));
+        pm = 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + m * m) / ((2.0 + g * g) * raised(1.0 + g * g - 2.0 * g * m, 1.5));
   vec3 sum = vec3(0.0);
   bool fromTop = alt > 3000.0 && dist < -b + q;
   for (int i = 0; i < n; i++) {
@@ -138,7 +138,7 @@ vec3 airAlongFrom(float alt, vec3 S, vec3 D, float dist, int n, out vec3 T) {
     vec2 rho = exp(-max(h, 0.0) / vec2(HR, HM)) * dt;
     vec3 ext = RAY * rho.x + vec3(MIE * 1.1 * rho.y), Ts = sunThrough(h, mu), T1 = exp(-ext), mid = T * exp(-0.5 * ext);
     sum += mid * (Ts * (RAY * rho.x * pr + vec3(MIE * rho.y * pm)) +
-                  pow(Ts, vec3(0.45)) * smoothstep(-0.12, 0.10, mu) * RAY * rho.x * 0.045);
+                  raised(Ts, vec3(0.45)) * smoothstep(-0.12, 0.10, mu) * RAY * rho.x * 0.045);
     T *= T1;
   }
   return 20.0 * sum;
@@ -154,7 +154,7 @@ vec3 airAlong(vec3 D, float dist, int n, out vec3 T) {
   // air lit by stars and moon
   if (night > 0.0)
     c += vec3(0.012, 0.021, 0.042) * night * (0.75 + 0.8 * pc.g.day.w) * (1.0 - exp(-dist * 0.00025)) *
-         (0.75 + 0.6 * pow(1.0 - clamp(D.y, 0.0, 1.0), 3.0));
+         (0.75 + 0.6 * raised(1.0 - clamp(D.y, 0.0, 1.0), 3.0));
   return c;
 }
 
@@ -244,7 +244,7 @@ float cloudField(vec3 dl, int from, int to) {
 
 vec4 cloudDome(vec3 d) {
   if (d.y < PL.y0) return vec4(0.0);
-  float v = sqrt(clamp((d.y - PL.y0) / (1.0 - PL.y0), 0.0, 1.0)) * float(CDH - 1), a = atan(d.z, d.x) / (2.0 * PI);
+  float v = sqrt(clamp((d.y - PL.y0) / (1.0 - PL.y0), 0.0, 1.0)) * float(CDH - 1), a = bearing(d.z, d.x) / (2.0 * PI);
   a = (a < 0.0 ? a + 1.0 : a) * float(CDW) - 0.5;
   int y = min(int(v), CDH - 2), x = int(floor(a)), O = CSN * CSN;
   float fy = v - float(y), fx = a - float(x);
@@ -316,7 +316,7 @@ vec4 mistLow(vec3 D, float dist) {
   float S = pc.g.day.y, k = mix(0.00012, 0.0011, smoothstep(0.50, 0.06, S)), e = D.y / H, L = min(dist, 2500.0),
         way = abs(e * L) < 1e-3 ? L : (1.0 - exp(-clamp(e * L, -40.0, 40.0))) / e,
         a = 1.0 - exp(-k * pc.g.opt[3].x * exp(-alt / H) * way);
-  float m = dot(D, pc.g.sun), g = 0.70, ph = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * m, 1.5) / (4.0 * PI);
+  float m = dot(D, pc.g.sun), g = 0.70, ph = (1.0 - g * g) / raised(1.0 + g * g - 2.0 * g * m, 1.5) / (4.0 * PI);
   return vec4(ambient() / PI * 1.05 + pc.g.SKY.d[SKW * SKH + 1].rgb * (0.03 + 0.55 * ph), min(a, 0.85));
 }
 
@@ -352,8 +352,8 @@ vec3 film(vec3 c) {
   float night = smoothstep(0.06, -0.16, pc.g.day.y) * (1.0 - PL.dark);  // after dark the picture stays dark
   vec3 x = clamp((log2(max(A * max(c, 0.0) * (4.0 - 2.2 * night), vec3(1e-10))) + 12.47393) / 16.5, 0.0, 1.0), x2 = x * x,
        x4 = x2 * x2;
-  vec3 v = pow(max(15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232, 0.0),
-               vec3(1.6));
+  vec3 v = raised(max(15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232, 0.0),
+                  vec3(1.6));
   float l = dot(v, vec3(0.2126, 0.7152, 0.0722));
   return clamp(B * (l + 1.4 * (v - l)), 0.0, 1.0);
 }

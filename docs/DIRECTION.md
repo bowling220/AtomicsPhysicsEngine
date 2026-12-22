@@ -206,3 +206,13 @@ What holds the code back, most important first: the land's formulas exist twice,
 - **Gas** (`gas.glsl`, `blast.glsl`, `fx.frag`): blasts, smoke and dust are volumes. A formula says how thick the gas is at a place, a ray adds it up, and a second short ray asks how much sun gets there. What one can see through is drawn after everything else (`beginOver` in `vk_frame.h`), reads the finished depth and so ends softly at trees and ground. It also writes `veil`, how much it hides, so that contact shade and mirrors behind it do not show on it. The strongest blast lights its surroundings (`Globals::boom`, `fireLit`).
 - **Depth of field** (`throughLens` in `upscale.comp`): the eye is a lens 14 mm wide that focuses on the middle of the picture. The setting is on the Look page; 0 is sharp everywhere. Near things blur half as much as in a camera.
 - `--beach-shot terrain gas` takes pictures of all of this in 40 seconds.
+
+## What the players of 1.4 asked for (2026-12-22)
+
+- **Crash on AMD cards** (RX 6600, RX 9060 XT: "VkResult -4", the driver gives up a few seconds after the start). The likely cause is mathematics that GLSL leaves undefined: `pow` of a number below 0, even to the power of 2, and `atan(0, 0)`. NVIDIA answers with something sensible, AMD may answer NaN, and one NaN in the ground goes on into the simulation. **Never write `pow` or `atan` with two arguments in a shader**: use `raised`, `square` and `bearing` from `common.glsl`. This was not tried on an AMD card.
+- **Flight recorder** (`vk_flight.h`): when the driver gives up, `saves/crash.txt` says which card and driver it was, which passes were in the command buffers and, where the card can tell, how far it had come and which addresses were wrong. While that file exists the game starts in a careful way: one queue, and the extensions that note this down, which cost about 5 ms a frame. Delete the file to go back. `ATOMICS_CRASH=1` makes a crash on purpose, `ATOMICS_CHECK=1` switches the validation layers on.
+- **Buffers that only the card writes** are cleared before their first use (`gpuOnly`, `loadOnce`).
+- **Waves**: `chop` in `shade.glsl` adds the wind's waves between the swell and the ripples, 14 m to 1.7 m long, in gusts, as slopes only. The swell has sharper crests and runs in groups. `--beach-shot terrain sea` takes pictures.
+- **Less popping**: a plant between two levels of detail is drawn in both, and the two share the pixels (`blendOf` in `tree.glsl`, `add` in `tree.comp`).
+- **Sounds** (`synth_hits.h`): breaking stone, blasts and thuds are shaped noise now, without notes. In space everything is quiet and dull.
+- **The moon**: the sea answers 1.3 s after it breaks, as long as its pull would take.

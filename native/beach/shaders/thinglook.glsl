@@ -76,7 +76,7 @@ Finish crateLook(Body b, vec3 x, vec3 y, vec3 n, float part) {
 
 Finish stickLook(Body b, vec3 y, vec3 n) {
   vec3 q = y + b.seed * vec3(1.7, 0.3, 0.9);
-  float a = atan(y.z, y.y), seen = thingFine(0.0030), long_ = n3(vec3(q.x * 11.0, q.yz * 330.0)),
+  float a = bearing(y.z, y.y), seen = thingFine(0.0030), long_ = n3(vec3(q.x * 11.0, q.yz * 330.0)),
         broad = n3(q * vec3(9.0, 40.0, 40.0));
   float split = smoothstep(0.10, 0.0, abs(n3(vec3(q.x * 5.0, q.yz * 130.0) + 5.0) - 0.5)) * smoothstep(0.45, 0.65, broad) * seen,
         bark = smoothstep(0.52, 0.60, n3(vec3(q.x * 13.0, q.yz * 70.0) + 11.0));
@@ -107,7 +107,7 @@ float blooms(vec3 y, float seed) {
 }
 
 Finish canLook(Body b, vec3 x, vec3 y, vec3 n) {
-  float r = length(x.xz), a = atan(x.z, x.x), aa = max(px / b.r.x, 0.004);
+  float r = length(x.xz), a = bearing(x.z, x.x), aa = max(px / b.r.x, 0.004);
   Finish o;
   o.n = scuffed(y, n, 0.6);
   o.alb = vec3(0.78, 0.79, 0.80);
@@ -182,7 +182,7 @@ Finish bucketLook(vec3 x, vec3 y, vec3 n, float part) {
       if (abs(t) < 1.0) n = normalize(n + vec3(0, 1.1 * sin(PI * t) * (1.0 - 0.3 * abs(t)), 0));
       bead = max(bead, 1.0 - smoothstep(0.7, 1.2, abs(t)));
       // dirt keeps in the crease beside it
-      shade *= 1.0 - 0.38 * exp(-pow((abs(t) - 1.12) / 0.22, 2.0)) * thingFine(0.004);
+      shade *= 1.0 - 0.38 * exp(-square((abs(t) - 1.12) / 0.22)) * thingFine(0.004);
     }
     // under the rolled rim, and where the wall meets the foot
     float under = BUCKET_RIM.y - BUCKET_RIM.z - x.y;
@@ -195,7 +195,7 @@ Finish bucketLook(vec3 x, vec3 y, vec3 n, float part) {
     return o;
   }
   // where the sheet is folded together
-  float seam = abs(atan(x.z, x.x)) * length(y.xz), side = sign(x.z);
+  float seam = abs(bearing(x.z, x.x)) * length(y.xz), side = sign(x.z);
   if (wall && abs(x.y) < 0.90) {
     shade *= 1.0 - 0.55 * smoothstep(0.0018, 0.0005, abs(seam - 0.005));
     o.n = normalize(o.n + 0.45 * vec3(0, 0, side) * smoothstep(0.0045, 0.0025, abs(seam - 0.006)));

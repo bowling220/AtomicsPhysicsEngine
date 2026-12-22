@@ -57,7 +57,8 @@ bool built(vec2 p, bool low) {
   return false;
 }
 
-void add(Plant t, int detail) {
+// blend: 0 for a plant that is all there, else which of its pixels are left to its other level of detail (blendOf in tree.glsl)
+void add(Plant t, int detail, int blend) {
   int m = t.kind * 3 + detail;
   uint n = atomicAdd(pc.g.TDR.d[5 * m + 1], 1u);
   if (n >= uint(SLOTS)) {
@@ -65,7 +66,7 @@ void add(Plant t, int detail) {
     return;
   }
   uint at = 2u * (uint(m * SLOTS) + n);
-  pc.g.INST.d[at] = vec4(t.p, t.size);
+  pc.g.INST.d[at] = vec4(t.p, t.size + BLENDS * float(blend));
   float hot = 0.0;
   if (t.wood > 0)
     for (int k = 0; k < int(PL.fire.w); k++)
@@ -75,6 +76,23 @@ void add(Plant t, int detail) {
       }
   pc.g.INST.d[at + 1u] = vec4(t.yaw + 10.0 * float(t.cut + 1) + hot, t.h);
 }
+
+// The level of detail for a plant `far` away: the finest up to a, the coarsest from b on. A plant does not jump from one to the
+// next: over a tenth of the way on either side both are drawn, and share the pixels between them
+void add(Plant t, float far, float a, float b) {
+  int d = far < a ? 0 : far < b ? 1 : 2;
+  float edge = abs(far / a - 1.0) < abs(far / b - 1.0) ? a : b, f = (far / edge - 0.9) * 5.0;
+  int q = int(f * 15.0) + 1;
+  if (f <= 0.0 || f >= 1.0) {
+    add(t, d, 0);
+    return;
+  }
+  int fine = edge == a ? 0 : 1;
+  add(t, fine, q);
+  add(t, fine + 1, 16 + q);
+}
+
+const float NEVER = 1e9;  // there is no third level
 
 void main() {
   if (pc.k == 9u) {  // once, at the start: the index lists
@@ -227,7 +245,7 @@ void main() {
         f.cut = -1;
         f.kind = k.w < 0.0 ? 25 : 24;
         float far = distance(c, pc.g.cam);
-        add(f, far < 17.0 ? 0 : far < 75.0 ? 1 : 2);
+        add(f, far, 17.0, 75.0);
       }
     }
     Plant t = woodAt(n);
@@ -244,7 +262,7 @@ void main() {
         t.h.y = dot(s, vec2(cos(t.yaw), sin(t.yaw)));
         t.h.z = dot(s, vec2(-sin(t.yaw), cos(t.yaw)));
       }
-      add(t, far < (t.kind == 37 ? 11.0 : t.kind == 36 ? 30.0 : 20.0) ? 0 : far < 48.0 ? 1 : 2);
+      add(t, far, t.kind == 37 ? 11.0 : t.kind == 36 ? 30.0 : 20.0, 48.0);
       return;
     }
     vec3 d = pc.g.cam - t.p;
@@ -256,20 +274,11 @@ void main() {
     if (!inView(t.p + vec3(0, m.z * 0.5 * t.size, 0), t.size * length(vec2(m.z * 0.5, m.w)))) return;
     if (behindHill(t.p, m.z * t.size, m.w * t.size)) return;
     if (palm(t.kind)) {
-      add(t, far < 17.0 ? 0 : far < 75.0 ? 1 : 2);
+      add(t, far, 17.0, 75.0);
       return;
     }
     if (broad(t.kind))
-      add(t, far < (tall           ? 32.0
-                    : t.kind == 29 ? 22.0
-                    : t.kind == 31 ? 6.0
-                                   : 14.0)
-                 ? 0
-             : far < (tall           ? 120.0
-                      : t.kind == 31 ? 28.0
-                                     : 60.0)
-                 ? 1
-                 : 2);
+      add(t, far, tall ? 32.0 : t.kind == 29 ? 22.0 : t.kind == 31 ? 6.0 : 14.0, tall ? 120.0 : t.kind == 31 ? 28.0 : 60.0);
     return;
   }
   ivec2 g = ivec2(gl_WorkGroupID.xy) * 8 + ivec2(gl_LocalInvocationIndex % 8u, gl_LocalInvocationIndex / 8u);
@@ -321,17 +330,17 @@ void main() {
     float s = length(g);
     if (s > 0.80 && h.z < 0.30 * smoothstep(0.40, 0.65, vnoise(p * 0.22 + 70.0))) {
       t.kind = 35;
-      t.yaw = atan(-g.y, -g.x);
+      t.yaw = bearing(-g.y, -g.x);
       t.size = (0.8 + 0.9 * h.y) * (1.0 - smoothstep(reach * 0.82, reach, far));
       t.h.z = min(s / 3.0, 0.99);
       t.p = vec3(p.x, y, p.y);
-      if (t.size > 0.1 && inView(t.p, 2.2)) add(t, far < 16.0 ? 0 : 1);
+      if (t.size > 0.1 && inView(t.p, 2.2)) add(t, far, 16.0, NEVER);
       return;
     }
   }
   if (!low && !LUNA && y < SEA() + 2.0 && y > SEA() + 0.22 && far < 32.0 && PL.clime.w < 0.4 && wet < 0.002) {
     // what the sea leaves along the line it last reached
-    float u = y - SEA(), line = 0.80 + 0.45 * (vnoise(p * 0.045) - 0.5), w = exp(-pow((u - line) / 0.13, 2.0));
+    float u = y - SEA(), line = 0.80 + 0.45 * (vnoise(p * 0.045) - 0.5), w = exp(-square((u - line) / 0.13));
     if (t.h.z > 0.07 + 0.75 * w * smoothstep(0.30, 0.60, vnoise(p * 0.31 + 9.0))) return;
     bool weed = h.z < 0.75 && w > 0.4;
     float v = weed ? 2.0 : h.z > 0.965 ? 1.0 : 0.0;
@@ -342,7 +351,7 @@ void main() {
     t.h.x = v + 0.999 * t.h.x;
     if (far > (weed ? 32.0 : 16.0) || !inView(t.p, t.size)) return;
     t.size *= smoothstep(32.0, 26.0, far);
-    add(t, 0);
+    add(t, 0, 0);
     return;
   }
   if (wet > 0.03) return;
@@ -367,7 +376,7 @@ void main() {
         if (fa.crop == 0 && t.h.z < 0.035 || fa.crop == 4 && t.h.z < 0.02) {
           t.kind = fa.crop == 0 ? 22 : 20;
           t.size *= 1.25 * (1.0 - smoothstep(reach * 0.82, reach, far)) * few;
-          add(t, far < 8.0 ? 0 : 1);
+          add(t, far, 8.0, NEVER);
         }
         return;
       }
@@ -391,7 +400,7 @@ void main() {
                               : 0.62 + 0.3 * h.y;
       t.h.x = 10.0 + float(fa.crop);
       t.size *= (1.0 - smoothstep(reach * 0.82, reach, far)) * few;
-      if (t.size > 0.1) add(t, far < 5.0 ? 0 : 1);
+      if (t.size > 0.1) add(t, far, 5.0, NEVER);
       return;
     }
   }
@@ -416,7 +425,7 @@ void main() {
         t.size *= (1.0 - smoothstep(reach * 0.82, reach, far)) * few;
         vec4 m = smallBox(22);
         if (t.size > 0.1 && inView(t.p + vec3(0, 0.27 * t.size, 0), t.size * (m.z + m.w)) && (out_ || scorchAt(p).y < 0.5))
-          add(t, far < 5.0 ? 0 : 1);
+          add(t, far, 5.0, NEVER);
         return;
       }
     }
@@ -442,14 +451,14 @@ void main() {
   if (!low && !out_ && scorchAt(p).y > 0.5) return;  // burnt
   t.size *= (1.0 - smoothstep(reach * 0.82, reach, far)) * few;
   if (fineGrass(t.kind)) {
-    if (inView(t.p + vec3(0, 0.10, 0) * t.size, 0.26 * max(t.size, 1.0))) add(t, far < 5.0 ? 0 : 1);
+    if (inView(t.p + vec3(0, 0.10, 0) * t.size, 0.26 * max(t.size, 1.0))) add(t, far, 5.0, NEVER);
     return;
   }
   if (broad(t.kind)) {
-    if (inView(t.p + vec3(0, 0.6 * t.size, 0), 1.6 * t.size)) add(t, far < 6.0 ? 0 : far < 28.0 ? 1 : 2);
+    if (inView(t.p + vec3(0, 0.6 * t.size, 0), 1.6 * t.size)) add(t, far, 6.0, 28.0);
     return;
   }
   vec4 m = smallBox(t.kind);
   if (!inView(t.p + vec3(0, m.z * 0.5 * t.size, 0), t.size * (m.z + m.w))) return;
-  add(t, far < (low ? 4.0 : 8.0) ? 0 : 1);
+  add(t, far, low ? 4.0 : 8.0, NEVER);
 }

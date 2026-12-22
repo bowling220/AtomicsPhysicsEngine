@@ -46,10 +46,12 @@ struct Context : Pictures {
 
   void init(HINSTANCE hi, HWND hw, bool validate, bool sync) {
     vsync = sync;
+    careful = GetFileAttributesW(crashFile().c_str()) != INVALID_FILE_ATTRIBUTES;
     openDevice(hi, hw, validate);
     loadMade();
     takeQueues();
     startDlss();
+    startFlight();
     makeLayouts();
     makeFrames();
     makeSwapchain();
@@ -92,6 +94,8 @@ struct Context : Pictures {
     b.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(f.cmd, &b);
     f.async = canAsync && !serial;
+    leg(f.cmd, 2 * int(frame % FRAMES));
+    leg(f.async ? f.sim : VkCommandBuffer{}, 2 * int(frame % FRAMES) + 1);
     if (f.async) vkBeginCommandBuffer(f.sim, &b);
     return f.cmd;
   }

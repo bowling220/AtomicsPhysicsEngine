@@ -337,17 +337,17 @@ vec3 stalk(Broad b, int i, float u, out float r) {  // b.fork: height, b.thick: 
       r = b.thick * (1.02 - u) * (b.tall ? 1.0 + 0.55 * exp(-u * 42.0) + 0.25 * exp(-u * 160.0) : 1.0 + 0.5 * exp(-u * 22.0));
       return vec3(0.02 * H * sin(u * 3.0), H * u - 0.08, 0.0);
     }
-    float s = (float(i) - 0.5) / 56.0, y = 0.10 + 0.87 * pow(s, 0.92),
-          L = H * 0.27 * pow(1.0 - y, 0.72) * (0.75 + 0.45 * h.x) * smoothstep(0.02, 0.16, y), az = float(i) * 2.39996 + h.y;
+    float s = (float(i) - 0.5) / 56.0, y = 0.10 + 0.87 * raised(s, 0.92),
+          L = H * 0.27 * raised(1.0 - y, 0.72) * (0.75 + 0.45 * h.x) * smoothstep(0.02, 0.16, y), az = float(i) * 2.39996 + h.y;
     if (b.tall) {
       y = 0.36 + 0.61 * s;
-      L = H * 0.125 * pow(1.0 - y, 0.45) * (0.70 + 0.55 * h.x);
+      L = H * 0.125 * raised(1.0 - y, 0.45) * (0.70 + 0.55 * h.x);
     } else if (b.breed == 2) {  // pine: a bare trunk and a rounded, broken crown
       y = 0.56 + 0.40 * s;
       L = H * 0.24 * sqrt(max(1.0 - 1.25 * s * s, 0.0) + 0.02) * (0.55 + 0.70 * h.x);
     } else if (b.breed == 3) {  // cypress: every branch stands close to the trunk and points up
       y = 0.03 + 0.93 * s;
-      L = H * 0.075 * pow(1.0 - y, 0.42) * smoothstep(-0.10, 0.14, y) * (0.85 + 0.3 * h.x);
+      L = H * 0.075 * raised(1.0 - y, 0.42) * smoothstep(-0.10, 0.14, y) * (0.85 + 0.3 * h.x);
     }
     r = b.thick * (b.tall ? 0.10 : 0.20) * (1.0 - 0.8 * u) * (1.1 - y);
     return vec3(0.02 * H * sin(y * 3.0), H * y - 0.08, 0.0) + vec3(cos(az), 0.0, sin(az)) * L * u +

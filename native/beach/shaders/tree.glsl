@@ -2,6 +2,17 @@
 // small.glsl. Nothing is stored per plant: a cell of the land always grows the same thing, so the drawing, the shadows and the
 // collisions agree.
 const int KINDS = 40, SLOTS = 16384;  // kinds, and how many of each at each of three levels of detail can be on screen
+// A plant between two levels of detail is in the list of both. Which pixels each of them gets is added to its size as BLENDS
+// times q (the finer one, that leaves q / 16 of them) or 16 + q (the coarser one, that takes them)
+const float BLENDS = 64.0;
+
+// takes that out of a size again: 0 for the whole plant, below 0 for the finer one, above for the coarser one
+float blendOf(inout float size) {
+  int b = int(size / BLENDS);
+  size -= BLENDS * float(b);
+  return b == 0 ? 0.0 : b < 16 ? -float(b) / 16.0 : float(b - 16) / 16.0;
+}
+
 const float TREE_CELL = 4.8;
 
 bool palm(int kind) { return kind == 24 || kind == 25; }  // 24 a tall coconut palm, 25 a young one

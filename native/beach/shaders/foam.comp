@@ -12,6 +12,10 @@ vec2 vel(ivec2 c) {
   return q.x > 2e-3 ? clamp(q.yz / q.x, vec2(-6.0), vec2(6.0)) : vec2(0.0);
 }
 
+// how the water moves in the cell n beside c, whose surface is at `top` and moves at u. A bank that stands above it is no water
+// that stops: a stream is not squeezed by its sides, and does not foam along them
+vec2 beside(ivec2 n, float top, vec2 u) { return water(n).x > 2e-3 || pc.g.S[pc.s].d[idx(n)].x < top ? vel(n) : u; }
+
 struct Fm {
   float a;
   vec4 d;
@@ -53,7 +57,9 @@ void main() {
     ivec2 b = ivec2(floor(p));
     vec2 t = p - vec2(b);
     r = mixF(mixF(old(b), old(b + X), t.x), mixF(old(b + Z), old(b + X + Z), t.x), t.y);
-    float div = (vel(c + X).x - vel(c - X).x + vel(c + Z).y - vel(c - Z).y) / (2.0 * DX);
+    float top = pc.g.S[pc.s].d[idx(c)].x + h,
+          div = (beside(c + X, top, u).x - beside(c - X, top, u).x + beside(c + Z, top, u).y - beside(c - Z, top, u).y) /
+                (2.0 * DX);
     float make = 7.0 * smoothstep(1.0, 4.5, -div) + 0.10 * smoothstep(0.14, 0.02, h) * smoothstep(0.5, 1.6, length(u));
     r.a += (1.0 - r.a) * (1.0 - exp(-make * pc.dt));
     r.a *= exp(-pc.dt / mix(2.6, 3.6, smoothstep(0.3, 0.03, h)));

@@ -119,7 +119,7 @@ void main() {
   if ((pc.k & 2u) != 0u) {
     // second pass of the step: friction, soaking into dry sand, the open sea
     float h = q.x, sp = length(q.yz) / max(h, 1e-4);
-    q.yz /= 1.0 + pc.dt * WG * 0.00035 * sp / pow(max(h, 2e-3), 4.0 / 3.0);
+    q.yz /= 1.0 + pc.dt * WG * 0.00035 * sp / raised(max(h, 2e-3), 4.0 / 3.0);
     if (pc.g.sea.z > 0.5 && o.b > SEA() - 0.02) {
       float wet = pc.g.S[pc.s].d[idx(c)].y, left = h - whole(min(h, pc.dt * (0.004 * (1.0 - wet) + 0.00012)));
       q.yz *= left / max(h, 1e-6);

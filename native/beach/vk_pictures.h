@@ -1,10 +1,10 @@
 // The swapchain, the pictures a frame is made of, and how large the scene is drawn.
 #pragma once
-#include "vk_pipelines.h"
+#include "vk_flight.h"
 
 namespace vk {
 
-struct Pictures : Pipelines {
+struct Pictures : Flight {
   bool vsync = false;
   bool resized = false;
   VkSwapchainKHR swap = {};

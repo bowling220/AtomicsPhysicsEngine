@@ -17,7 +17,7 @@ void main() {
   if (vKind > 5.9) {  // a puff of dust: thick where it starts, then thin and wide
     vec3 d = normalize(vP - pc.g.cam);
     float m = (vKind - 6.0), lit, at, od = puffGas(vC, vR, d, vec3(float(vI) * 3.1, float(vI) * 1.7, 0.0), 0.6 * vA, 4, lit, at),
-          a = (1.0 - exp(-1.5 * od)) * smoothstep(0.0, 0.06, vA) * pow(1.0 - clamp(vA, 0.0, 1.0), 1.5) *
+          a = (1.0 - exp(-1.5 * od)) * smoothstep(0.0, 0.06, vA) * raised(1.0 - clamp(vA, 0.0, 1.0), 1.5) *
               (vKind > 6.92 ? 0.65 : 0.45);
     if (a < 0.004) discard;
     vec3 c = m > 0.92   ? vec3(0.85)

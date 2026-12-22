@@ -319,7 +319,7 @@ void burst(int self, float speed) {
         hold = water ? 0.0 : 0.5 * smoothstep(0.1, 0.5, a.wet);
   for (int k = 0; k < n; k++) {
     vec3 q = hash3(ivec2(k, t), 51 + self), r = hash3(ivec2(k, t), 151 + self);
-    float y = 2.0 * q.x - 1.0, an = q.y * 6.2832, c = sqrt(1.0 - y * y), l = pow(q.z, 0.4);
+    float y = 2.0 * q.x - 1.0, an = q.y * 6.2832, c = sqrt(1.0 - y * y), l = raised(q.z, 0.4);
     vec3 d = vec3(c * cos(an), y, c * sin(an)), at = a.p + (a.r.x == a.r.y ? d * a.r : rot(a.q) * (d * a.r)) * l * 0.9;
     at.y = max(at.y, floorAt(at.xz).x + 0.015);
     vec3 v = water ? a.v * 0.35 * vec3(1, 0.1, 1) + vec3(d.x, 0.0, d.z) * (0.4 + 0.75 * hit) * (0.35 + r.x) +
@@ -405,7 +405,7 @@ void clumpStep(int self, float h, bool held) {
                kindOf(is.xyz, r.z + 0.5));
           if (k == 0 || fall > 3.0 && k == 1) dust(a.p + d * a.r, a.v * 0.30 + d * 0.35, is.xyz);
         }
-        float k = (units - 4.0 * lot) / units, q = pow(k, 1.0 / 3.0);
+        float k = (units - 4.0 * lot) / units, q = raised(k, 1.0 / 3.0);
         pc.g.RK.d[self * 12 + 1].x = units - 4.0 * lot;
         pc.g.RK.d[self * 12 + 1].y *= q;
         a.r *= q;
@@ -809,7 +809,7 @@ void step_(int self, float h) {
   } else {
     float fall = 1.0;
     if (anyPower()) {
-      a.v += powers(a.p, a.v, clamp(60.0 * pow(vol, 2.0 / 3.0) / a.m, 0.03, 0.8), fall) * h;
+      a.v += powers(a.p, a.v, clamp(60.0 * raised(vol, 2.0 / 3.0) / a.m, 0.03, 0.8), fall) * h;
       if (swallowed(a.p)) {
         a.type = 0;
         return;
@@ -830,7 +830,7 @@ void step_(int self, float h) {
         if (wetPart[k] > 0.0)
           push(R * pts[k] * 0.7, vec3(-slope.x, 1.0, -slope.y) * (1000.0 * GRAV * vol / 26.0 * wetPart[k] * h));
     vec3 rel = vec3(flow.x, 0.0, flow.y) - a.v;
-    float area = PI * pow(a.r.x * a.r.y * a.r.z, 2.0 / 3.0), c = (450.0 * area * length(rel) + 60.0 * rb) * sub * h * invM;
+    float area = PI * raised(a.r.x * a.r.y * a.r.z, 2.0 / 3.0), c = (450.0 * area * length(rel) + 60.0 * rb) * sub * h * invM;
     a.v += rel * c / (1.0 + c);
     a.w /= 1.0 + h * 4.0 * sub;
   }
@@ -1172,7 +1172,7 @@ void main() {
     Body b;
     b.id = s;
     b.type = CLUMP;
-    b.r = vec3(pow(litres * 0.001 / 4.19, 1.0 / 3.0));
+    b.r = vec3(raised(litres * 0.001 / 4.19, 1.0 / 3.0));
     b.p = vec3(ask.x, ask.z + 0.5 * b.r.x, ask.y);
     b.q = vec4(0, 0, 0, 1);
     b.v = vec3(0, 0.6, 0);

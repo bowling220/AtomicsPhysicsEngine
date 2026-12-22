@@ -137,7 +137,7 @@ Matter fibres(vec3 P) {  // 0.1 mm. Wood is tubes: the empty cells of what grew
   vec2 q = vec2(P.z / WIDE + 0.5 * mod(row, 2.0), P.y / HIGH), id = floor(q), f = (fract(q) - 0.5) * vec2(WIDE, HIGH);
   vec3 h = hash3(ivec2(id), 7);
   float r = length(f), tube = abs(r - WIDE * 0.41) - WIDE * (0.06 + 0.035 * h.x);
-  float end = abs(P.x + 1.3) - 1.7 - 0.9 * (h.y - 0.35) + 0.05 * sin(atan(f.y, f.x) * 5.0 + 9.0 * h.x);
+  float end = abs(P.x + 1.3) - 1.7 - 0.9 * (h.y - 0.35) + 0.05 * sin(bearing(f.y, f.x) * 5.0 + 9.0 * h.x);
   float d = max(max(tube, P.y - 0.06 - 0.22 * step(0.0, P.x + 3.4) * h.x), end);
   // pits, through which water went from one tube to the next
   float pit = length(vec2(fract(P.x * 1.6 + h.z) - 0.5, f.x / WIDE * 1.4)) - 0.10;
@@ -168,7 +168,7 @@ Matter leafSkin(vec3 P) {  // 0.1 mm. Cells like a mosaic, and the lips through 
   if (s.z < 0.72) {
     vec2 v = p - (vec2(g) + 0.5 + 0.35 * (s.xy - 0.5)) * 1.45;
     vec2 u = v / vec2(0.235, 0.165);
-    float r = length(u), lip = exp(-pow((r - 0.62) / 0.26, 2.0)),
+    float r = length(u), lip = exp(-square((r - 0.62) / 0.26)),
           pore = length(v / vec2(0.105, 0.026 + 0.012 * sin(seconds * 0.4 + 6.0 * s.x)));
     float in_ = smoothstep(1.12, 0.95, r);
     y = mix(y, 0.03 + 0.105 * lip, in_);
@@ -255,7 +255,7 @@ Matter plankton(
     } else {  // a diatom: a box of glass with rows of pores
       vec3 w = normalize(cross(u, vec3(0.1, 0.3, 1.0))), q = vec3(dot(v, w), dot(v, u), dot(v, cross(u, w)));
       d = drum(q, 3.2, 0.9, 0.35);
-      float a = atan(q.z, q.x), rib = sin(a * 34.0) * sin(length(q.xz) * 9.0);
+      float a = bearing(q.z, q.x), rib = sin(a * 34.0) * sin(length(q.xz) * 9.0);
       d += 0.03 * rib;
       x = Matter(d, mix(vec3(0.42, 0.26, 0.05), vec3(0.58, 0.50, 0.28), 0.5 + 0.5 * rib), 1.0, 1.0);
     }
@@ -550,8 +550,8 @@ vec3 atomCloud(vec3 P) {  // Angstrom. This atom and the ones it is bound to
                                                 : vec3(1.0, 0.78, 0.22);
   if (r < 1.25) {
     w = wisps(q);
-    sum += own * (smoothstep(1.02, 0.55, r + 0.25 * w) * (0.06 + 1.7 * w) + 1.4 * exp(-pow((r - 0.27) / 0.10, 2.0)) * (0.4 + w) +
-                  4.0 * exp(-pow((r - 0.045) / 0.025, 2.0)));
+    sum += own * (smoothstep(1.02, 0.55, r + 0.25 * w) * (0.06 + 1.7 * w) + 1.4 * exp(-square((r - 0.27) / 0.10)) * (0.4 + w) +
+                  4.0 * exp(-square((r - 0.045) / 0.025)));
   }
   for (int i = 0; i < 5; i++) {
     vec3 at = 1.95 * normalize(vec3(cos(2.4 * float(i) + 0.5), 0.75 - 0.36 * float(i), sin(2.4 * float(i) + 0.5)));
@@ -559,7 +559,7 @@ vec3 atomCloud(vec3 P) {  // Angstrom. This atom and the ones it is bound to
     if (s > 1.15) continue;
     if (w < 0.0) w = wisps(q);
     vec3 c = (i & 1) == 0 ? vec3(0.16, 0.36, 1.0) : vec3(0.36, 0.90, 0.22);
-    sum += c * (smoothstep(0.98, 0.45, s + 0.25 * w) * (0.05 + 1.3 * w) + 3.0 * exp(-pow(s / 0.05, 2.0)));
+    sum += c * (smoothstep(0.98, 0.45, s + 0.25 * w) * (0.05 + 1.3 * w) + 3.0 * exp(-square(s / 0.05)));
   }
   return sum;
 }
@@ -688,11 +688,11 @@ vec3 lightOf(vec3 at, vec3 d, vec3 n, Matter m, vec3 back) {
   open = clamp(open, 0.12, 1.0);
   // light that went in elsewhere and comes out here: the thinner it is towards the light, the more
   float thin = m.soft > 0.0 ? m.soft * smoothstep(-0.16, 0.10, solid(at + (L - n) * 0.09).d) : 0.0,
-        rim = pow(1.0 - max(dot(n, -d), 0.0), 3.0);
+        rim = raised(1.0 - max(dot(n, -d), 0.0), 3.0);
   vec3 sky = mix(vec3(0.20, 0.17, 0.15), vec3(0.46, 0.55, 0.68), 0.5 + 0.5 * n.y), H = normalize(L - d);
   vec3 col = m.colour * (vec3(2.7, 2.45, 2.05) * sun + sky * open * 1.15);
-  col += pow(m.colour, vec3(0.75)) * vec3(1.15, 1.10, 0.85) * thin * (0.35 + 0.65 * open) * 0.75;
-  col += m.gloss * (0.55 * pow(max(dot(n, H), 0.0), 60.0) * sun * 3.0 + (0.04 + 0.5 * rim) * open * mix(back, sky, 0.5));
+  col += raised(m.colour, vec3(0.75)) * vec3(1.15, 1.10, 0.85) * thin * (0.35 + 0.65 * open) * 0.75;
+  col += m.gloss * (0.55 * raised(max(dot(n, H), 0.0), 60.0) * sun * 3.0 + (0.04 + 0.5 * rim) * open * mix(back, sky, 0.5));
   return 0.52 * col;
 }
 
@@ -772,6 +772,6 @@ void main() {
   vec2 q = gl_FragCoord.xy / pc.g.res.xy - 0.5;
   col *= 1.0 - 1.1 * dot(q, q);
   col = col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14);
-  col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+  col = raised(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
   o = vec4(col + (hash3(ivec2(gl_FragCoord.xy), 5) - 0.5) / 255.0, 1.0);  // the last term hides colour steps
 }

@@ -23,6 +23,7 @@ layout(location = 5) in flat vec4 vH;
 layout(location = 6) in float vS;
 layout(location = 7) in vec4 vW;
 layout(location = 8) in flat vec3 vB;
+layout(location = 9) in flat float vBlend;
 layout(location = 0) out vec4 o;
 
 // a burning tree. vB: how much is burnt, how hot, height of its top (0: it has never burnt). leaf: its own number, or -1 for
@@ -110,7 +111,7 @@ void leafLit() {
                (sunC * max(d, 0.0) + amb * (0.35 + 0.65 * low) * (0.70 + 0.30 * abs(N.y)) +
                 flatColour(vec3(0.0)) * (sunlight() * max(S.y, 0.0) * 0.6 * lit.x + amb) * 0.35 * (1.0 - 0.5 * s));
     col += alb * vec3(1.35, 1.45, 0.45) / PI * sunC * max(-d, 0.0) * 0.75 * (1.0 - 0.6 * dry) +
-           sunC * 0.030 * pow(max(dot(N, H), 0.0), 24.0) + alb / PI * 1.3 * fireLit(vP, vec3(0, 1, 0)) + coal;
+           sunC * 0.030 * raised(max(dot(N, H), 0.0), 24.0) + alb / PI * 1.3 * fireLit(vP, vec3(0, 1, 0)) + coal;
     o = vec4(col, 1.0);
     return;
   }
@@ -118,6 +119,12 @@ void leafLit() {
 }
 
 void main() {
+#ifdef COVER
+  if (vBlend != 0.0) {  // the other level of detail has the rest of the pixels, others in each frame
+    float n = fract(52.9829189 * fract(dot(vec2(speckle(gl_FragCoord.xy)), vec2(0.06711056, 0.00583715))));
+    if (vBlend > 0.0 ? n >= vBlend : n < -vBlend) discard;
+  }
+#endif
   leafLit();
 #ifndef COVER
   o.rgb = finish(o.rgb, vP);

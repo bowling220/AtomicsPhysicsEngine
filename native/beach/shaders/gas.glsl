@@ -58,7 +58,7 @@ vec3 glowing(float t) {
 // Sunlight in smoke with this much of it (optical depth) towards the sun: some comes straight, more has bounced from soot to
 // soot. mu: along the ray, towards the sun
 float smokeSun(float od, float mu) {
-  float ahead = 0.55 + 1.6 * pow(max(mu, 0.0), 6.0);
+  float ahead = 0.55 + 1.6 * raised(max(mu, 0.0), 6.0);
   return ahead * exp(-od) + 0.42 * exp(-0.28 * od);
 }
 

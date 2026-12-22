@@ -127,6 +127,13 @@ void landFor(vec2 p, float farK, out vec4 s, out vec4 w) {
 // the ground near a place whose land is known: outside the window it goes on as a slope
 vec4 groundNear(vec2 p, vec4 s, vec2 q) { return inWin(q) ? floorAt(q) : vec4(s.x + dot(s.yz, clamp(q - p, -3.0, 3.0)), s.yzw); }
 
+// The end q of a way through the water that begins at p. If p is in the window so is this: only there is the land known without
+// asking the formula, and nobody has asked it for a place just outside
+vec2 wayEnd(vec2 p, vec2 q) {
+  const float e = 2.0 * DX;
+  return inWinBy(p, e, e) ? clamp(q, winLo() + e, winLo() + vec2(LEN, LENZ) - e) : inWin(p) ? p : q;
+}
+
 // is x above 0 (it is never below) at any of the four pixels that are shaded together? They all get the same answer, so what
 // depends on it may still take differences between them
 bool anyOfFour(float x) {
@@ -157,7 +164,7 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
       R = reflect(-V, N);
       R.y = min(R.y, -0.02);
       t = min(h / -R.y, 6.0);
-      q = p + R.xz * t;
+      q = wayEnd(p, p + R.xz * t);
       b = vec4(groundNear(p, s, q).xyz, 1.0);
       px = max(px * 2.0, 0.07);  // a wavy mirror: the fine detail in it would only flicker
     } else lookAt(p, s, V);
@@ -165,7 +172,7 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
     at = vec3(p.x, s.x, p.y);
     if (!below) return vec4(col, 1.0);
     at = P;
-    float c = dot(T, T) > 0.0 ? max(dot(-T, N), 0.0) : 0.0, F = dot(T, T) > 0.0 ? 0.02 + 0.98 * pow(1.0 - c, 5.0) : 1.0;
+    float c = dot(T, T) > 0.0 ? max(dot(-T, N), 0.0) : 0.0, F = dot(T, T) > 0.0 ? 0.02 + 0.98 * raised(1.0 - c, 5.0) : 1.0;
     col = col * exp(-(ABSORB + 0.1) * t) +
           vec3(0.020, 0.105, 0.125) * (sunlight() * max(S.y, 0.05) * 0.30 + ambient() * 0.45) * (1.0 - exp(-0.3 * t));
     if (F < 1.0) {
@@ -222,6 +229,7 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
   if (inside > 0.0) {
     vec3 H;
     ripples(p, smoothstep(0.01, 0.15, h) * (0.7 + 0.5 * vnoise(p * 0.12 + pc.g.time * 0.05)), rg, H);
+    chop(p, h, rg);
     lip = near * clamp(1.0 - rs / 0.03, 0.0, 1.0);
     sl = w.yz * mix(1.0, 0.5, smoothstep(25.0, 120.0, dist)) + rg + outw * lip * lip * 1.5;
     N = normalize(vec3(-sl.x, 1.0, -sl.y));
@@ -231,12 +239,12 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
       nv = max(dot(N, V), 0.01);
     }
     rough = clamp(px * 0.9, 0.0, 0.35);
-    F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 5.0 * rough);
+    F = 0.02 + 0.98 * raised(1.0 - nv, 5.0) / (1.0 + 5.0 * rough);
     // refraction: follow the bent view ray to the sand (a few fixed-point steps on the height field)
     T = refract(-V, N, 1.0 / 1.333);
     [[dont_unroll]] for (int i = 0; i < (inWin(p) ? 3 : 1); i++) {
       t = clamp((P.y - sb.x) / max(-T.y, 0.15), 0.0, 8.0);
-      pb = p + T.xz * t;
+      pb = wayEnd(p, p + T.xz * t);
       sb = groundNear(p, s, pb);
     }
   }
@@ -271,7 +279,7 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
                      exp(-vec3(0.46, 0.105, 0.075) * t - silt * t * 3.0) +
                  scat * (1.0 - exp(-(1.1 + silt * 4.0) * t));
     // light through thin crests
-    under += vec3(0.03, 0.17, 0.16) * sunC * 0.06 * pow(max(dot(-V, normalize(vec3(S.x, 0.15, S.z))), 0.0), 3.0) *
+    under += vec3(0.03, 0.17, 0.16) * sunC * 0.06 * raised(max(dot(-V, normalize(vec3(S.x, 0.15, S.z))), 0.0), 3.0) *
              smoothstep(0.05, 0.35, s.x + h - SEA()) * smoothstep(0.15, 0.5, length(w.yz) + 0.2);
     // the face of a breaker: light that has come through it, not the sand behind
     float steep = smoothstep(0.45, 1.4, length(w.yz)) * smoothstep(0.03, 0.12, h);
@@ -285,7 +293,7 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
       vec4 m = sceneAlong(P, R);
       mirror = mix(mirror, m.rgb, m.a);
     }
-    col = mix(under, mirror + sunC * pow(max(dot(normalize(S + V), N), 0.0), gloss) * gloss * 0.011, F);
+    col = mix(under, mirror + sunC * raised(max(dot(normalize(S + V), N), 0.0), gloss) * gloss * 0.011, F);
 
     if (PL.falls.x > 0 && length(s.yz) > 0.7) {
       vec3 dl = stepAt(p);

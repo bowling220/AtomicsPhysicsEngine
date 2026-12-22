@@ -78,7 +78,7 @@ void Game::skyNumbers(Globals& g) {
     const Lost& moon = lost[1];
     const float pull = !moon.on    ? 1.f
                        : moon.back ? std::clamp(1 - moon.age / 30, 0.f, 1.f)
-                                   : std::clamp(1 - (moon.age - SPLIT) / 25, 0.f, 1.f);
+                                   : std::clamp(1 - (moon.age - SPLIT - PULL_LATE) / 25, 0.f, 1.f);
     seaPull += (pull - seaPull) * 0.03f;
     if (moon.on && !moon.back && seaPull < 0.05f && !seaTold && !inSpace) tell("Without the moon the sea has come to rest.", 6);
     seaTold = moon.on && seaPull < 0.05f || seaTold && moon.on;

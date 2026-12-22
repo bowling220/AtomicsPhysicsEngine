@@ -198,7 +198,7 @@ struct Earth {
 bool eFine = true;
 // the noise the last call of earthAt worked out, each already faded by seen(): octaves 0 to 6, then O_FINE to O_FINE + 3. What
 // follows at the same place takes it from here
-float eO[7], eF[4], eBroad, eTuft;
+float eO[7] = float[](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), eF[4] = float[](0.0, 0.0, 0.0, 0.0), eBroad = 0.0, eTuft = 0.0;
 // the great craters: where (from the moon's middle) and how wide against the moon's radius. A flat floor, a steep wall in steps,
 // a peak in the middle; the first seven are young and threw bright streaks far over the land the same numbers stand in planet.h
 const int GREAT = 14;
@@ -237,7 +237,7 @@ vec4 greatCraters(bool ball, vec3 a, float foot) {
       float q = sqrt(s), x;
       vec3 t1 = normalize(cross(G.xyz, abs(G.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), t2 = cross(G.xyz, t1);
       vec2 d = vec2(dot(v, t1), dot(v, t2)) / G.w;
-      float an = atan(d.y, d.x) / 6.2831853 + 0.5, some = 0.0, see = clamp(G.w * RMOON * q * 0.12 / foot, 0.0, 1.0);
+      float an = bearing(d.y, d.x) / 6.2831853 + 0.5, some = 0.0, see = clamp(G.w * RMOON * q * 0.12 / foot, 0.0, 1.0);
       for (int k = 0; k < 2; k++) {
         float n = k == 0 ? 23.0 : 61.0, u = an * n + 0.25 * (vnoise(d * 1.3 + float(i) * 9.0) - 0.5), c = floor(u),
               f = fract(u) - 0.5;
@@ -837,11 +837,13 @@ Sea seaAt(vec3 dl, Earth land, float foot) {
     for (int i = 0; i < 6; i++) {
       float om = 2.0 * PI / OPT[i], s = clamp(c * OPT[i] / (foot * 4.0) - 0.5, 0.0, 1.0);
       if (s <= 0.0) break;
-      float a = PL.ph[i] + PL.kR[i] * dot(PL.D[i], dl) - om * pc.t, A = OPA[i] * w * open * s;
+      // the crests are finite: a slow wave across each train makes groups of them
+      float a = PL.ph[i] + PL.kR[i] * dot(PL.D[i], dl) - om * pc.t,
+            A = OPA[i] * w * open * s * (0.8 + 0.4 * sin(0.21 * PL.kR[i] * dot(PL.D[(i + 2) % 6], dl) + 2.4 * float(i)));
       vec2 k = vec2(dot(PL.D[i], PL.X), dot(PL.D[i], PL.Z));
-      float e = A * sin(a);
+      float e = A * (sin(a) - 0.18 * cos(2.0 * a));  // sharper above than below
       o.e += e;
-      o.g += A * cos(a) * PL.kR[i] / PL.R * k;
+      o.g += A * (cos(a) + 0.36 * sin(2.0 * a)) * PL.kR[i] / PL.R * k;
       o.v += e * sqrt(G / dd) * k;
     }
   }

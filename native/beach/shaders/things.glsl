@@ -152,7 +152,7 @@ vec3 pipe(vec3 middle, vec3 side, vec3 up, float thick, float v) {
 // the line of the shaft over the blade
 float shaftHigh(float x) { return mix(-0.35, 0.30, smoothstep(-0.45, 0.95, x)); }
 
-float bladeWide(float s) { return s < 0.55 ? 0.97 : 0.97 * sqrt(max(0.0, 1.0 - pow((s - 0.55) / 0.45, 2.4))); }
+float bladeWide(float s) { return s < 0.55 ? 0.97 : 0.97 * sqrt(max(0.0, 1.0 - raised((s - 0.55) / 0.45, 2.4))); }
 
 vec3 shovelPart(int part, float u, float v, vec3 r) {
   float a = v * 2.0 * PI;
@@ -181,7 +181,7 @@ vec3 shovelPart(int part, float u, float v, vec3 r) {
 vec3 stickPart(float u, float v, vec3 r, float seed) {
   // a branch the sea brought: bent, knobbly, worn round at the ends
   float x = u * 2.0 - 1.0, bend = 0.30 * sin(2.3 * x + seed) + 0.16 * sin(5.1 * x + 2.0 * seed), a = v * 2.0 * PI;
-  float thick = (0.70 - 0.13 * x + 0.16 * exp(-pow((x - 0.35) / 0.05, 2.0)) + 0.12 * exp(-pow((x + 0.42) / 0.06, 2.0)) +
+  float thick = (0.70 - 0.13 * x + 0.16 * exp(-square((x - 0.35) / 0.05)) + 0.12 * exp(-square((x + 0.42) / 0.06)) +
                  0.05 * sin(3.0 * a + 4.0 * x)) *
                 roundEnds(u, 0.035);
   return vec3(x, bend + thick * sin(a), 0.7 * bend * cos(seed) + thick * cos(a)) * r;

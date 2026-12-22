@@ -12,7 +12,7 @@ bool behindHill(vec3 foot, float high, float wide) {
   vec2 side = vec2(o.y, -o.x) * wide / far;
   for (int k = -1; k <= 1; k++) {
     vec2 q = o + side * float(k);
-    float turn = atan(q.x, q.y) - pc.g.azMid;
+    float turn = bearing(q.x, q.y) - pc.g.azMid;
     turn -= 6.2831853 * round(turn / 6.2831853);
     float s = (turn / pc.g.azHalf * 0.5 + 0.5) * float(SEG);
     if (s < 0.0 || s >= float(SEG)) return false;

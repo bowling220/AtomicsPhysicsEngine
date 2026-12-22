@@ -20,6 +20,7 @@ layout(location = 5) out flat vec4 vH;
 layout(location = 6) out float vS;
 layout(location = 7) out vec4 vW;
 layout(location = 8) out flat vec3 vB;
+layout(location = 9) out flat float vBlend;
 
 // a corner of square g of a tube or a sheet
 vec2 cornerOf(int v, ivec2 g) {
@@ -72,7 +73,7 @@ void palmCorner(vec4 t, vec4 e, int kind, int detail) {
   gl_Position = vec4(0, 0, 0, 1);
   // loose: metres this corner gives way to the wind, besides the trunk
   float W = pc.g.wind.w * 0.2,
-        gust = min((gustAt(t.xz) * 0.85 + 0.15 * sin(1.3 * W + t.x * 0.31 + t.z * 0.2)) * pow(pc.g.wind.z / 5.0, 1.25), 6.0),
+        gust = min((gustAt(t.xz) * 0.85 + 0.15 * sin(1.3 * W + t.x * 0.31 + t.z * 0.2)) * raised(pc.g.wind.z / 5.0, 1.25), 6.0),
         loose = 0.0, rnd = 0.0, age = 0.0;
   ivec2 tg = trunkGrid(detail), rg = ribGrid(detail), ng = nutGrid(detail);
   int perLeaf = corners(rg) + leafletCorners(detail);
@@ -242,7 +243,7 @@ void broadCorner(vec4 t, vec4 e, int kind, int detail) {
   mat3 R = mat3(vec3(ca, 0, sa), vec3(0, 1, 0), vec3(-sa, 0, ca));
   vec3 S = pc.g.sun * R, x, n;
   float W = pc.g.wind.w * 0.2,
-        gust = min((gustAt(t.xz) * 0.85 + 0.15 * sin(1.3 * W + t.x * 0.31)) * pow(pc.g.wind.z / 5.0, 1.25), 5.0), loose = 0.0,
+        gust = min((gustAt(t.xz) * 0.85 + 0.15 * sin(1.3 * W + t.x * 0.31)) * raised(pc.g.wind.z / 5.0, 1.25), 5.0), loose = 0.0,
         rnd = 0.5;
   int own = ownCorners(b.style, detail);
   if (v >= own && vB.x + vB.y > 0.1) return;
@@ -289,7 +290,7 @@ void broadCorner(vec4 t, vec4 e, int kind, int detail) {
       if (base.y - drop < low - 0.2 * L || L < 0.02) return;
       float a = c.y * 2.0 * PI, u = c.x;
       r = (0.006 + 0.026 * L) *
-          (pow(max(1.0 - u, 0.0), 0.75) * (1.0 + 0.12 * sin(u * L * 190.0 + h.z * 9.0)) + 0.5 * exp(-u * 14.0));
+          (raised(max(1.0 - u, 0.0), 0.75) * (1.0 + 0.12 * sin(u * L * 190.0 + h.z * 9.0)) + 0.5 * exp(-u * 14.0));
       x = base + vec3(cos(a) * r + 0.02 * L * u * (f.x - 0.5), -u * L, sin(a) * r);
       vW = vec4(x, r);
       n = vec3(cos(a), -0.08, sin(a));
@@ -334,7 +335,7 @@ void broadCorner(vec4 t, vec4 e, int kind, int detail) {
       vec2 s = vec2(w == 1 || w == 2 || w == 4 ? 1.0 : -1.0, w == 2 || w == 4 || w == 5 ? 1.0 : -1.0);
       bool fir = b.style == 6;
       int i = fir ? 1 + k % 56 : k % 9;
-      float r, u = fir ? 0.10 + 0.92 * sqrt(h.x) : 0.36 + 0.64 * pow(h.x, 0.7),
+      float r, u = fir ? 0.10 + 0.92 * sqrt(h.x) : 0.36 + 0.64 * raised(h.x, 0.7),
                grow = b.card *
                       (detail == 0   ? 1.0
                        : detail == 1 ? 1.75
@@ -397,7 +398,7 @@ void broadCorner(vec4 t, vec4 e, int kind, int detail) {
       // it spreads into roots
       if (level == 0) {
         float foot = exp(-u * q.len / (0.38 * b.size * (b.style == 3 ? 3.0 : 1.0)));
-        r *= 1.0 + foot * (0.75 + (b.style == 3 ? 1.5 : 0.35) * pow(0.5 + 0.5 * sin(a * 5.0 + float(b.key % 7)), 2.0)) +
+        r *= 1.0 + foot * (0.75 + (b.style == 3 ? 1.5 : 0.35) * square(0.5 + 0.5 * sin(a * 5.0 + float(b.key % 7)))) +
              0.05 * sin(a * 3.0 + u * 9.0);
       }
       x = boughAt(q, u) + n * r;
@@ -412,7 +413,7 @@ void broadCorner(vec4 t, vec4 e, int kind, int detail) {
       vec3 h = hash3(ivec2(k, b.key), 926), f = hash3(ivec2(k, b.key), 927);
       int tw = k % TWIGN;
       Bough q = twigOf(b, tw);
-      float u = pow(h.x, 0.8) * 1.08 - 0.02, grow = b.card * cardGrow(detail) * (0.75 + 0.5 * h.z);
+      float u = raised(h.x, 0.8) * 1.08 - 0.02, grow = b.card * cardGrow(detail) * (0.75 + 0.5 * h.z);
       vec2 s = vec2(w == 1 || w == 2 || w == 4 ? 1.0 : -1.0, w == 2 || w == 4 || w == 5 ? 1.0 : -1.0);
       vec3 o = boughAt(q, u) + (f - 0.5) * 2.0 * vec3(1.0, 0.8, 1.0) * b.card * (1.0 + 0.5 * cardGrow(detail));
       if (vB.z > 0.0 && leafLeft(vB.x, o.y / crownTop, f.x) < 0.0) return;
@@ -519,7 +520,7 @@ void fieldCorner(vec4 t, vec4 e, int kind, int detail) {
     const float r = 0.66, l = 0.60;
     if (v < corners(g)) {
       vec2 u = cornerOf(v, g) / vec2(g);
-      float a = u.y * 2.0 * PI, q = u.x * 2.0 - 1.0, q8 = pow(abs(q), 8.0),
+      float a = u.y * 2.0 * PI, q = u.x * 2.0 - 1.0, q8 = raised(abs(q), 8.0),
             R1 = r * (1.0 - 0.05 * q8) * (1.0 + 0.02 * sin(a * 5.0 + e.y * 9.0));
       n = normalize(vec3(0.5 * q8 * sign(q), cos(a), sin(a)));
       x = vec3(q * l, R1 * cos(a), R1 * sin(a));
@@ -552,7 +553,7 @@ void fieldCorner(vec4 t, vec4 e, int kind, int detail) {
     } else if (vL.x == 1) {
       const ivec2 g = ivec2(30, 4);
       vec2 c = cornerOf(v, g) / vec2(g);
-      float a = c.x * 2.0 * PI, arm = pow(abs(cos(a * 2.5)), 2.2), r = (0.26 + 0.74 * arm) * c.y;
+      float a = c.x * 2.0 * PI, arm = raised(abs(cos(a * 2.5)), 2.2), r = (0.26 + 0.74 * arm) * c.y;
       x = vec3(cos(a) * r, 0.17 * (1.0 - c.y) + 0.10 * (1.0 - c.y * c.y) * arm, sin(a) * r) * t.w;
       n = normalize(vec3(cos(a) * c.y, 0.7, sin(a) * c.y));
       vT = c;
@@ -610,7 +611,7 @@ void blade(vec4 t, vec4 e, int kind, int detail) {
   vec3 along = vec3(d.x * sin(f), cos(f), d.y * sin(f)),
        wide = normalize(mix(vec3(-heading.y, 0.0, heading.x), vec3(-d.y, 0.0, d.x), smoothstep(0.2, 1.2, A)));
   wide = normalize(wide - along * dot(wide, along));
-  float w = thick * min(1.0, 1.35 * pow(1.0 - s, 0.62)) * (0.75 + 0.5 * min(s * 4.0, 1.0));
+  float w = thick * min(1.0, 1.35 * raised(1.0 - s, 0.62)) * (0.75 + 0.5 * min(s * 4.0, 1.0));
   if (crop == 1) w = thick * (0.45 + 1.15 * smoothstep(0.70, 0.80, s) * smoothstep(1.02, 0.92, s));
   else if (crop == 2) w = thick * (0.40 + 1.30 * smoothstep(0.55, 0.65, s) * smoothstep(1.03, 0.85, s));
   else if (crop == 3) w *= 2.3;
@@ -643,7 +644,7 @@ void smallCorner(vec4 t, vec4 e, int kind, int detail) {
   vec3 y = leafPoint(l, s, side, n, across), p = R * y * t.w;
   // wind: the plant leans with slow gusts that travel over the land, and its outer parts shiver
   float up = y.y * t.w, W = pc.g.wind.w * 0.2,
-        gust = min((gustAt(t.xz) * 0.85 + 0.15 * sin(1.3 * W + t.x * 0.31 + t.z * 0.2)) * pow(pc.g.wind.z / 5.0, 1.25), 3.2);
+        gust = min((gustAt(t.xz) * 0.85 + 0.15 * sin(1.3 * W + t.x * 0.31 + t.z * 0.2)) * raised(pc.g.wind.z / 5.0, 1.25), 3.2);
   if (kind == 22) gust *= int(e.w) == 4 ? 0.22 : 0.55;  // a lupin stands stiffly
   if (kind != 23) {
     p.xz += pc.g.wind.xy * 0.30 * up * up / (0.25 + up) * gust * (1.0 + 0.35 * sin(2.1 * W + e.y * 6.28));
@@ -676,6 +677,7 @@ void smallCorner(vec4 t, vec4 e, int kind, int detail) {
 void main() {
   int m = gl_InstanceIndex / SLOTS, kind = m / 3, detail = m % 3;
   vec4 t = pc.g.INST.d[2 * gl_InstanceIndex], e = pc.g.INST.d[2 * gl_InstanceIndex + 1];
+  vBlend = blendOf(t.w);
   vS = 1.0;
   vW = vec4(0.0);
   vB = vec3(0.0);

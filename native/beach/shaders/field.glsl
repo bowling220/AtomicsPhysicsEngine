@@ -30,5 +30,5 @@ vec3 fieldBox(int kind) {
 vec2 hedgeSide(float a, float w) {
   float lump = n3(vec3(w * 0.9, a * 1.3, 4.0)), fine = n3(vec3(w * 3.1, a * 4.0, 9.0)), c = cos(a), s = sin(a),
         wide = 0.40 + 0.20 * lump + 0.08 * fine, high = 1.28 + 0.34 * n3(vec3(w * 0.45, 2.0, 1.0)) + 0.14 * fine;
-  return vec2(wide * sign(c) * pow(abs(c), 0.50), high * pow(max(s, 0.0), 0.42));
+  return vec2(wide * sign(c) * raised(abs(c), 0.50), high * raised(max(s, 0.0), 0.42));
 }

@@ -29,7 +29,7 @@ float cloudThick(vec3 P, float far) {
   return smoothstep(0.0, 0.36, d) * smoothstep(0.0, 0.16, h);
 }
 
-float hg(float m, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * m, 1.5)); }
+float hg(float m, float g) { return (1.0 - g * g) / (4.0 * PI * raised(1.0 + g * g - 2.0 * g * m, 1.5)); }
 
 // light that a bit of cloud of thickness d at P sends to the eye, h: how high in the cloud. The second term of Ts: light that has
 // bounced about inside

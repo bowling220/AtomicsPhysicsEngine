@@ -77,8 +77,8 @@ vec4 palmLit() {
     col += alb * vec3(1.55, 1.50, 0.45) / PI * sunC * v * max(-d, 0.0) * thin +
            alb * vec3(1.2, 1.25, 0.5) / PI * amb * 0.16 * thin;
   vec3 H = normalize(S + V), M = reflect(-V, N);
-  float F = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
-  col += sunC * v * shine * 0.16 * pow(max(dot(N, H), 0.0), rough) * step(0.0, d) +
+  float F = 0.04 + 0.96 * raised(1.0 - max(dot(N, V), 0.0), 5.0);
+  col += sunC * v * shine * 0.16 * raised(max(dot(N, H), 0.0), rough) * step(0.0, d) +
          skyR(vec3(M.x, abs(M.y), M.z)) * F * shine * open * smoothstep(-0.3, 0.4, M.y);
   return vec4(col + coal + alb / PI * fireLit(vP, N), 1.0);
 }

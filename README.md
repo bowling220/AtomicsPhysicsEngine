@@ -69,6 +69,8 @@ You need:
 
 ![The main menu](docs/images/menu.jpg)
 
+If the graphics driver gives up, the game writes what the card was doing to `saves/crash.txt`. Please attach that file to an [issue](../../issues). As long as it is there, the game starts in a slower, more careful way; delete it to go back.
+
 ## Keys
 
 | Key | What it does |

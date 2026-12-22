@@ -22,7 +22,7 @@ void main() {
   if (vA.x > 1.5) {
     vec3 d = normalize(vP - pc.g.cam);
     float lit, at, od = puffGas(vC.xyz, vC.w, d, vec3(vA.y * 19.0, 0.0, vA.y * 7.0), 0.9 * vA.z, 6, lit, at),
-                   a = (1.0 - exp(-3.4 * od * vA.w)) * smoothstep(0.0, 0.10, vA.z) * pow(1.0 - vA.z, 1.3);
+                   a = (1.0 - exp(-3.4 * od * vA.w)) * smoothstep(0.0, 0.10, vA.z) * raised(1.0 - vA.z, 1.3);
     if (a < 0.004) discard;
     // black where the wood smoulders, then paler as it thins
     vec3 c = mix(vec3(0.085, 0.080, 0.075), vec3(0.36, 0.36, 0.37), smoothstep(0.05, 0.5, vA.z)) / PI *
@@ -42,7 +42,7 @@ void main() {
   }
   float y = vQ.y, s = vA.y, big = clamp(vA.w, 0.15, 2.5), n1 = vnoise(vec2(vQ.x * 1.3 + s * 17.0, y * 1.9 - t * 2.3 + s * 5.0)),
         n2 = vnoise(vec2(vQ.x * 2.9 + s * 7.0, y * 4.3 - t * 4.6)), n3_ = vnoise(vec2(vQ.x * 6.5 + s * 3.0, y * 9.5 - t * 8.2));
-  float x = vQ.x + (n1 - 0.5) * 1.15 * y, w = 0.60 * pow(max(1.0 - y, 0.0), 0.75) * smoothstep(-0.10, 0.22, y) + 0.03,
+  float x = vQ.x + (n1 - 0.5) * 1.15 * y, w = 0.60 * raised(max(1.0 - y, 0.0), 0.75) * smoothstep(-0.10, 0.22, y) + 0.03,
         d = abs(x) / w + (n2 - 0.5) * 1.25 * smoothstep(0.1, 0.7, y) + (n3_ - 0.5) * 0.55 * smoothstep(0.1, 0.9, y);
   float a = smoothstep(1.05, 0.15, d), hot = a * (1.10 - 0.80 * y) + 0.22 * (n2 - 0.5) * a;
   a *= smoothstep(1.0, 0.70, y) * smoothstep(0.0, 0.06, y) * smoothstep(1.0, 0.8, abs(vQ.x)) *

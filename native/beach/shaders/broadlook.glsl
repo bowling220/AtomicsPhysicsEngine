@@ -1,16 +1,16 @@
 // What the branching trees of broad.glsl are made of, per pixel: bark, and cards that each show seven leaves or blossoms.
 // Included by tree.frag. five round petals with a notch
 float petals(vec2 q, float r, out float in_) {
-  float l = length(q), a = atan(q.y, q.x), w = abs(cos(2.5 * a));
+  float l = length(q), a = bearing(q.y, q.x), w = abs(cos(2.5 * a));
   in_ = l / r;
   return r * (0.50 + 0.50 * sqrt(w)) * (1.0 - 0.10 * smoothstep(0.96, 1.0, w)) - l;
 }
 
 // a maple leaf
 float lobes(vec2 q, float r) {
-  float l = length(q), a = atan(q.x, q.y), k = 0.62, n = clamp(floor(a / k + 0.5), -2.0, 2.0), d = abs(a - n * k) / (0.5 * k),
+  float l = length(q), a = bearing(q.x, q.y), k = 0.62, n = clamp(floor(a / k + 0.5), -2.0, 2.0), d = abs(a - n * k) / (0.5 * k),
         long_ = 1.0 - 0.17 * abs(n);
-  return r * long_ * mix(1.0, 0.36, pow(min(d, 1.6), 0.8)) - l;
+  return r * long_ * mix(1.0, 0.36, raised(min(d, 1.6), 0.8)) - l;
 }
 
 // a pointed leaf
@@ -408,9 +408,9 @@ vec4 broadLit() {
     if (style == 1 && breed == 1 || style == 2 && breed == 4 || style == 4 && breed == 1 || style == 6 && breed == 4)
       glow = vec3(1.35, 1.10, 0.45);  // yellow leaves let yellow light through
     col += alb * glow / PI *
-           (sunC * v * (0.20 + 0.80 * max(-d, 0.0)) * (0.5 + 0.5 * pow(max(dot(-V, S), 0.0), 2.0)) + amb * 0.22 * open) * thin;
+           (sunC * v * (0.20 + 0.80 * max(-d, 0.0)) * (0.5 + 0.5 * square(max(dot(-V, S), 0.0))) + amb * 0.22 * open) * thin;
   }
   vec3 H = normalize(S + V);
-  col += sunC * v * shine * 0.10 * pow(max(dot(N, H), 0.0), 22.0);
+  col += sunC * v * shine * 0.10 * raised(max(dot(N, H), 0.0), 22.0);
   return vec4(col + coal + alb / PI * fireLit(vP, N), 1.0);
 }

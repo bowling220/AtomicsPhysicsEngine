@@ -129,7 +129,7 @@ Leaf palmLeaf(Palm p, int i) {
   l.f = vec3(cos(az), 0.0, sin(az));
   l.s = vec3(-l.f.z, 0.0, l.f.x);
   l.age = (float(i) + 0.5) / float(p.green);
-  l.lift = mix(1.42, p.tall ? -0.40 : 0.15, pow(min(l.age, 1.0), 0.9)) + (h.y - 0.5) * 0.24;
+  l.lift = mix(1.42, p.tall ? -0.40 : 0.15, raised(min(l.age, 1.0), 0.9)) + (h.y - 0.5) * 0.24;
   l.droop = mix(0.35, 1.45, smoothstep(0.0, 0.55, l.age)) * (0.8 + 0.4 * h.z);
   l.len = p.L * mix(0.60, 1.0, smoothstep(0.0, 0.22, l.age)) * (0.88 + 0.20 * e.x);
   l.roll = (e.y - 0.5) * 1.1;
@@ -177,7 +177,7 @@ vec3 leaflet(Leaf l, float u, float sd, float w, float loose, out vec3 n, out ve
 }
 
 // times half the widest, 2.3 cm
-float leafletWide(float w) { return (0.55 + 0.45 * smoothstep(0.0, 0.18, w)) * pow(max(1.0 - w, 0.0), 0.55); }
+float leafletWide(float w) { return (0.55 + 0.45 * smoothstep(0.0, 0.18, w)) * raised(max(1.0 - w, 0.0), 0.55); }
 
 const float LEAFLET_HALF = 0.0235;
 
@@ -201,7 +201,7 @@ ivec2 capGrid(bool close) { return close ? ivec2(4, 22) : ivec2(1, 8); }
 // what stands out of a piece of driftwood besides its roundness: the stumps of its roots at one end, and of branches along it
 float driftSkin(Palm p, float t, float a) {
   float r = palmThick(p, t),
-        k = r * (0.95 * exp(-t * p.H / (0.13 * p.size)) * pow(0.5 + 0.5 * sin(a * 4.0 + p.curve * 30.0), 1.5) +
+        k = r * (0.95 * exp(-t * p.H / (0.13 * p.size)) * raised(0.5 + 0.5 * sin(a * 4.0 + p.curve * 30.0), 1.5) +
                  0.07 * sin(a * 2.0 + t * 7.0) + 0.05 * sin(a * 3.0 - t * 11.0));
   for (int i = 0; i < 4; i++) {
     vec3 h = hash3(ivec2(i, p.key), 907);

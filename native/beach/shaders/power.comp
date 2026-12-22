@@ -85,7 +85,7 @@ void shatter(int i, Body b, float hit) {
   if (insidePatch(b.p.xz, 0.5)) wake(b.p.xz);
   atomicMax(pc.g.CNT.d[7], uint(min(26000.0 * sqrt(b.m) / (6.0 + distance(b.p, pc.g.cam)), 60000.0)));
   if (b.type == ROCK) {
-    float size = pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0);
+    float size = raised(b.r.x * b.r.y * b.r.z, 1.0 / 3.0);
     if (iceBody(i) && size < 0.10) {
       for (int k = 0; k < 14; k++) {
         vec3 h = hash3(ivec2(k, t), 645) - 0.5;
@@ -126,7 +126,7 @@ void shatter(int i, Body b, float hit) {
         q.r = vec3(1.0, 0.45, 0.8);
         pc.g.RK.d[s * 12 + 4].w = ICE_MARK;
       } else q.r *= vec3(1.15, 0.80 + 0.3 * h.y, 1.0);
-      q.r *= pow(part * volume(b) / volume(q), 1.0 / 3.0);
+      q.r *= raised(part * volume(b) / volume(q), 1.0 / 3.0);
       q.m = volume(q) * dens;
       q.w = (h - 0.5) * 9.0;
       q.wet = b.wet;
@@ -318,7 +318,7 @@ void chop(int id, vec3 local, float deep) {
   float t = mix(k0.y, k0.z, clamp(0.5 + 0.5 * local.x / b.r.x, 0.0, 1.0)), r = palmThick(p, t);
   if (cut.y <= 0.0 || abs(cut.x - t) * p.H > 0.28 && cut.y < 0.4) {
     vec3 d = qrot(q0, vec3(0.0, normalize(local.yz + 1e-5)));
-    cut = vec4(t, 0.0, atan(d.z, d.x), 0.0);
+    cut = vec4(t, 0.0, bearing(d.z, d.x), 0.0);
   }
   cut.y += deep / (2.0 * r);
   chips(b.p + rot(b.q) * vec3(local.x, normalize(local.yz + 1e-5) * b.r.y), rot(b.q) * vec3(0.0, normalize(local.yz + 1e-5)), 9,
@@ -408,7 +408,7 @@ void slabs(int k) {
       pc.g.RK.d[i * 12 + 4].w = ICE_MARK;
       pc.g.RK.d[i * 12 + 7].w = pc.g.time + 0.8;
       b.m = 4.0 * b.r.x * b.r.y * b.r.z * 880.0;
-      float an = atan(-ax.y, ax.x);
+      float an = bearing(-ax.y, ax.x);
       b.q = vec4(0.0, sin(0.5 * an), 0.0, cos(0.5 * an));
       b.w = vec3(g.x - 0.5, 0.4 * (g.y - 0.5), g.z - 0.5) * 1.6;
       b.wet = 1.0;
@@ -493,7 +493,7 @@ void pick() {
                 kind = 6;
                 id = -1;
                 vec3 e = qrot(qinv(q0), y - palmAxis(p, u));
-                palmHit = vec4(float(n + 1), u, atan(e.z, e.y), s);
+                palmHit = vec4(float(n + 1), u, bearing(e.z, e.y), s);
                 break;
               }
               if (away > 7.0) break;
@@ -516,7 +516,7 @@ void pick() {
               kind = 4;
               id = -1;
               vec3 e = y - palmAxis(p, u);
-              palmHit = vec4(float(n + 1), u, atan(e.z, e.x), s);
+              palmHit = vec4(float(n + 1), u, bearing(e.z, e.x), s);
               break;
             }
             if (away > 8.0) break;

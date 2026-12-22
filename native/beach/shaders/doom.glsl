@@ -72,10 +72,10 @@ vec4 brokenBall(vec3 d, vec3 M, float wide, out vec3 glow) {
       float back = dot(q, tail), side = length(q - tail * back),
             rag = 0.6 + 0.8 * n3(q / size * 2.5 - tail * pc.g.time * 3.0 + float(i) * 9.0);
       glow += vec3(1.0, 0.38, 0.10) * hot * rag *
-              (2.6 * exp(-pow(gap / (0.75 * size), 2.0)) + 2.2 * exp(-back / (4.5 * size)) * smoothstep(-0.3, 0.2, back) *
-                                                               exp(-pow(side / (0.30 * size + 0.09 * back), 2.0)));
+              (2.6 * exp(-square(gap / (0.75 * size))) +
+               2.2 * exp(-back / (4.5 * size)) * smoothstep(-0.3, 0.2, back) * exp(-square(side / (0.30 * size + 0.09 * back))));
     }
-    if (after > 0.0) glow += melt(0.55 * red) * 0.05 * exp(-pow(max(gap - 0.35 * size, 0.0) / (0.30 * size), 2.0));
+    if (after > 0.0) glow += melt(0.55 * red) * 0.05 * exp(-square(max(gap - 0.35 * size, 0.0) / (0.30 * size)));
     // the ray in the frame of this piece, where the ball is whole and of radius one
     if (gap > rb + 2.0 * angle * along) continue;
     mat3 Q = spun(normalize(h * 2.0 - 1.0), after * (0.04 + 0.13 * h.y) * (i < FALLING ? 3.0 : 1.0));

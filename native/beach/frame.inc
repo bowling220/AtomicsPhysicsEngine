@@ -79,7 +79,7 @@ Vec3 Game::planetSun(Vec3 s) const {
 // hand the GPU's sums to the synthesiser
 void Game::hear() {
   const float *a = beach.stateAt(3), *e = beach.stateAt(4), *h = beach.stateAt(5);
-  const float on = mute ? 0.f : set_[Settings::VOLUME];
+  const float on = loud();
   auto lev = [&](float v, float k) { return on * (1 - std::exp(-v * k)); };
   sound.crashL = lev(a[0], 0.10f);
   sound.crashR = lev(a[1], 0.10f);
@@ -88,7 +88,7 @@ void Game::hear() {
   sound.hissL = lev(e[0], 0.07f);
   sound.hissR = lev(e[1], 0.07f);
   const bool moon = planet::body;
-  sound.under = moon ? 0.75f : eye.y < beach.stateAt(1)[1] ? 1.f : 0.f;
+  sound.under = inSpace ? 0.9f : moon ? 0.75f : eye.y < beach.stateAt(1)[1] ? 1.f : 0.f;
   {
     const float w = windy() * high(3000, 14000);
     sound.wind = on * std::min(1.f, std::pow(std::max(0.f, w - 2) / 17, 1.2f));

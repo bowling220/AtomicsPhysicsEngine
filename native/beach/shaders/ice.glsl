@@ -17,7 +17,7 @@ vec3 snowCol(vec3 alb, vec3 N, vec3 V, vec3 S, vec2 p, vec3 sunC, float vis, vec
       vec3 h = hash3(ivec2(floor(p / g)) + k * 77, 971), e = hash3(ivec2(floor(p / g)) + k * 77, 972);
       if (e.x > 0.16) continue;
       vec3 n = normalize(N + (h - 0.5) * 1.5);
-      c += sunC * vis * 2.6 * pow(max(dot(n, H), 0.0), 500.0) * (0.3 + e.y) * smoothstep(0.02, 0.006, px);
+      c += sunC * vis * 2.6 * raised(max(dot(n, H), 0.0), 500.0) * (0.3 + e.y) * smoothstep(0.02, 0.006, px);
       g *= 2.0;
     }
   }
@@ -137,7 +137,7 @@ vec3 iceCol(vec2 p, vec3 V, vec3 U, vec3 S, vec3 sunC, float vis, vec3 amb, floa
              0.008 * fine * vec2(vnoise(p * 6.0) - 0.5, vnoise(p * 6.0 + 31.0) - 0.5);
     w += lean;
     vec3 N = normalize(U + vec3(w.x, 0.0, w.y)), T = refract(-V, N, 0.763);
-    float nv = max(dot(N, V), 0.02), F = 0.018 + 0.982 * pow(1.0 - nv, 5.0);
+    float nv = max(dot(N, V), 0.02), F = 0.018 + 0.982 * raised(1.0 - nv, 5.0);
     vec2 par = T.xz / max(-dot(T, U), 0.35);
     float down = bed * (1.0 + 1.0 / max(-dot(T, U), 0.35)),
           milk = smoothstep(0.45, 0.80, vnoise(p * 0.19 + 40.0) * 0.7 + 0.3 * vnoise(p * 0.9 + 11.0));
@@ -169,7 +169,7 @@ vec3 iceCol(vec2 p, vec3 V, vec3 U, vec3 S, vec3 sunC, float vis, vec3 amb, floa
           ivec2 i = ivec2(floor(u));
           vec3 h = hash3(i, 985);
           if (h.z > many * 0.42) continue;
-          float r = (0.05 + 0.20 * pow(hash3(i, 986 + k).x, 2.0)) * (0.6 + 1.6 * h.x * h.y),
+          float r = (0.05 + 0.20 * square(hash3(i, 986 + k).x)) * (0.6 + 1.6 * h.x * h.y),
                 l = length(fract(u) - 0.24 - 0.52 * h.xy), aa = px / 0.13 + 0.012;
           white += (0.45 * smoothstep(r + aa, r - aa, l) + 0.35 * smoothstep(0.03 + aa, 0.0, abs(l - r))) * exp(-5.0 * z);
         }
@@ -179,7 +179,8 @@ vec3 iceCol(vec2 p, vec3 V, vec3 U, vec3 S, vec3 sunC, float vis, vec3 amb, floa
     vec3 R = reflect(-V, N);
     R += U * max(0.0, 0.02 - dot(R, U));
     vec3 H = normalize(S + V);
-    c = mix(c, skyR(normalize(vec3(R.x, abs(R.y), R.z))), F) + sunC * vis * pow(max(dot(N, H), 0.0), 900.0) * 900.0 * 0.011 * F;
+    c = mix(c, skyR(normalize(vec3(R.x, abs(R.y), R.z))), F) +
+        sunC * vis * raised(max(dot(N, H), 0.0), 900.0) * 900.0 * 0.011 * F;
   }
   iceClear = 1.0 - snow;
   if (snow > 0.0) {
@@ -201,11 +202,11 @@ vec3 iceSlab(vec3 x, vec3 y, vec3 half_, vec3 n, float edge, vec3 N, vec3 V, vec
   N = normalize(N + (0.10 + 0.05 * (1.0 - flat_)) * fine * rough);
   // it froze from the top down, layer on layer
   if (dot(N, V) < 0.0) N = normalize(N - 1.02 * dot(N, V) * V);
-  float nv = max(dot(N, V), 0.0), F = 0.02 + 0.98 * pow(1.0 - nv, 5.0),
+  float nv = max(dot(N, V), 0.0), F = 0.02 + 0.98 * raised(1.0 - nv, 5.0),
         milk = smoothstep(0.35, 0.75, 0.6 * n3(o * 5.0) + 0.4 * n3(o * 17.0)),
         bands = 0.5 + 0.5 * sin(y.y * 420.0 + 5.0 * n3(o * 7.0)), deep = 0.5 - 0.5 * x.y;
   vec3 light = sunC * vis * (0.35 + 0.65 * max(dot(N, S), 0.0)) + amb * (0.65 + 0.35 * N.y),
-       through = sunC * vis * pow(max(dot(-V, S), 0.0), 3.0) * 0.5;
+       through = sunC * vis * raised(max(dot(-V, S), 0.0), 3.0) * 0.5;
   vec3 c = mix(vec3(0.10, 0.36, 0.45), vec3(0.46, 0.68, 0.77),
                0.25 + 0.55 * milk + 0.12 * bands * (1.0 - flat_) - 0.25 * deep * (1.0 - flat_)) /
            PI * (light + through);
@@ -224,20 +225,20 @@ vec3 iceSlab(vec3 x, vec3 y, vec3 half_, vec3 n, float edge, vec3 N, vec3 V, vec
     c = mix(c, SNOWC * 1.1 / PI * light, smoothstep(0.48, 0.60, n3(o * 2.2) + 0.12 * (n3(o * 30.0) - 0.5)) * (1.0 - edge));
   vec3 R = reflect(-V, N), H = normalize(S + V);
   return mix(c, skyR(vec3(R.x, abs(R.y), R.z)), F) +
-         sunC * vis * (pow(max(dot(N, H), 0.0), 240.0) * 3.0 + 0.25 * pow(max(dot(N, H), 0.0), 20.0) * edge);
+         sunC * vis * (raised(max(dot(N, H), 0.0), 240.0) * 3.0 + 0.25 * raised(max(dot(N, H), 0.0), 20.0) * edge);
 }
 
 // solid ice with air round it: an icicle. thick: metres of ice behind the surface
 vec3 iceRod(vec3 N, vec3 V, vec3 S, vec3 x, float thick, vec3 sunC, float vis, vec3 amb) {
   if (dot(N, V) < 0.0) N = normalize(N - 1.02 * dot(N, V) * V);
-  float nv = max(dot(N, V), 0.0), F = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
+  float nv = max(dot(N, V), 0.0), F = 0.02 + 0.98 * raised(1.0 - nv, 5.0);
   vec3 T = refract(-V, N, 0.763), R = reflect(-V, N);
   vec3 ground = SNOWC / PI * (sunC * max(S.y, 0.0) * 0.7 + amb) * 0.8;
   vec3 far = mix(ground, skyR(vec3(T.x, abs(T.y), T.z)), smoothstep(-0.15, 0.15, T.y)),
        mirror = mix(ground, skyR(vec3(R.x, abs(R.y), R.z)), smoothstep(-0.1, 0.1, R.y));
   float milk = 0.22 + 0.38 * smoothstep(0.35, 0.75, n3(x * vec3(70.0, 22.0, 70.0)));
   vec3 c = mix(far * exp(-vec3(5.0, 1.6, 1.0) * thick) * 0.82,
-               vec3(0.74, 0.86, 0.93) / PI * (sunC * vis * (0.30 + 0.45 * pow(max(dot(-V, S), 0.0), 2.0)) + amb), milk);
+               vec3(0.74, 0.86, 0.93) / PI * (sunC * vis * (0.30 + 0.45 * square(max(dot(-V, S), 0.0))) + amb), milk);
   vec3 H = normalize(S + V);
-  return mix(c, mirror, F) + sunC * vis * pow(max(dot(N, H), 0.0), 180.0) * 1.6;
+  return mix(c, mirror, F) + sunC * vis * raised(max(dot(N, H), 0.0), 180.0) * 1.6;
 }

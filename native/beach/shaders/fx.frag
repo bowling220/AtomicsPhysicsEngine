@@ -137,7 +137,7 @@ void effect() {
   if (kind == 22) {
     float x = abs(vQ.x);
     bool red = B.y < 0.5;
-    float core = smoothstep(0.30, 0.12, x), halo = pow(max(0.0, 1.0 - x), 2.5) * (0.85 + 0.15 * sin(pc.g.time * 90.0));
+    float core = smoothstep(0.30, 0.12, x), halo = raised(max(0.0, 1.0 - x), 2.5) * (0.85 + 0.15 * sin(pc.g.time * 90.0));
     show(red ? vec3(9.0, 0.25, 0.10) * halo + vec3(9.0, 1.9, 1.2) * core : vec3(2.5, 4.5, 9.0) * halo + vec3(12.0) * core,
          (core + 0.75 * halo) * (red ? 1.0 : fade), vP);
     return;
@@ -175,14 +175,14 @@ void effect() {
     }
     float y = dot(vP - A.xyz, ax) / L, q = puff(vec3(vQ.x * 2.0, y * 14.0 - pc.g.time * 7.0, C.w)),
           wide = y < 0.0 ? 0.48 * sqrt(max(0.0, 1.0 + y * L / (2.2 * R))) : mix(0.48, 0.95, sqrt(min(y, 1.0))),
-          a = smoothstep(wide, 0.15 * wide, abs(vQ.x) + 0.5 * (q - 0.5)) * pow(clamp(1.0 - y, 0.0, 1.0), 1.4);
+          a = smoothstep(wide, 0.15 * wide, abs(vQ.x) + 0.5 * (q - 0.5)) * raised(clamp(1.0 - y, 0.0, 1.0), 1.4);
     y = max(y, 0.0);
     show(mix(fire(0.95 - 1.1 * y + 0.3 * q), vec3(0.16) * lit, smoothstep(0.25, 0.65, y)), a, vP);
     return;
   }
   if (kind == 26) {
-    float l = length(vQ), an = atan(vQ.y, vQ.x),
-          ray = pow(abs(sin(an * 3.0 + pc.g.time * 31.0)), 6.0) * pow(abs(sin(an * 2.0 - pc.g.time * 43.0)), 2.0),
+    float l = length(vQ), an = bearing(vQ.y, vQ.x),
+          ray = raised(abs(sin(an * 3.0 + pc.g.time * 31.0)), 6.0) * square(abs(sin(an * 2.0 - pc.g.time * 43.0))),
           a = exp(-7.0 * l) + ray * exp(-3.5 * l) * 0.7;
     show(vec3(9.0, 5.0, 1.6), a * smoothstep(1.0, 0.6, l), vP);
     return;
@@ -198,7 +198,7 @@ void effect() {
         if (i == 0) discard;
         continue;
       }
-      float rim = pow(1.0 - abs(dot(n, d)), 3.0), y = n.y + (kind == 5 ? 0.10 : -0.05) * pc.g.time,
+      float rim = raised(1.0 - abs(dot(n, d)), 3.0), y = n.y + (kind == 5 ? 0.10 : -0.05) * pc.g.time,
             w = kind == 6 ? n3(n * 5.0 + 40.0 + 0.4 * pc.g.time) * 2.0 : y * 5.0 + 0.6 * n3(n * 3.0 + 40.0),
             band = smoothstep(0.75, 1.0, abs(fract(w) - 0.5) * 2.0),
             edge = inWin(P.xz) ? exp(-12.0 * max(0.0, P.y - floorAt(P.xz).x)) : 0.0;
@@ -228,9 +228,9 @@ void effect() {
         vec3 x = mix(p, q, s0 / (s0 - s1));
         float rr = length(x);
         if (rr > 1.9 * H && rr < 3.4 * R) {
-          float an = atan(x.z, x.x) + 5.0 * pc.g.time / pow(rr / R + 0.3, 1.5),
+          float an = bearing(x.z, x.x) + 5.0 * pc.g.time / raised(rr / R + 0.3, 1.5),
                 n = puff(vec3(cos(an) * 2.2, sin(an) * 2.2, rr / R * 5.0)),
-                b = smoothstep(1.9 * H, 2.5 * H, rr) * pow(smoothstep(3.4 * R, H, rr), 1.6) * (0.35 + 1.1 * n),
+                b = smoothstep(1.9 * H, 2.5 * H, rr) * raised(smoothstep(3.4 * R, H, rr), 1.6) * (0.35 + 1.1 * n),
                 dop = 1.0 + 0.55 * dot(normalize(cross(N, x)), v);
           float cov = min(0.96, b * 2.2);
           sum += (1.0 - a) * mix(vec3(0.55, 0.06, 0.01), vec3(2.6, 1.25, 0.42), smoothstep(0.1, 0.9, b)) * (0.5 + 0.9 * n) * cov *
@@ -267,7 +267,7 @@ void effect() {
       float y = max(e.y, 0.0) / H;
       vec2 bend = vec2(sin(3.0 * y + 1.3 * pc.g.time), cos(2.3 * y + 1.1 * pc.g.time)) * R * 0.16 * y, g = e.xz - bend;
       float l = length(g), core = R * (0.13 + 0.55 * y * y + 0.10 * exp(-9.0 * y)),
-            w = atan(g.y, g.x) + 7.0 * mod(pc.g.time, 628.3) / (0.6 + l / R) - 9.0 * y,
+            w = bearing(g.y, g.x) + 7.0 * mod(pc.g.time, 628.3) / (0.6 + l / R) - 9.0 * y,
             n = puff(vec3(cos(w) * 2.4, sin(w) * 2.4, y * 7.0 - 1.6 * mod(pc.g.time, 25.0)));
       float den = smoothstep(1.0, 0.55, l / core + 0.75 * (n - 0.5)) * smoothstep(1.0, 0.72, y) +
                   0.5 * smoothstep(0.9 * R, 0.1 * R, l) * exp(-14.0 * y) * n,
@@ -286,8 +286,8 @@ void effect() {
       P = pc.g.cam + d * t1;
       if (buried(P)) discard;
     }
-    float rim = pow(1.0 - abs(dot((P - A.xyz) / r, d)), 4.0);
-    show(vec3(1.1, 1.0, 0.9) * (lit + 0.3), rim * 0.55 * pow(1.0 - age / life, 1.5), P);
+    float rim = raised(1.0 - abs(dot((P - A.xyz) / r, d)), 4.0);
+    show(vec3(1.1, 1.0, 0.9) * (lit + 0.3), rim * 0.55 * raised(1.0 - age / life, 1.5), P);
     return;
   }
   blast(A, B, C.w, d, room);

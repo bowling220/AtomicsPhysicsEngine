@@ -32,6 +32,7 @@ struct Beach {
 
   // ---- for the tests
   bool profile = false;  // time every pass on its own
+  bool crashTest = getenv("ATOMICS_CRASH") != nullptr;  // a wild address, to see what vk_flight.h makes of it
   std::vector<VkPipeline> names;  // then: whose time each stamp ends
   // the ways frames were made before, to measure against (bits: 1 sky, 2 passes, 4 mesh, 8 shadow, 16 rays, 32 one queue, 64
   // trees behind hills)
@@ -314,6 +315,15 @@ private:
   void copyWood(VkCommandBuffer c, const Now& now, const vk::Buffer& to);
   static bool handsOn(const Globals& g);
 
+  // every buffer that only the card sees, but the trees round you and the letters, which are copied in
+  std::vector<const vk::Buffer*> gpuOnly() const {
+    std::vector<const vk::Buffer*> all = { &DS, &DW,  &sky, &ETCH, &RMAP, &BSH, &SHD, &GRS, &FIR, &TDEP, &MT,   &MB, &DEP,
+                                           &PT, &CNT, &BIN, &TILE, &SKC,  &CLD, &FX,  &RK,  &DRW, &TSH,  &INST, &TDR };
+    for (int i = 0; i < 2; i++) all.insert(all.end(), { &U[i], &S[i], &M[i], &F[i], &B[i], &TP[i] });
+    for (int i = 0; i < FRAMES; i++) all.insert(all.end(), { &Bv[i], &MTv[i], &MBv[i], &BSHv[i] });
+    return all;
+  }
+
   int slot() const { return int(vk->frame % FRAMES); }
 
   vk::Push push(uint32_t k, float dt = STEP) const {
@@ -332,7 +342,10 @@ private:
 
   // alone = false: the next pass may run beside it, they do not touch the same things
   void pass(VkCommandBuffer c, VkPipeline p, uint32_t k, int gx, int gy, int gz = 1, float dt = STEP, bool alone = true) {
+    const auto name = vk->called.find(p);
+    vk->passing(c, name == vk->called.end() ? "?" : name->second, k);
     dispatch(c, p, push(k, dt), gx, gy, gz);
+    vk->passed(c);
     if (alone || profile) vk::barrier(c);
     if (profile) {
       vk->stamp(c);
@@ -350,7 +363,8 @@ private:
   }
 
   void mapBodies(VkCommandBuffer c) {
-    vk::barrier(c, { vk::CLEAR, vk::COPY_WRITE });
+    // the frame before may still be copying the old map
+    vk::barrier(c, { vk::COMPUTE | vk::CLEAR | vk::TRANSFER, vk::SHADER_WRITE | vk::COPY_WRITE }, { vk::CLEAR, vk::COPY_WRITE });
     vk::clear(c, MT);
     vk::barrier(c);
     pass(c, splat, 0, 8, 8, BODIES);

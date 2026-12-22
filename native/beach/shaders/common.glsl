@@ -3,6 +3,24 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
+// atan(y, x), which is not defined where both are 0: NVIDIA gives 0 there, another card may give a NaN, and one NaN in the sky
+// ends up in everything the sky lights
+float bearing(float y, float x) { return x == 0.0 && y == 0.0 ? 0.0 : atan(y, x); }
+
+// pow(x, y) is not defined for x < 0, not even where y is 2: NVIDIA multiplies x by itself there, a card that goes by way of
+// the logarithm gives a NaN. So the shaders use these two and never pow itself
+float square(float x) { return x * x; }
+
+vec2 square(vec2 x) { return x * x; }
+
+vec3 square(vec3 x) { return x * x; }
+
+float raised(float x, float y) { return pow(max(x, 0.0), y); }
+
+vec2 raised(vec2 x, vec2 y) { return pow(max(x, vec2(0.0)), y); }
+
+vec3 raised(vec3 x, vec3 y) { return pow(max(x, vec3(0.0)), y); }
+
 layout(buffer_reference, scalar) buffer V4 { vec4 d[]; };
 
 layout(buffer_reference, scalar) buffer U1 { uint d[]; };
@@ -334,7 +352,7 @@ float sand0(vec2 p) {
 }
 
 // what the untouched ground is made of, `depth` metres below its surface: dirt, gravel, moss; the rest is sand
-vec3 topLay, deepLay;
+vec3 topLay = vec3(0.0), deepLay = vec3(0.0);
 
 void layersFor(vec2 p) {
   vec3 dl = chartStep(p);
@@ -361,7 +379,7 @@ void lost(inout vec4 m, float y, float d, vec2 p) {
   if (d > 0.0 && y < m.w - 0.002) m.xyz = mix(m.xyz, ground0(p, m.w - y), clamp(d / SKIN, 0.0, 1.0));
 }
 
-#define BLAST_R(p) (1.15 * pow(p, 0.6))  // how wide the crater of a blast of strength p is (m)
+#define BLAST_R(p) (1.15 * raised(p, 0.6))  // how wide the crater of a blast of strength p is (m)
 
 // flying particles. kinds: 1 water, 2 sand, 3 dirt, 4 gravel, 5 moss carry what their cell lost; 6 (and a fraction for the
 // colour) is dust: it carries nothing and fades

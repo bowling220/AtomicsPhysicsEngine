@@ -171,7 +171,7 @@ inline void Beach::setAddresses(Globals& g) const {
   g.TDEP = TDEP.at;
   g.TILE = TILE.at;
   g.SHD = SHD.at;
-  g.GRS = GRS.at;
+  g.GRS = GRS.at + (crashTest ? 1ull << 38 : 0);
   g.FIR = FIR.at;
   g.ETCH = ETCH.at;
   g.RMAP = RMAP.at;
@@ -209,9 +209,9 @@ inline void Beach::setAddresses(Globals& g) const {
 inline void Beach::loadOnce(VkCommandBuffer c) {
   if (loaded) return;
   loaded = true;
-  for (const vk::Buffer* x : { &CLD, &FX, &ETCH, &FIR, &RMAP }) vk::clear(c, *x);
+  // Vulkan does not say what is in new memory. NVIDIA hands it out empty, but nothing here may count on that
+  for (const vk::Buffer* x : gpuOnly()) vk::clear(c, *x);
   vk::copy(c, fontStage, FONT);
-  vk::clear(c, TSH);
   vk::barrier(c, { vk::TRANSFER | vk::CLEAR, vk::COPY_WRITE }, { vk::ALL_STAGES, vk::SHADER_READ | vk::SHADER_WRITE });
   pass(c, treeC, 10, 128 * 128 / 64, 128);  // the table of noise
 }
@@ -470,6 +470,7 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
     if (profile) vk->stamp(c);
   };
 
+  vk->passing(c, "drawing bodies");
   constants(c, push(0));
   if (live()) {
     use(bodyDraw, bodyPlain);
@@ -477,6 +478,8 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
   }
   stamp();
 
+  vk->passed(c);
+  vk->passing(c, "drawing plants and props");
   if (treesNear() && !under && treeCover && treeDraw)
     for (VkPipeline p : { treeCover, treeDraw }) {
       vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
@@ -489,6 +492,8 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
   }
   stamp();
 
+  vk->passed(c);
+  vk->passing(c, "drawing land and water");
   // the far rings with a shader that need not know what the land is made of (surffar.frag)
   const uint32_t rings_ = ringCount(), close = under ? rings_ : surface[0] ? std::min(closeRings(), rings_) : 0;
   use(surface, surfFar);
@@ -505,6 +510,8 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
   }
   stamp();
 
+  vk->passed(c);
+  vk->passing(c, "drawing the sky");
   use(skyDraw);
   vkCmdDraw(c, 3, 1, 0, 0);
   stamp();
@@ -514,6 +521,8 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
     vkCmdDraw(c, 6, (uint32_t)g.drift[3], 0, 0);
   }
   // sparks, dust, smoke and fire: they end softly where the scene behind them begins
+  vk->passed(c);
+  vk->passing(c, "drawing gas and sparks");
   vk->beginOver(c);
   if (live()) {
     use(partDraw);
@@ -533,6 +542,7 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
     constants(c, push(0));
     vkCmdDraw(c, 6, (uint32_t)g.powN[1], 0, 0);
   }
+  vk->passed(c);
 }
 
 inline void Beach::drawInside(VkCommandBuffer c) {
@@ -546,6 +556,7 @@ inline void Beach::drawInside(VkCommandBuffer c) {
 inline void Beach::finish(VkCommandBuffer c, const Now& now) {
   const Globals& g = now.g;
   const bool clouds = g.opt[9][0] > 0;
+  vk->passing(c, "the picture");
   vk->finishScene(c, upscale, push(0), clouds ? (uint32_t)g.opt[8][0] : 0, (uint32_t)g.opt[8][1], g.jit, g.wasP[3] < 0.5f);
   if (vk->clean) vk->keepClean(c);
   if (uiN) {
@@ -555,5 +566,6 @@ inline void Beach::finish(VkCommandBuffer c, const Now& now) {
     vkCmdDraw(c, uiN, 1, 0, 0);
     vkCmdEndRendering(c);
   }
+  vk->passed(c);
   vk->stamp(c);
 }

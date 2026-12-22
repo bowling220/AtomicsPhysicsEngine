@@ -5,22 +5,22 @@
 // how much of the pixel lies inside an edge at 0, inside being above it; w: how fast f changes over a pixel
 float inside(float f, float w) { return clamp(f / max(w, 1e-5) + 0.5, 0.0, 1.0); }
 
-float leafWidth(float s) { return pow(max(sin(PI * pow(s, 0.80)), 0.0), 0.85); }
+float leafWidth(float s) { return raised(max(sin(PI * raised(s, 0.80)), 0.0), 0.85); }
 
 // into thirds round the middle: x across, y outwards
 vec2 third(vec2 p) {
-  float a = atan(p.x, p.y), w = 2.0943951, r = length(p);
+  float a = bearing(p.x, p.y), w = 2.0943951, r = length(p);
   a -= w * round(a / w);
   return r * vec2(sin(a), cos(a));
 }
 
 float frondCover(float x, float s) {
   const float MANY = 24.0;
-  float ax = abs(x), wide = s < 0.10 ? 0.0 : (0.42 + 0.58 * smoothstep(0.10, 0.36, s)) * pow(max(1.0 - s, 0.0), 0.70);
+  float ax = abs(x), wide = s < 0.10 ? 0.0 : (0.42 + 0.58 * smoothstep(0.10, 0.36, s)) * raised(max(1.0 - s, 0.0), 0.70);
   float u = s * MANY - 1.5 * ax, du = fwidth(s) * MANY + 1.5 * fwidth(ax), dx = fwidth(x);
   // leaflets, narrow towards their tips, with a saw edge
   float saw = 0.07 * abs(sin(ax * 30.0)) * clamp(1.0 - 12.0 * dx, 0.0, 1.0);
-  float half_ = 0.47 * (1.0 - 0.75 * pow(ax / max(wide, 0.05), 2.5)) - saw, teeth = inside(half_ - abs(fract(u) - 0.5), du);
+  float half_ = 0.47 * (1.0 - 0.75 * raised(ax / max(wide, 0.05), 2.5)) - saw, teeth = inside(half_ - abs(fract(u) - 0.5), du);
   teeth = mix(teeth, clamp(2.0 * half_, 0.0, 1.0), clamp(du * 1.6 - 0.4, 0.0, 1.0));  // too small to tell apart: their share
   return max(teeth * inside(wide - ax, dx), inside(0.030 * (1.2 - s) - ax, dx));
 }
@@ -36,7 +36,7 @@ vec3 florets(float x, float s) {
 
 float leafCover(int what, float x, float s) {
   vec2 p = vec2(x, 2.0 * s - 1.0);
-  float r = length(p), dx = fwidth(x) + fwidth(s), a = atan(p.x, p.y);
+  float r = length(p), dx = fwidth(x) + fwidth(s), a = bearing(p.x, p.y);
   switch (what) {
     case FROND: return frondCover(x, s);
     case STEM: return 1.0;
@@ -48,7 +48,7 @@ float leafCover(int what, float x, float s) {
     }
     case DAISY: {
       float petal = abs(fract(a * 17.0 / 6.2831853 + vW.x) - 0.5), w = 17.0 / 6.2831853 * dx / max(r, 0.2);
-      float cut = mix(inside(0.45 * sqrt(max(1.0 - pow(r, 6.0), 0.0)) - petal, w), 0.85, clamp(w, 0.0, 1.0));
+      float cut = mix(inside(0.45 * sqrt(max(1.0 - raised(r, 6.0), 0.0)) - petal, w), 0.85, clamp(w, 0.0, 1.0));
       return max(cut * inside(0.96 - r, dx), inside(0.36 - r, dx));
     }
     case DANDELION: return inside(0.86 + 0.10 * sin(a * 23.0 + 6.0 * vW.x) - r, dx);
@@ -65,7 +65,7 @@ float leafCover(int what, float x, float s) {
       float t = abs(fract(a * 9.0 / 6.2831853 + vW.x) - 0.5) * 2.0;
       return inside((0.96 - 0.42 * t * t) * (0.93 + 0.07 * sin(a * 45.0)) - r, 1.5 * dx);
     }
-    case BUTTER: return inside(0.97 - 0.30 * pow(abs(fract(a * 5.0 / 6.2831853 + vW.x) - 0.5) * 2.0, 5.0) - r, 1.3 * dx);
+    case BUTTER: return inside(0.97 - 0.30 * raised(abs(fract(a * 5.0 / 6.2831853 + vW.x) - 0.5) * 2.0, 5.0) - r, 1.3 * dx);
     case SPIKE: {  // whorls of small flowers, narrower to the tip
       float wide = (1.0 - 0.78 * s * s) * smoothstep(0.0, 0.06, s), see = clamp(1.6 - 26.0 * fwidth(s), 0.0, 1.0);
       vec3 f = florets(x / max(wide, 0.05), s);
@@ -105,7 +105,7 @@ vec3 leafColour(int what, int kind, float x, float s, out float thin) {
       return mix(vec3(0.60, 0.60, 0.57), vec3(0.75, 0.75, 0.73), smoothstep(0.35, 0.8, r));
     }
     case DANDELION: {
-      float rays = 0.5 + 0.5 * sin(atan(p.x, p.y) * 41.0 + 17.0 * r);
+      float rays = 0.5 + 0.5 * sin(bearing(p.x, p.y) * 41.0 + 17.0 * r);
       return mix(vec3(0.640, 0.330, 0.010), vec3(0.760, 0.530, 0.020), 0.6 * rays * fine + 0.4 * smoothstep(0.2, 0.9, r));
     }
     case SEEDS: return r < 0.16 ? vec3(0.160, 0.120, 0.075) : vec3(0.62, 0.62, 0.60);
@@ -162,7 +162,7 @@ vec4 smallLit() {
   vec3 col = alb / PI * (sunlight() * sun + ambient() * sky + up * 0.25 * (1.0 - 0.5 * vO) + fireLit(vP, N));
   bool flower = what == DAISY || what == PETAL || what == DANDELION || what == SEEDS || what >= CORN;
   col += alb * (flower ? vec3(1.0) : vec3(1.35, 1.45, 0.45)) / PI * sunlight() * through * 0.70;
-  if (!flower && what != FALLEN) col += sunlight() * sun * 0.022 * pow(max(dot(N, normalize(S + V)), 0.0), 20.0);
+  if (!flower && what != FALLEN) col += sunlight() * sun * 0.022 * raised(max(dot(N, normalize(S + V)), 0.0), 20.0);
   return vec4(col, 1.0);
 #endif
 }

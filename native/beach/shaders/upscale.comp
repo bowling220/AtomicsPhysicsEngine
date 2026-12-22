@@ -138,7 +138,7 @@ vec3 throughLens(ivec2 o, vec3 c) {
     vec3 q = imageLoad(after, clamp(o + ivec2(round(d)), ivec2(0), e)).rgb;
     q *= q;
     // bright points stay bright, as discs
-    float w = smoothstep(r - 1.2, r + 0.3, own) * (1.0 + 5.0 * pow(dot(q, vec3(0.3, 0.6, 0.1)), 3.0));
+    float w = smoothstep(r - 1.2, r + 0.3, own) * (1.0 + 5.0 * raised(dot(q, vec3(0.3, 0.6, 0.1)), 3.0));
     sum += w * q;
     ws += w;
   }
@@ -202,7 +202,7 @@ void effects(ivec2 o) {
             rays += e * smoothstep(0.45, 0.95, b);
           }
         }
-        rays = rays / w * gone * pc.g.opt[2].z * (0.35 * pow(near, 6.0) + 0.65 * pow(near, 40.0));
+        rays = rays / w * gone * pc.g.opt[2].z * (0.35 * raised(near, 6.0) + 0.65 * raised(near, 40.0));
       }
     }
   }
@@ -215,13 +215,13 @@ void effects(ivec2 o) {
              still * (vec2(vn(g * 7.0 + 9.0 - pc.g.time), vn(g * 7.0 + 57.0 + pc.g.time)) - 0.5);
     vec3 N = normalize(vec3(n.x, 1.0, n.y)), R = reflect(D, N);
     R.y = max(R.y + (water ? 0.05 : 0.012) * (rnd.y - 0.5), 0.004);
-    float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(-D, N), 0.0, 1.0), 5.0);
+    float F = 0.02 + 0.98 * raised(1.0 - clamp(dot(-D, N), 0.0, 1.0), 5.0);
     if (!water) F *= 0.55 * wet;
     F = min(F * pc.g.opt[2].x, 1.0);
     if (F > 0.03) {
       float t = 0.25 + 0.004 * far, last = 0.0;
       int N_ = int(pc.g.opt[2].y);
-      float grow = pow(1.24, 30.0 / float(N_));
+      float grow = raised(1.24, 30.0 / float(N_));
       for (int k = 0; k < N_; k++) {
         float s = t * (1.0 + 0.22 * rnd.x);
         vec3 q = P + R * s;
@@ -249,7 +249,8 @@ void effects(ivec2 o) {
 
 vec3 sunlightOf() {
   vec3 s = pc.g.SKY.d[SKW * SKH + 1].rgb;
-  return pow(s / max(max(s.r, max(s.g, s.b)), 1e-4), vec3(0.7)) * (pc.g.day.w > 0.0 ? 0.3 : smoothstep(-0.04, 0.06, pc.g.sun.y));
+  return raised(s / max(max(s.r, max(s.g, s.b)), 1e-4), vec3(0.7)) *
+         (pc.g.day.w > 0.0 ? 0.3 : smoothstep(-0.04, 0.06, pc.g.sun.y));
 }
 
 // k = 3: the clouds between you and what the picture shows, for every fourth point or so across and down. Kept apart from the

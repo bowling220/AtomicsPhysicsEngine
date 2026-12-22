@@ -39,10 +39,10 @@ vec3 sky(vec3 d) {
     vec3 T = through(a + airTo(p, S));
     r += T * k.x;
     m += T * k.y;
-    r2 += pow(T, vec3(0.45)) * k.x;
+    r2 += raised(T, vec3(0.45)) * k.x;
   }
   float pr = 3.0 / (16.0 * PI) * (1.0 + mu * mu),
-        pm = 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + mu * mu) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
+        pm = 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + mu * mu) / ((2.0 + g * g) * raised(1.0 + g * g - 2.0 * g * mu, 1.5));
   // r2: light scattered more than once arrives from all round and is dimmed less
   return 20.0 * (r * BR * pr + m * BM * pm + r2 * BR * 0.035);
 }
@@ -112,7 +112,7 @@ void main() {
     vec3 amb = litAmb(pc.g.day.y), sun = litSun(pc.g.day.y);
     if (pc.g.day.w > 0.0) sun = vec3(0.24, 0.30, 0.42) * pc.g.day.w;
     vec3 ground = mix(amb + sun * max(pc.g.sun.y, 0.0), litAmb(0.7) + 0.7 * litSun(0.7), PL.dark);
-    pc.g.SKY.d[SKW * SKH] = vec4(amb, 1.02 / pow(max(dot(ground, vec3(0.25, 0.6, 0.15)), 0.02), 0.52));
+    pc.g.SKY.d[SKW * SKH] = vec4(amb, 1.02 / raised(max(dot(ground, vec3(0.25, 0.6, 0.15)), 0.02), 0.52));
     pc.g.SKY.d[SKW * SKH + 1] = vec4(sun, 1);
     return;
   }
@@ -161,6 +161,6 @@ void main() {
        ground = amb + sun * max(pc.g.sun.y, 0.0);
   amb += ground * vec3(0.40, 0.34, 0.26) * 0.28;  // light that bounces up off the beach
   // w: exposure, like an eye that adapts about half way
-  pc.g.SKY.d[SKW * SKH] = vec4(amb, 0.93 / pow(max(dot(ground, vec3(0.25, 0.6, 0.15)), 0.02), 0.45));
+  pc.g.SKY.d[SKW * SKH] = vec4(amb, 0.93 / raised(max(dot(ground, vec3(0.25, 0.6, 0.15)), 0.02), 0.45));
   pc.g.SKY.d[SKW * SKH + 1] = vec4(sun, 1);
 }

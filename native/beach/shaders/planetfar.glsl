@@ -50,12 +50,13 @@ vec3 seaFar(vec3 up, vec2 p, Sea s, float h, vec3 alb, vec3 S, float mu, vec3 su
   vec3 H;
   vec2 q = p;
   ripples(q, 0.9, rg, H);
+  chop(q, h, rg);
   // what the pixel no longer shows of the waves spreads the glint
   vec2 sl = s.g + rg;
   vec3 W = normalize(U - vec3(sl.x, 0.0, sl.y));
   float nv = max(dot(W, V), 0.02), rough = clamp(0.10 + 0.10 * smoothstep(0.05, 3.0, px), 0.0, 0.2);
-  float F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 10.0 * rough), down = 1.0 / max(sqrt(1.0 - (1.0 - nv * nv) * 0.5625), 0.3),
-        t = h * down;
+  float F = 0.02 + 0.98 * raised(1.0 - nv, 5.0) / (1.0 + 10.0 * rough),
+        down = 1.0 / max(sqrt(1.0 - (1.0 - nv * nv) * 0.5625), 0.3), t = h * down;
   vec3 scat = vec3(0.008, 0.044, 0.060) * (sunC * max(mu, 0.0) * 0.30 + amb * 0.45),
        under = alb / PI * (sunC * max(mu, 0.0) * 0.9 + amb) * exp(-ABSORB * (t + h)) + scat * (1.0 - exp(-1.1 * t));
   vec3 R = reflect(-V, W), lowSky = amb / PI * mix(vec3(1.0), vec3(0.75, 0.95, 1.25), 0.5), mirror;
@@ -64,7 +65,7 @@ vec3 seaFar(vec3 up, vec2 p, Sea s, float h, vec3 alb, vec3 S, float mu, vec3 su
   mirror = mix(skyR(vec3(R.x, abs(R.y), R.z)), lowSky, smoothstep(0.004, 0.05, 1.0 - U.y + PL.dark));
   vec3 hv = normalize(S + V);
   float a2 = rough * rough + 0.0006, nh = max(dot(W, hv), 0.0), dd = nh * nh * (a2 - 1.0) + 1.0, D = a2 / (PI * dd * dd),
-        fh = 0.02 + 0.98 * pow(1.0 - max(dot(hv, V), 0.0), 5.0);
+        fh = 0.02 + 0.98 * raised(1.0 - max(dot(hv, V), 0.0), 5.0);
   vec3 col = mix(under, mirror, F) + sunC * D * fh * 0.25 / max(nv, 0.12) * smoothstep(-0.02, 0.08, mu) * max(dot(W, S), 0.0);
   if (s.foam > 0.0) {
     float tiny = seen(O_TUFT, footG);

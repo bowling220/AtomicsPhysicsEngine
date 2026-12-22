@@ -70,7 +70,7 @@ vec3 fireLit(vec3 P, vec3 N) {
     vec3 d = L.xyz - P;
     float r2 = dot(d, d) + 0.10 + 0.05 * L.w, t = pc.g.time * 7.0 + float(k) * 13.0,
           f = 0.80 + 0.28 * vnoise(vec2(t, float(k))) + 0.14 * vnoise(vec2(t * 2.7, 9.0));
-    sum += vec3(2.5, 0.78, 0.14) * pow(L.w, 0.55) * f * (0.22 + 0.78 * max(dot(N, d) / sqrt(r2), 0.0)) / r2;
+    sum += vec3(2.5, 0.78, 0.14) * raised(L.w, 0.55) * f * (0.22 + 0.78 * max(dot(N, d) / sqrt(r2), 0.0)) / r2;
   }
   return sum;
 }
@@ -120,6 +120,33 @@ const vec4 WAVE[9] =
            vec4(0.75758452, -0.65273707, 22.056134, 14.735052), vec4(0.67251678, 0.74008187, 29.805586, 17.153609),
            vec4(0.76575228, 0.64313564, 40.277819, 19.992484), vec4(0.79772545, -0.60302082, 54.429485, 23.350392),
            vec4(0.098443032, 0.99514269, 73.553358, 27.37542));
+
+// The waves the wind has raised, between the swell (seaAt in planetground.glsl, 19 m and longer) and the ripples (under 1 m): 14
+// m to 1.7 m from crest to crest. As in WAVE: direction, k = 2 pi / length, sqrt(G k). They are too short to be felt by the mesh,
+// so only their slope is worked out
+const vec4 CHOP[7] =
+    vec4[](vec4(0.85252452, 0.52268723, 0.45862666, 2.1211147), vec4(0.31532236, 0.94898462, 0.69045992, 2.6025779),
+           vec4(0.99875026, 0.049979169, 0.93778885, 3.0331021), vec4(0.58168309, 0.8134155, 1.3368479, 3.6213918),
+           vec4(-0.079120889, 0.99686503, 1.8479957, 4.2577973), vec4(0.95533649, 0.29552021, 2.6179939, 5.0677924),
+           vec4(0.45359612, 0.89120736, 3.6959914, 6.0214346));
+
+// g: their slope at p where the sea is `depth` deep. High and sharp in some places, nearly gone in others, as gusts leave it
+void chop(vec2 p, float depth, inout vec2 g) {
+  if (depth < 0.4 || LUNA) return;
+  float far = max(px, pxLong * 0.8), wind = clamp(0.25 + 0.085 * pc.g.wind.z, 0.25, 1.6) * min(pc.g.sea.x * 1.6, 1.0);
+  vec2 drift = p - vec2(0.7, 0.5) * pc.g.time * 1.3;
+  float gust = 0.45 + 1.1 * vnoise(drift * 0.031) * (0.55 + 0.9 * vnoise(drift * 0.11 + 7.0));
+  for (int i = 0; i < 7; i++) {
+    float k = CHOP[i].z, seen_ = clamp(2.0 * PI / (k * far * 4.0) - 0.6, 0.0, 1.0);
+    if (seen_ <= 0.0) break;
+    vec2 d = CHOP[i].xy;
+    // no crest runs on for ever or quite straight
+    float over = dot(p, vec2(-d.y, d.x)) * k, a = dot(d, p) * k - CHOP[i].w * pc.g.time + 1.3 * sin(over * 0.23 + 2.0 * float(i)),
+          group = 0.6 + 0.4 * sin(over * 0.37 + 0.11 * a + 1.7 * float(i)),
+          s = 0.085 * wind * gust * group * seen_ * min(1.0, depth * k);
+    g += s * (cos(a) + 0.45 * sin(2.0 * a)) * d;  // the second part makes crests sharp and troughs wide
+  }
+}
 
 // small wind ripples the grid cannot hold: g = slope, H = second derivatives (xx, zz, xz) for the caustics
 void ripples(vec2 p, float strength, out vec2 g, out vec3 H) {
@@ -805,17 +832,18 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {  // s: from sandAt(); depth:
               snow * (1.0 - rock) * (1.0 - smoothstep(0.1, 0.6, earth)));
   if (depth < 0.004 && (gloss > 0.0 || glint > 0.0)) {
     vec3 H = normalize(S + V);
-    float hn = max(dot(N, H), 0.0), F = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    float hn = max(dot(N, H), 0.0), F = 0.04 + 0.96 * raised(1.0 - max(dot(N, V), 0.0), 5.0);
     col += sunC * sun *
-               (gloss * mix(0.05, 0.55, wet) * pow(hn, mix(14.0, 70.0, wet)) + glint * (1.0 - 0.7 * wet) * 0.9 * pow(hn, 24.0)) +
+               (gloss * mix(0.05, 0.55, wet) * raised(hn, mix(14.0, 70.0, wet)) +
+                glint * (1.0 - 0.7 * wet) * 0.9 * raised(hn, 24.0)) +
            amb * F * gloss * wet * 0.35 * open;
   }
   if (depth < 0.004 && wet > 0.6 && earth < 0.9) {  // freshly wet sand mirrors the sky
     float sh = smoothstep(0.72, 0.99, wet);
     vec3 M = normalize(vec3(-s.y, 1.0, -s.z) + vec3(h2.x - 0.5, 0, h2.y - 0.5) * 0.05 * fine), R = reflect(-V, M);
     R.y = abs(R.y);
-    col = mix(col, skyR(R), (0.02 + 0.6 * pow(1.0 - max(dot(M, V), 0.0), 5.0)) * (sh = sh * (1.0 - earth)) * open);
-    col += sunlight() * pow(max(dot(normalize(S + V), M), 0.0), 260.0) * 0.2 * sh;
+    col = mix(col, skyR(R), (0.02 + 0.6 * raised(1.0 - max(dot(M, V), 0.0), 5.0)) * (sh = sh * (1.0 - earth)) * open);
+    col += sunlight() * raised(max(dot(normalize(S + V), M), 0.0), 260.0) * 0.2 * sh;
   }
   return col;
 }
@@ -865,14 +893,14 @@ vec3 binLit(Body b, int id, vec3 x, vec3 y, vec3 P, vec3 V, vec3 N, mat3 R, vec3
                N + R * vec3(vnoise(y.xz * 60.0 + pc.g.time * 1.3) - 0.5, 0.0, vnoise(y.xz * 60.0 + 9.0 - pc.g.time * 1.1) - 0.5) *
                        0.05),
            M = reflect(-V, w);
-      float F = 0.02 + 0.98 * pow(1.0 - max(dot(w, V), 0.0), 5.0);
+      float F = 0.02 + 0.98 * raised(1.0 - max(dot(w, V), 0.0), 5.0);
       vec3 base = mix(b.type == BUCKET ? vec3(0.30, 0.31, 0.32) : vec3(0.62, 0.64, 0.62), flatColour(is.xyz),
                       clamp((1.0 - is.w) * 8.0, 0.0, 1.0)) *
                   exp(-ABSORB * 4.0 * b.r.y * full);
       base = mix(base * 0.55, vec3(0.10, 0.27, 0.30), 0.45 * min(1.0, 3.0 * full));
       return mix(base / PI * (sunlight() * max(S.y, 0.0) * inside * 0.8 + ambient() * mix(1.0, 0.5, deep)),
                  skyR(vec3(M.x, abs(M.y), M.z)) * mix(1.0, 0.4, deep), F) +
-             sunlight() * inside * pow(max(dot(normalize(S + V), w), 0.0), 400.0) * 3.0;
+             sunlight() * inside * raised(max(dot(normalize(S + V), w), 0.0), 400.0) * 3.0;
     }
     alb = mix(soilA, soilA * soilA + soilA * 0.10, smoothstep(0.02, 0.3, is.w));
     N = soilN;
@@ -887,7 +915,7 @@ vec3 binLit(Body b, int id, vec3 x, vec3 y, vec3 P, vec3 V, vec3 N, mat3 R, vec3
   }
   vec3 bounce = flatColour(madeOf(P.xz)) * (sunlight() * max(S.y, 0.0) + ambient()) * 0.22, M = reflect(-V, N),
        sky = skyR(vec3(M.x, abs(M.y), M.z));
-  float glance = pow(1.0 - max(dot(N, V), 0.0), 5.0), glint = max(dot(normalize(S + V), N), 0.0), lit = min(sun * 4.0, 1.0);
+  float glance = raised(1.0 - max(dot(N, V), 0.0), 5.0), glint = max(dot(normalize(S + V), N), 0.0), lit = min(sun * 4.0, 1.0);
   vec3 blaze = fireLit(P, N) * (1.0 - 0.6 * deep);
   vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) + bounce * (0.5 - 0.5 * N.y) * (in_ ? 0.3 : 1.0) + blaze);
   // zinc: dull metal
@@ -897,13 +925,14 @@ vec3 binLit(Body b, int id, vec3 x, vec3 y, vec3 P, vec3 V, vec3 N, mat3 R, vec3
          // where the land meets the sky, the sky, and all of it brighter on the side of the sun
         env = mix(mix(bounce, vec3(dot(bounce, vec3(0.33))), 0.75) * 0.95 + amb / PI * 0.12,
                   mix(sky, vec3(dot(sky, vec3(0.3, 0.6, 0.1))), 0.72), smoothstep(-0.45, 0.60, M.y)) *
-              (1.0 - 0.40 * exp(-pow((M.y - 0.02) / 0.16, 2.0))) * (in_ ? mix(0.80, 0.16, deep) : 1.0) *
-              (0.42 + 1.05 * pow(0.5 + 0.5 * dot(normalize(M.xz + 1e-4), normalize(S.xz + 1e-4)), 2.2));
+              (1.0 - 0.40 * exp(-square((M.y - 0.02) / 0.16))) * (in_ ? mix(0.80, 0.16, deep) : 1.0) *
+              (0.42 + 1.05 * raised(0.5 + 0.5 * dot(normalize(M.xz + 1e-4), normalize(S.xz + 1e-4)), 2.2));
     // a sharp glint on a broad one, as on metal that is smooth but not polished
-    col = mix(col, col * 0.16 + (env + 0.30 * blaze) * F + sunC * F * (0.16 * pow(glint, 9.0) + 1.3 * pow(glint, 60.0)) * lit,
+    col = mix(col,
+              col * 0.16 + (env + 0.30 * blaze) * F + sunC * F * (0.16 * raised(glint, 9.0) + 1.3 * raised(glint, 60.0)) * lit,
               metal);
   }
-  return col + (sky * (0.04 + 0.9 * glance) * (1.0 - deep) + sunC * pow(glint, 80.0) * 0.6 * lit) * shine;
+  return col + (sky * (0.04 + 0.9 * glance) * (1.0 - deep) + sunC * raised(glint, 80.0) * 0.6 * lit) * shine;
 }
 
 // light on a body. x: the point in its own frame, divided by its half sizes; P: the same point in the world; depth: water over it
@@ -956,7 +985,7 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
     if (propOn == 3) N = normalize(R * propN);
     vec3 h = hash3(ivec2(int(b.seed), 5), 6), o = y + h * 17.0;
     int kind = stoneOf(b.seed);
-    float size = pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0), mid = clamp(1.6 - px * 22.0, 0.0, 1.0),
+    float size = raised(b.r.x * b.r.y * b.r.z, 1.0 / 3.0), mid = clamp(1.6 - px * 22.0, 0.0, 1.0),
           near_ = clamp(1.6 - px * 70.0, 0.0, 1.0);
     float stand = length(y) * (1.0 - 1.0 / max(gauge(b, x).w, 0.2)) / size, hollow = smoothstep(0.02, -0.17, stand), clean = 0.0;
     // how far the surface stands out of the plain shape or lies in a hollow
@@ -1079,7 +1108,7 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
       bare = length(propN) - 1.0;
       N = n = normalize(R * propN);
     } else {
-      u = atan(y.z, y.y) / 6.2832 + 0.5;
+      u = bearing(y.z, y.y) / 6.2832 + 0.5;
       s = y.x;
       bare = step(0.97, abs(x.x));
     }
@@ -1104,7 +1133,7 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
     alb *= mix(0.61, 1.0, smoothstep(-0.7, 0.2, x.y));
     shine = 0.19;
   } else if (b.type == BALL) {
-    float a = atan(x.z, x.x) / (2.0 * PI) * 6.0;
+    float a = bearing(x.z, x.x) / (2.0 * PI) * 6.0;
     int k = int(floor(a + 6.0)) % 6;
     alb = k % 2 == 0 ? vec3(0.85, 0.85, 0.82)
           : k == 1   ? vec3(0.80, 0.06, 0.05)
@@ -1166,7 +1195,7 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
            W = P + T * max(0.2 * min(b.r.x, b.r.y), -2.0 * dot(T, N) * min(b.r.x, b.r.y)),
            N2 = normalize(R * (((W - C) * R) / (b.r * b.r))), T2 = refract(T, -N2, 1.333), back;
       if (dot(T2, T2) < 0.5) T2 = reflect(T, -N2);
-      float F = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0), was = px;
+      float F = 0.02 + 0.98 * raised(1.0 - max(dot(N, V), 0.0), 5.0), was = px;
       if (T2.y < -0.03) {
         float gy = floorAt(W.xz).x, t = clamp((W.y - gy) / -T2.y, 0.0, 40.0);
         vec2 q = W.xz + T2.xz * t;
@@ -1188,15 +1217,15 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
           o += I * 0.26 * min(b.r.x, b.r.y);
         }
       col = mix(col, vec3(0.80, 0.90, 0.95) / PI * (sunlight() * lit + ambient()), 0.45 * bub);
-      col += sunlight() * lit * vec3(0.55, 0.80, 0.85) * 0.22 * pow(max(dot(-V, S), 0.0), 4.0);
+      col += sunlight() * lit * vec3(0.55, 0.80, 0.85) * 0.22 * raised(max(dot(-V, S), 0.0), 4.0);
       col = mix(col, skyR(vec3(M.x, abs(M.y), M.z)), F);
-      return col +
-             sunlight() * lit *
-                 (pow(max(dot(normalize(S + V), N), 0.0), 600.0) * 5.0 + 0.10 * pow(max(dot(normalize(S + V), N), 0.0), 40.0));
+      return col + sunlight() * lit *
+                       (raised(max(dot(normalize(S + V), N), 0.0), 600.0) * 5.0 +
+                        0.10 * raised(max(dot(normalize(S + V), N), 0.0), 40.0));
     }
     // dark in the gaps between the clods
     {
-      vec3 e = y * 1.7 / pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0) + b.seed * 3.7;
+      vec3 e = y * 1.7 / raised(b.r.x * b.r.y * b.r.z, 1.0 / 3.0) + b.seed * 3.7;
       float c1 = abs(2.0 * n3(e * 2.7 + 9.0) - 1.0), c2 = 1.0 - abs(2.0 * n3(e * 6.5 + 21.0) - 1.0),
             loose = min(is.x + is.y + is.z, 1.0);
       alb = soilA * mix(1.0, (0.45 + 0.55 * smoothstep(0.0, 0.35, c1)) * (0.60 + 0.40 * smoothstep(0.1, 0.6, c2)), loose);
@@ -1275,15 +1304,15 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
   vec3 col = alb / PI * (sunC * sun + amb * (0.55 + 0.45 * N.y) * low + bounce * (0.5 - 0.5 * N.y) * low + fireLit(P, N));
   if (depth <= 0.0) {
     vec3 M = reflect(-V, N);
-    col += skyR(vec3(M.x, abs(M.y), M.z)) * shine * (0.04 + 0.9 * pow(1.0 - max(dot(N, V), 0.0), 5.0)) * low +
-           sunC * pow(max(dot(normalize(S + V), N), 0.0), 60.0) * shine * 0.22 * min(sun * 4.0, 1.0);
+    col += skyR(vec3(M.x, abs(M.y), M.z)) * shine * (0.04 + 0.9 * raised(1.0 - max(dot(N, V), 0.0), 5.0)) * low +
+           sunC * raised(max(dot(normalize(S + V), N), 0.0), 60.0) * shine * 0.22 * min(sun * 4.0, 1.0);
   }
   if (metal > 0.0) {  // painted tin: the paint's colour lies on the mirror
     vec3 M = reflect(-V, N), F = mix(vec3(0.04), alb, metal);
-    F += (1.0 - F) * 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    F += (1.0 - F) * 0.5 * raised(1.0 - max(dot(N, V), 0.0), 5.0);
     vec3 env = depth > 0.0 ? amb / PI : mix(bounce * 1.3, skyR(vec3(M.x, abs(M.y), M.z)), smoothstep(-0.15, 0.2, M.y));
     col = col * (1.0 - 0.75 * metal) + env * F * low +
-          sunC * F * pow(max(dot(normalize(S + V), N), 0.0), 70.0) * 1.6 * min(sun * 4.0, 1.0);
+          sunC * F * raised(max(dot(normalize(S + V), N), 0.0), 70.0) * 1.6 * min(sun * 4.0, 1.0);
   }
   return col + glow;
 }
@@ -1322,7 +1351,7 @@ vec3 finish(vec3 col, vec3 P) {
     shaft += w * f * f * 0.75;
     n += w;
   }
-  float g = 0.6, mu = dot(D, sunW), phase = 0.25 + 0.9 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) * 0.35;
+  float g = 0.6, mu = dot(D, sunW), phase = 0.25 + 0.9 * (1.0 - g * g) / raised(1.0 + g * g - 2.0 * g * mu, 1.5) * 0.35;
   return display(col * exp(-ext * dist) + glow * (0.35 + 1.7 * phase * shaft / n) * (1.0 - exp(-(ext * 0.6 + 0.10) * dist)),
                  gl_FragCoord.xy);
 }

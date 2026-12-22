@@ -49,9 +49,9 @@ vec3 ballLook(vec3 n, vec3 S, vec3 d, float t, float angle) {
   vec3 sun = 19.0 * vec3(1.0, 0.93 - 0.35 * (1.0 - smoothstep(0.0, 0.35, mu)), 0.85 - 0.6 * (1.0 - smoothstep(0.0, 0.35, mu))) *
              max(mu, 0.0),
        H = normalize(S - d);
-  float glint = pow(max(dot(n, H), 0.0), 90.0) * smoothstep(0.0, -2.0, y) * (1.0 - smoothstep(0.55, 0.85, n0));
+  float glint = raised(max(dot(n, H), 0.0), 90.0) * smoothstep(0.0, -2.0, y) * (1.0 - smoothstep(0.55, 0.85, n0));
   vec3 col = alb / PI * (sun + 1.2 * day) + vec3(1.0, 0.85, 0.65) * 2.5 * glint * day;
-  float haze = pow(1.0 - facing, 2.5);
+  float haze = raised(1.0 - facing, 2.5);
   return mix(col, vec3(0.30, 0.62, 1.35) * 2.2 * day, 0.12 + 0.75 * haze);
 }
 
@@ -126,9 +126,9 @@ void main() {
     vec3 h = hash3(i.xy, i.z + 4000), f = fract(g) - 0.5 - (h.yzx - 0.5) * 0.5;
     float space = LUNA ? 1.0 : smoothstep(8000.0, 50000.0, PL.alt);
     if (h.x > mix(0.988, 0.965, space))
-      c += (1.0 + 7.0 * space) * T * vec3(0.9 + 0.2 * h.y, 1.0, 1.1 - 0.2 * h.y) * 0.9 * pow(h.z, 3.0) *
+      c += (1.0 + 7.0 * space) * T * vec3(0.9 + 0.2 * h.y, 1.0, 1.1 - 0.2 * h.y) * 0.9 * raised(h.z, 3.0) *
            smoothstep(0.22, 0.05, length(f)) * smoothstep(0.35, 0.0, dot(c, vec3(0.4)));
-    c += 20.0 * T * (smoothstep(0.99996, 0.99999, m) * 40.0 + 0.02 * pow(max(m, 0.0), 900.0)) * open;
+    c += 20.0 * T * (smoothstep(0.99996, 0.99999, m) * 40.0 + 0.02 * raised(max(m, 0.0), 900.0)) * open;
     vec3 M = pc.g.moon.xyz;
     float mm = dot(d, M), wide = pc.g.moon.w;
     {
@@ -137,9 +137,9 @@ void main() {
       vec4 b = broken ? brokenBall(d, M, wide, glow) : otherBall(d, M, wide);
       if (b.a > 0.0) c = mix(c, (LUNA || PL.alt > 12000.0 ? vec3(0.0) : airAlong(d, 1e7, 8, T)) + T * b.rgb, b.a);
       if (LUNA && !broken) c += blueRim(d, M, wide);
-      if (broken) c += T * glow + vec3(1.0, 0.9, 0.75) * pc.g.gone.z * (0.25 + 1.2 * pow(max(mm, 0.0), 6.0));
+      if (broken) c += T * glow + vec3(1.0, 0.9, 0.75) * pc.g.gone.z * (0.25 + 1.2 * raised(max(mm, 0.0), 6.0));
     }
-    c += (LUNA ? 0.0 : 1.0) * T * vec3(0.5, 0.6, 0.8) * 0.10 * pow(max(mm, 0.0), 700.0) * (pc.g.gone.x > 0.0 ? 0.0 : 1.0) *
+    c += (LUNA ? 0.0 : 1.0) * T * vec3(0.5, 0.6, 0.8) * 0.10 * raised(max(mm, 0.0), 700.0) * (pc.g.gone.x > 0.0 ? 0.0 : 1.0) *
          smoothstep(0.1, -0.1, pc.g.day.y);
     c = c * (1.0 - k.a) + k.rgb;
     vec4 fog = mist(d, 1e7);

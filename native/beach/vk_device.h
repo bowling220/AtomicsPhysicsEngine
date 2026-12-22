@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -15,8 +16,14 @@ namespace vk {
 
 [[noreturn]] inline void die(const std::string& m) { throw std::runtime_error(m); }
 
+// the card has given up (VK_ERROR_DEVICE_LOST): writes down what it was doing and says where (vk_flight.h)
+inline std::function<std::string()> whenLost;
+
 inline void ok(VkResult r, const char* what) {
-  if (r < 0) die(std::string(what) + " failed, VkResult " + std::to_string(r));
+  if (r >= 0) return;
+  std::string more;
+  if (r == VK_ERROR_DEVICE_LOST && whenLost) more = whenLost();
+  die(std::string(what) + " failed, VkResult " + std::to_string(r) + more);
 }
 
 // the memory of the card itself: its largest heap
@@ -74,9 +81,13 @@ struct Device {
   uint32_t simFamily = 0;
   bool canAsync = false;
   bool simStamps = false;  // it can write timestamps
+  bool careful = false;  // the card has given up before (vk_flight.h): everything on one queue
 
   bool coarse = false;  // can the card shade two pixels at once?
+  bool faults = false;  // can it say which address went wrong? (VK_EXT_device_fault)
+  bool markers = false;  // can it note down how far it has come? (VK_AMD_buffer_marker)
   int errors = 0;  // validation messages
+  bool checking = false;  // the validation layer is on (environment: ATOMICS_CHECK=1)
 
   static VKAPI_ATTR VkBool32 VKAPI_CALL onMessage(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT,
                                                   const VkDebugUtilsMessengerCallbackDataEXT* d, void* u) {
@@ -87,6 +98,7 @@ struct Device {
   void openDevice(HINSTANCE hi, HWND hw, bool validate) {
     Names dlssInstance, dlssDevice;
     Dlss::wants(dlssInstance, dlssDevice);
+    checking = validate;
     makeInstance(dlssInstance, validate);
     makeSurface(hi, hw);
     pickCard();
@@ -99,6 +111,7 @@ struct Device {
     if (canAsync) vkGetDeviceQueue(dev, simFamily, simFamily == family ? 1 : 0, &simQueue);
     // to rule the second queue out
     if (const char* e = getenv("ATOMICS_SERIAL"); e && *e == '1') canAsync = false;
+    if (careful) canAsync = false;
   }
 
 private:
@@ -211,9 +224,25 @@ private:
     if (coarse) ext.push_back(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
     addKnown(ext, forDlss, have);
 
+    VkPhysicalDeviceFaultFeaturesEXT ff{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT };
+    if (careful && has(have, VK_EXT_DEVICE_FAULT_EXTENSION_NAME)) {
+      VkPhysicalDeviceFeatures2 q{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+      q.pNext = &ff;
+      vkGetPhysicalDeviceFeatures2(gpu, &q);
+      faults = ff.deviceFault;
+      ff.deviceFaultVendorBinary = VK_FALSE;
+      if (faults) addKnown(ext, { VK_EXT_DEVICE_FAULT_EXTENSION_NAME }, have);
+    }
+    markers = careful && has(have, VK_AMD_BUFFER_MARKER_EXTENSION_NAME);  // it slows the frames down, so only after a crash
+    if (markers) addKnown(ext, { VK_AMD_BUFFER_MARKER_EXTENSION_NAME }, have);
+
     VkPhysicalDeviceVulkan13Features f13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
     f13.dynamicRendering = f13.synchronization2 = f13.shaderDemoteToHelperInvocation = VK_TRUE;
     if (coarse) f13.pNext = &fsr;
+    if (faults) {
+      ff.pNext = f13.pNext;
+      f13.pNext = &ff;
+    }
     VkPhysicalDeviceVulkan12Features f12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
     f12.bufferDeviceAddress = f12.scalarBlockLayout = f12.hostQueryReset = f12.timelineSemaphore = VK_TRUE;
     f12.pNext = &f13;

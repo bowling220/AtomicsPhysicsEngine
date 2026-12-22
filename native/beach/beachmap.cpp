@@ -151,7 +151,7 @@ static bool startContext(HWND engineWindow, const std::wstring& docsDir, bool te
       return false;
     }
     try {
-      ctx.init(hi, hwnd, false, false);
+      ctx.init(hi, hwnd, getenv("ATOMICS_CHECK") != nullptr, false);
     } catch (const std::exception& e) {
       err = std::string("Vulkan could not start: ") + e.what();
       DestroyWindow(hwnd);
@@ -462,6 +462,7 @@ bool frame() {
 #include "look_test.inc"
 #include "things_test.inc"
 #include "gas_test.inc"
+#include "sea_test.inc"
 #include "plants_test.inc"
 #include "dive_test.inc"
 #include "menu_test.inc"

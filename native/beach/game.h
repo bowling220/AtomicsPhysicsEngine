@@ -309,7 +309,8 @@ struct Game {
 
   void jerk(float k) { jolt = std::min(1.5f, jolt + k * set_[Settings::SHAKE]); }
 
-  float loud() const { return mute ? 0.f : set_[Settings::VOLUME]; }
+  // There is no air to carry sound out there: only a dull rest comes through your suit
+  float loud() const { return mute ? 0.f : set_[Settings::VOLUME] * (inSpace ? 0.18f : 1.f); }
 
   float groundAt(float x, float z) const {
     return float(std::max(planet::height(W.chart.dir(x, z)), planet::body ? -1e9 : 0.0) - W.datum);
@@ -391,6 +392,7 @@ struct Game {
 
   Lost lost[2];
   static constexpr float SPLIT = 1.6f;
+  static constexpr float PULL_LATE = 1.3f;  // s until the sea feels it: gravity is as fast as light, over the way from our moon
   static constexpr int FALLING = 5;
   float skyFlash = 0;
   float seaPull = 1;  // how much of its waves the sea has: none without a moon

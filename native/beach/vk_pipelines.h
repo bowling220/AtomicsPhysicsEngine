@@ -138,6 +138,8 @@ struct Pipelines : Memory {
   }
 
   // ---- pipelines. Many threads make them at once (vk_builder.h)
+  static inline thread_local const char* making = "";  // the pipeline this thread is at
+
   // pictures: the shader is upscale.comp, which uses the descriptors
   VkPipeline compute(Code code, bool pictures = false) {
     VkShaderModule m = module(code);
@@ -229,6 +231,14 @@ private:
     c.pCode = code.data();
     VkShaderModule m;
     ok(vkCreateShaderModule(dev, &c, nullptr, &m), "shader");
+    // its name for the validation layer, which can look into single shaders by it
+    if (checking) {
+      VkDebugUtilsObjectNameInfoEXT n{ VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT };
+      n.objectType = VK_OBJECT_TYPE_SHADER_MODULE;
+      n.objectHandle = (uint64_t)m;
+      n.pObjectName = making;
+      ((PFN_vkSetDebugUtilsObjectNameEXT)vkGetDeviceProcAddr(dev, "vkSetDebugUtilsObjectNameEXT"))(dev, &n);
+    }
     return m;
   }
 

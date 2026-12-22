@@ -5,6 +5,7 @@
 #include <mmsystem.h>
 #include <atomic>
 #include <thread>
+#include "synth_hits.h"
 #include "synth_life.h"
 #pragma comment(lib, "winmm.lib")
 
@@ -84,7 +85,9 @@ struct Sound {
       leaves.add(ear, now, rustle, here.treesPan, here.cold, rnd);
       night.add(ear, here, now, life, rough, rnd);
       synth::Ear hard;  // the short loud sounds, which come back from the land
-      ringing.add(hard);
+      stone.add(hard, now);
+      blast.add(hard, now);
+      blow.add(hard, now);
       ear.l += hard.l;
       ear.r += hard.r;
       const float back = birds.add(ear, here, now, life, rough, rnd) + steps.add(ear, rnd) + trunk.add(ear, now, rnd) +
@@ -112,33 +115,16 @@ private:
   }
 
   void takeEvents() {
-    if (float e = rock.exchange(0); e > 0) {
-      // the tones of a lump of stone do not fit together, and die within hundredths of a second
-      const float f = rnd.between(330, 900) * (1.35f - 0.6f * e),
-                  ratio[8] = { 1, 1.41f, 1.72f, 2.19f, 2.66f, 3.31f, 4.07f, 5.2f };
-      for (int m = 0; m < 8; m++)
-        ringing.strike(f * ratio[m] * rnd.between(0.97f, 1.03f), e * 0.15f * rnd.between(0.5f, 1) / (1 + 0.6f * m),
-                       0.032f / (1 + 0.35f * m), 0, rnd.between(0.42f, 0.58f));
-      if (e > 0.45f) ground.debris(0.10f * e);
-      ground.knock(e * 0.5f);
-    }
+    if (float e = rock.exchange(0); e > 0) stone.burst(0.75f * e, rnd.between(0.75f, 1.15f), rnd);
     if (float e = ice.exchange(0); e > 0) {
-      ground.knock(e * 0.9f);
+      stone.burst(0.6f * e, 1.9f, rnd);
       ping.crack(e);
-      for (int m = 0; m < 4; m++)
-        ringing.strike(rnd.between(700, 1600) * (1 + 0.7f * m), e * 0.10f / (1 + m), 0.02f, -0.4f, rnd.between(0.3f, 0.7f));
     }
     if (float e = boom.exchange(0); e > 0) {
-      ringing.strike(34, e, 0.40f, -0.6f, 0.5f);
-      ringing.strike(52, e * 0.8f, 0.22f, -1.2f, 0.4f);
-      ringing.strike(83, e * 0.5f, 0.10f, -2.f, 0.6f);
-      ground.knock(e * 1.5f);
-      ground.debris(0.8f * e);
+      blast.go(e);
+      ground.debris(0.35f * e);
     }
-    if (float e = thud.exchange(0); e > 0) {
-      ringing.strike(rnd.between(70, 110), e * 0.5f, 0.06f, -0.3f, 0.5f);
-      ground.knock(e * 0.3f);
-    }
+    if (float e = thud.exchange(0); e > 0) blow.go(e);
     if (float e = splash.exchange(0); e > 0) water.hit(std::min(e, 1.f), rnd.between(0.35f, 0.65f));
     if (float e = step.exchange(0); e > 0) {
       if (!stepWet) steps.step(e, (synth::Steps::On)stepOn.load(), stepLeft);
@@ -165,7 +151,9 @@ private:
 
   synth::Random rnd;
   synth::Low high[2], mid[2];
-  synth::Ringing ringing;
+  synth::Stone stone;
+  synth::Blast blast;
+  synth::Thud blow;
   synth::Water water;
   synth::Surf surf;
   synth::Wind gale;

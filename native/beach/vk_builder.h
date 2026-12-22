@@ -2,7 +2,7 @@
 // for the last of them: the game starts as soon as it has what it cannot do without, and draws with simpler shaders until the
 // others are ready.
 #pragma once
-#include "vk_pipelines.h"
+#include "vk_flight.h"
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -26,7 +26,7 @@ struct Builder {
   }
 
   // as many at a time as half the processors: eight long shaders at once took 16 GB of memory
-  void start(Pipelines& made_) {
+  void start(Flight& made_) {
     made = &made_;
     began = kept = GetTickCount64();
     const int n = std::clamp((int)std::thread::hardware_concurrency() / 2, 2, 8);
@@ -42,7 +42,10 @@ struct Builder {
       if (!error.empty()) throw std::runtime_error(error);
       now.swap(fresh);
     }
-    for (const Done& d : now) *d.to = d.p;
+    for (const Done& d : now) {
+      *d.to = d.p;
+      if (made) made->called[d.p] = d.name;
+    }
     return !now.empty();
   }
 
@@ -62,6 +65,7 @@ private:
   struct Done {
     VkPipeline* to;
     VkPipeline p;
+    const char* name;
   };
 
   std::vector<Job> jobs[2];  // not changed any more once the threads run
@@ -69,7 +73,7 @@ private:
   std::mutex m;  // for all that follows
   std::vector<Done> fresh;
   std::string error, times;
-  Pipelines* made = nullptr;
+  Flight* made = nullptr;
   ULONGLONG began = 0, kept = 0;
 
   void work() {
@@ -84,6 +88,7 @@ private:
     const ULONGLONG from = GetTickCount64();
     VkPipeline p = VK_NULL_HANDLE;
     std::string wrong;
+    Pipelines::making = j.name;
     try {
       p = j.make();
     } catch (const std::exception& e) { wrong = std::string(j.name) + ": " + e.what(); }
@@ -91,7 +96,7 @@ private:
     bool save = false;
     {
       std::lock_guard lock(m);
-      if (p) fresh.push_back({ j.to, p });
+      if (p) fresh.push_back({ j.to, p, j.name });
       else if (w == NEEDED) error = wrong;  // without one of the others the simpler shader stays
       char b[200];
       snprintf(b, sizeof b, "  %-14s %-6s %7.1f s, ready after %7.1f s %s\n", j.name, w == NEEDED ? "needed" : "later",

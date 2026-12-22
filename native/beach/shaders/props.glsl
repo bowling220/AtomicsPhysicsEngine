@@ -79,7 +79,7 @@ float propTo(int what, vec3 p, float t) {
     room = max(room, -min(boxTo(a, vec3(0.4, 0.12, 0.105), 0.03), boxTo(a, vec3(0.105, 0.12, 0.4), 0.03)));
     part(room, GRANITE);
     part(length((q + vec3(0.0, 0.05, 0.0)) * vec3(1.0, 0.6, 1.0)) - 0.055, FLAME);
-    float r = length(p.xz), hat = 1.48 + 0.42 * pow(max(1.0 - r / 0.56, 0.0), 1.5);
+    float r = length(p.xz), hat = 1.48 + 0.42 * raised(max(1.0 - r / 0.56, 0.0), 1.5);
     part(max(max(p.y - hat, 1.44 - p.y + 0.10 * r * r), r - 0.54) * 0.65, GRANITE);
     part(length((p - vec3(0.0, 1.88, 0.0)) * vec3(1.0, 0.8, 1.0)) - 0.075, GRANITE);
   } else if (what == BOAT) {
@@ -113,7 +113,7 @@ float propTo(int what, vec3 p, float t) {
     float roof = dot(g, vec2(0.60, 0.80));
     part(max(max(abs(roof) - 0.05, abs(p.z) - 1.18), abs(p.x) - 0.92), THATCH);
   } else if (what == MILL) {
-    float r = length(p.xz), a = atan(p.z, p.x);
+    float r = length(p.xz), a = bearing(p.z, p.x);
     part(coneTo(p, -1.0, 7.6, 2.25, 1.45), PLASTER);
     part(coneTo(p, -1.0, 0.55, 2.42, 2.30), GRANITE);
     part(coneTo(p, 7.55, 7.75, 1.62, 1.62), TARRED);
@@ -147,7 +147,7 @@ float propTo(int what, vec3 p, float t) {
     const float HIGH[8] = float[](4.4, 1.3, 2.7, 0.7, 4.4, 4.4, 4.4, 2.0);
     float h = HIGH[int(c.x) + 4 * int(c.y)];
     vec3 q = p - vec3(2.2 * (c.x - 1.5), 0.2, 4.2 * (c.y - 0.5));
-    float a = atan(q.z, q.x), flute = 0.018 * abs(sin(a * 8.0));
+    float a = bearing(q.z, q.x), flute = 0.018 * abs(sin(a * 8.0));
     float shaft = coneTo(q, 0.0, h, 0.36, 0.30) + flute;
     if (h < 4.0) shaft = max(shaft, q.y - h + 0.22 + 0.25 * q.x - 0.16 * q.z + 0.04 * sin(q.x * 9.0) * sin(q.z * 11.0));
     else part(boxTo(q - vec3(0.0, 4.47, 0.0), vec3(0.44, 0.10, 0.44), 0.02), MARBLE);
@@ -157,7 +157,7 @@ float propTo(int what, vec3 p, float t) {
     part(boxTo(p - vec3(0.0, 4.98, 2.1), vec3(2.6, 0.24, 0.40), 0.02) + 0.05 * step(2.2, abs(p.x)) * sin(p.y * 17.0), MARBLE);
     vec3 f = p - vec3(1.0, 0.52, -0.3);  // a drum that rolled away
     f.xz = turned(f.xz, 0.6);
-    part(coneTo(f.xzy, -0.55, 0.55, 0.33, 0.32) + 0.018 * abs(sin(atan(f.y, f.x) * 8.0)), MARBLE);
+    part(coneTo(f.xzy, -0.55, 0.55, 0.33, 0.32) + 0.018 * abs(sin(bearing(f.y, f.x) * 8.0)), MARBLE);
   } else if (what == IGLOO) {
     float r = length(p), dome = abs(r - 1.70) - 0.14;
     vec3 q = p - vec3(2.1, 0.0, 0.0);
@@ -172,7 +172,7 @@ float propTo(int what, vec3 p, float t) {
     part(coneTo(p, -1.5, 0.45, 2.45, 2.35), GRANITE);
     part(coneTo(p, 11.95, 12.20, 1.55, 1.85), TARRED);
     float rail = max(abs(r - 1.76) - 0.022, abs(p.y - 13.02) - 0.022);
-    float a = atan(p.z, p.x) * 16.0 / 6.2831853;
+    float a = bearing(p.z, p.x) * 16.0 / 6.2831853;
     part(min(rail, max(length(vec2(r - 1.76, (fract(a) - 0.5) * 0.69)) - 0.018, abs(p.y - 12.6) - 0.45)) * 0.9, TARRED);
     part(coneTo(p, 12.2, 12.75, 1.05, 1.05), PLASTER);
     part(coneTo(p, 12.75, 14.20, 0.98, 0.98), GLASS);

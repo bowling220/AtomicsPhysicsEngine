@@ -199,7 +199,7 @@ vec4 gauge(Body b, vec3 x) {
   // (r^12 + y^12)^(1/12): an upright tin with a rounded rim
   if (b.type == CAN || isBin(b.type)) {
     float q = max(dot(x.xz, x.xz), 1e-12), y2 = x.y * x.y, a = q * q * q * q * q * q, c = y2 * y2 * y2 * y2 * y2 * y2,
-          s = max(a + c, 1e-30), f = pow(s, 1.0 / 12.0);
+          s = max(a + c, 1e-30), f = raised(s, 1.0 / 12.0);
     return vec4(vec3(x.x / q, 0.0, x.z / q) * a * f / s + vec3(0.0, x.y / max(y2, 1e-12) * c * f / s, 0.0), f);
   }
   // (x^16 + y^16 + z^16)^(1/16): a box with worn edges. A shovel touches things as a thin plank; solidAt cuts its outline out of
@@ -209,7 +209,7 @@ vec4 gauge(Body b, vec3 x) {
     a *= a;
     a *= a;
     a *= a;
-    float s = max(a.x + a.y + a.z, 1e-30), f = pow(s, 1.0 / 16.0);
+    float s = max(a.x + a.y + a.z, 1e-30), f = raised(s, 1.0 / 16.0);
     return vec4(a / max(abs(x), 1e-6) * sign(x) * f / s, f);
   }
   if (isFresh(b.seed)) {  // the same with much sharper edges
@@ -290,7 +290,7 @@ bool rayBody(Body b, vec3 o, vec3 d, out float t, out vec3 x) { return rayBodyAt
 
 bool rayDrawnBody(Body b, vec3 o, vec3 d, out float t, out vec3 x) { return rayBodyAt(b, drawPosition(b), o, d, t, x); }
 
-float surfaceArea(Body b) { return 4.0 * PI * pow(b.r.x * b.r.y * b.r.z, 2.0 / 3.0) * (b.type == CRATE ? 1.8 : 1.0); }
+float surfaceArea(Body b) { return 4.0 * PI * raised(b.r.x * b.r.y * b.r.z, 2.0 / 3.0) * (b.type == CRATE ? 1.8 : 1.0); }
 
 float volume(Body b) {
   return b.r.x * b.r.y * b.r.z *

@@ -60,7 +60,7 @@ float mossShoot(vec3 P, vec3 V, vec3 n, out vec3 sn, out float pick) {
       float along = dot(p, a);
       vec3 side = normalize(cross(a, vec3(0.31, 0.17, 0.93))), other = cross(a, side), out_ = p - a * along;
       // small leaves in a spiral round the stem: gaps between them let the ray pass
-      float leaf = cos(5.0 * atan(dot(out_, side), dot(out_, other)) + 9.0 * along + 6.2832 * e.y);
+      float leaf = cos(5.0 * bearing(dot(out_, side), dot(out_, other)) + 9.0 * along + 6.2832 * e.y);
       if (th > 0.0 && leaf > -0.72) {
         sn = normalize(transpose(GRIT_TURN) * (normalize(out_ + a * 0.02) * (0.75 + 0.25 * leaf) + a * (0.55 + 0.6 * along)));
         pick = e.z;
@@ -149,7 +149,7 @@ Moss mossAt(vec3 P, vec3 V, vec3 N, float want, float wet) {
     o.open *= mix(1.0, see, 0.7 * near);
   }
   // seen flat along the shoots only the bright tips show
-  float edge = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
+  float edge = raised(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
   o.alb *= (1.0 + 0.45 * edge) * mix(1.0, 0.62, wet);
   return o;
 }

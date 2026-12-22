@@ -68,7 +68,7 @@ vec4 fieldLit() {
     }
     // rolled up layer on layer
     else {
-      float r = length(q), an = atan(q.y, q.x), k = r * 15.0 + an / 6.2832 + 0.35 * n3(vec3(q * 9.0, 2.0));
+      float r = length(q), an = bearing(q.y, q.x), k = r * 15.0 + an / 6.2832 + 0.35 * n3(vec3(q * 9.0, 2.0));
       a = n3(vec3(q * 190.0, 3.0));
       b = fract(k);
       alb = mix(vec3(0.17, 0.125, 0.058), vec3(0.48, 0.385, 0.200), 0.35 + 0.35 * b + 0.45 * (mix(0.5, a, fine) - 0.5));
@@ -108,6 +108,6 @@ vec4 fieldLit() {
   vec3 col = alb / PI *
              (sunC * v * wrap * mix(1.0, open, 0.5) + amb * (0.25 + 0.75 * open) * (0.62 + 0.38 * N.y) + ground * open);
   col += alb * vec3(1.35, 1.40, 0.50) / PI * sunC * v * max(-d, 0.0) * thin * open +
-         sunC * v * shine * 0.12 * pow(max(dot(N, H), 0.0), 26.0) + alb / PI * fireLit(vP, N);
+         sunC * v * shine * 0.12 * raised(max(dot(N, H), 0.0), 26.0) + alb / PI * fireLit(vP, N);
   return vec4(col, 1.0);
 }

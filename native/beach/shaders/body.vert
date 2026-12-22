@@ -47,7 +47,7 @@ void rock(Body b, vec3 d, int K, vec4 shape) {
   vM = 3;
   vN = normalize(shape.xyz / b.r);
   if (iceBody(b.id)) return;
-  float size = pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0);
+  float size = raised(b.r.x * b.r.y * b.r.z, 1.0 / 3.0);
   vec3 v = rockPoint(b, d, size);
   vX = v / b.r;
   if (K < 4) return;
@@ -74,7 +74,7 @@ vec3 clumpPoint(Body b, vec4 is, vec3 d, float mean) {
 
 void clump(Body b, vec3 d, int more) {
   vec4 is = clumpOf(b.id);
-  float mean = pow(b.r.x * b.r.y * b.r.z, 1.0 / 3.0);
+  float mean = raised(b.r.x * b.r.y * b.r.z, 1.0 / 3.0);
   vM = 4;
   if (more >= 0) {  // a drop or a crumb that goes round it
     int m = more / 576;
@@ -98,7 +98,7 @@ vec3 heap(vec2 g) {  // sand on the shovel's blade, in the shovel's frame
   vec2 q = g * 2.0 - 1.0;
   float s = max(0.0, (1.0 - q.x * q.x) * (1.0 - q.y * q.y));
   return vec3(-0.66 + 0.265 * q.x,
-              -0.8 + 2.6 * pc.g.tool.y * pow(s, 0.6) * (0.82 + 0.30 * vnoise(g * 5.0) + 0.22 * vnoise(g * 17.0 + 3.0)),
+              -0.8 + 2.6 * pc.g.tool.y * raised(s, 0.6) * (0.82 + 0.30 * vnoise(g * 5.0) + 0.22 * vnoise(g * 17.0 + 3.0)),
               0.80 * q.y * (0.85 + 0.15 * q.x));
 }
 

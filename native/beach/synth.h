@@ -60,31 +60,6 @@ struct Noise {
   float l, r, highL, highR, band;
 };
 
-// ---- things that ring when struck: rock, ice, a dull knock
-struct Ringing {
-  struct Tone {
-    float f = 0, amp = 0, len = 1, rise = 0, phase = 0, pan = 0.5f;
-  } tone[48];
-
-  int next = 0;
-
-  void strike(float f, float amp, float len, float rise, float pan) {
-    tone[next] = { std::min(f, 9000.f), amp, len, rise, 0, pan };
-    next = (next + 1) % 48;
-  }
-
-  void add(Ear& ear) {
-    for (Tone& t : tone) {
-      if (t.amp < 1e-4f) continue;
-      t.phase += t.f * DT;
-      t.phase -= std::floor(t.phase);
-      t.f *= 1 + t.rise * DT;
-      ear.add(std::sin(t.phase * TAU) * t.amp, t.pan);
-      t.amp *= 1 - DT / t.len;
-    }
-  }
-};
-
 // ---- water. What one hears of it is the air it swallows: every bubble rings like a small bell, at 3.26 / radius Hz (Minnaert,
 // 1933). It dies away by the heat and sound it loses, and its note rises while it nears the surface. A splash is a slap, then a
 // cloud of bubbles; a stream is bubbles without end

@@ -67,9 +67,9 @@ void main() {
 
   // ---- what it is made of. u: round it and up, for whatever is laid in rows
   float r = max(length(x.xz), 0.3), id, joint = 1.0, bump = 0.0, gloss = 0.03, fine = clamp(1.6 - px / 0.006, 0.0, 1.0);
-  vec2 u = is.what == IGLOO ? vec2(atan(x.z, x.x) * 1.7, asin(clamp(x.y / 1.85, -1.0, 1.0)) * 1.7)
-                            : vec2(atan(x.z, x.x) * r, x.y);
-  if (is.what == IGLOO && x.x > 1.45) u = vec2(atan(x.y, x.z) * 0.9, x.x);
+  vec2 u = is.what == IGLOO ? vec2(bearing(x.z, x.x) * 1.7, asin(clamp(x.y / 1.85, -1.0, 1.0)) * 1.7)
+                            : vec2(bearing(x.z, x.x) * r, x.y);
+  if (is.what == IGLOO && x.x > 1.45) u = vec2(bearing(x.y, x.z) * 0.9, x.x);
   vec3 w = x + 3.0 * float(is.what) + is.yaw, alb, glow = vec3(0.0);
   float cloud = n3(w * 1.7), grain = n3(w * 38.0), damp = smoothstep(0.7, 0.0, x.y + 0.5 * cloud);
   if (made == GRANITE) {
@@ -134,7 +134,7 @@ void main() {
   } else {  // the lamp room of a lighthouse: it turns on when the sun is low
     alb = vec3(0.05, 0.07, 0.08);
     gloss = 0.9;
-    float on = smoothstep(0.10, -0.04, pc.g.day.y), beam = pow(0.5 + 0.5 * cos(atan(x.z, x.x) - pc.g.time * 0.9), 24.0);
+    float on = smoothstep(0.10, -0.04, pc.g.day.y), beam = raised(0.5 + 0.5 * cos(bearing(x.z, x.x) - pc.g.time * 0.9), 24.0);
     glow = vec3(6.0, 4.6, 2.6) * on * (0.25 + 1.8 * beam);
   }
   alb *= mix(0.45, 1.0, joint);
@@ -160,8 +160,8 @@ void main() {
                 max(0.0, 0.5 - 0.5 * N.y);
   vec3 col = alb / PI * (sunC + amb * open * (0.62 + 0.38 * N.y) + ground * open) + alb / PI * fireLit(P, N) + glow;
   if (made == SAIL) col += alb / PI * sunlight() * lit.x * 0.45 * max(-dot(n, S), 0.0);  // light through the cloth
-  float rim = 0.04 + 0.96 * pow(1.0 - max(dot(N, -D), 0.0), 5.0);
-  col += gloss * (rim * open * skyR(vec3(R.x, abs(R.y), R.z)) * 0.7 + sunC * 0.5 * pow(max(dot(N, H), 0.0), 70.0));
+  float rim = 0.04 + 0.96 * raised(1.0 - max(dot(N, -D), 0.0), 5.0);
+  col += gloss * (rim * open * skyR(vec3(R.x, abs(R.y), R.z)) * 0.7 + sunC * 0.5 * raised(max(dot(N, H), 0.0), 70.0));
   o = vec4(finish(col, P), 1.0);
   gl_FragDepth = clamp(0.015 / max(t * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
 }
