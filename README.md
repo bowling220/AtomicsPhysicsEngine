@@ -67,6 +67,8 @@ You need:
 - The game looks at your graphics card, processor and memory when it starts, times a few seconds of real frames and picks the quality level that holds 60 frames a second. Change a quality setting yourself and it leaves them alone; the checkbox is on the Picture page of the Esc menu
 - A processor with AVX
 
+The main menu shows places of the world. Its Settings page changes the picture, physics, weather and controls before you play, and What's new lists the latest changes.
+
 ![The main menu](docs/images/menu.jpg)
 
 If the graphics driver gives up, the game writes what the card was doing to `saves/crash.txt`. Please attach that file to an [issue](../../issues). As long as it is there, the game starts in a slower, more careful way; delete it to go back.

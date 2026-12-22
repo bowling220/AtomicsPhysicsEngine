@@ -42,6 +42,7 @@ typedef struct __GLsync* GLsync;
 #define GL_R8 0x8229
 #define GL_RED_INTEGER 0x8D94
 #define GL_RGBA8 0x8058
+#define GL_BGRA 0x80E1
 #define GL_RGBA16F 0x881A
 #define GL_RG 0x8227
 #define GL_HALF_FLOAT 0x140B

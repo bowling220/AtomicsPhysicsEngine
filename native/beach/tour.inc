@@ -1,13 +1,15 @@
 // --beach-shot tour [draft [wide]] [numbers]: films a round of the whole game with the recorder, everything at its highest, scene
 // by scene, into recordings\tour\NN.mp4. draft: small, quick pictures, to see whether the scenes are right, wide: on as much
 // ground as the film has. tools/tour_join.py puts the scenes together. Included by beachmap.cpp.
+// tour still [numbers]: no film but three pictures out of every scene, docs\still_NN_K.png: the start menu shows the best of them
+// (native\menu, made with tools/menu_shots.py).
 struct Tour {
   using D3 = planet::D3;
   using S = Settings;
   using Act = std::function<void(float)>;
   Game& G;
   void (*pump)();
-  bool draft = false;
+  bool draft = false, still = false;
   float rate = 60, dt = 1 / 60.f, t = 0, length = 0;
   std::string log;
   std::wstring dir;
@@ -53,6 +55,19 @@ struct Tour {
     t = 0;
     length = seconds;
     wait(settle);
+    if (still) {
+      for (int k = 0; k < 3; k++) {
+        t = seconds * (0.15f + 0.35f * k);
+        // the ground comes with the camera, and the picture settles
+        wait(1);
+        G.shot = docs + L"\\still_" + std::to_wstring(n) + L"_" + std::to_wstring(k) + L".png";
+        tick();
+      }
+      log += std::to_string(n) + " " + what + " ok\n";
+      cam = {};
+      weather(1);
+      return;
+    }
     const double t0 = now();
     wchar_t name[40];
     swprintf(name, 40, L"\\%02d", n);
@@ -363,10 +378,12 @@ struct Tour {
   void lands();
   void wild();
   void space();
+  void meadows();
 };
 
 std::string Tour::run() {
   draft = wcsstr(GetCommandLineW(), L" draft") != nullptr;
+  still = wcsstr(GetCommandLineW(), L" still") != nullptr;
   start = G.home[1];
   sea = level(G.home[0], start);
   side = planet::cross(start, sea);
@@ -379,7 +396,8 @@ std::string Tour::run() {
   set_.file.clear();
   if (draft) set_.preset(2);
   else set_.beyond();
-  rate = draft ? 30.f : 60.f;
+  if (still) set_.v[S::SCALE] = 1.5f;
+  rate = draft || still ? 30.f : 60.f;
   dt = 1 / rate;
   set_.v[S::STEPS] = draft ? 5.f : 8.f;
   set_.v[S::SHAKE] = 0.55f;
@@ -390,7 +408,7 @@ std::string Tour::run() {
   G.hint = -1;
   G.fly = true;
   weather(1);
-  ctx.forced = draft ? VkExtent2D{ 640, 360 } : VkExtent2D{ 3840, 2160 };
+  ctx.forced = draft ? VkExtent2D{ 640, 360 } : still ? VkExtent2D{ 1920, 1080 } : VkExtent2D{ 3840, 2160 };
   ctx.resized = true;
 
   srand(7);
@@ -399,6 +417,7 @@ std::string Tour::run() {
   lands();
   wild();
   space();
+  if (still) meadows();
   cam = act = {};
   set_ = keep;
   G.give();
@@ -408,6 +427,34 @@ std::string Tour::run() {
   ctx.resized = true;
   in = {};
   return log;
+}
+
+// the open places with the most flowers: only the card knows where they grow, so it is asked at each
+void Tour::meadows() {
+  std::vector<std::pair<uint32_t, D3>> found;
+  if (!wants(30) && !wants(31) && !wants(32)) return;
+  for (int turn = 1; turn < 4000 && found.size() < 16; turn++) {
+    const double a = 2.4 * turn, r = 260 * std::sqrt((double)turn);
+    const D3 p = off(off(start, sea, std::cos(a) * r), side, std::sin(a) * r);
+    const double y = H(p);
+    const bool apart_ = std::all_of(found.begin(), found.end(), [&](auto& q) { return apart(q.second, p) > 500; });
+    if (y < 8 || y > 90 || !mild(p) || steep(p) > 0.25 || planet::farm(p, y) > 0.1 || !apart_) continue;
+    sun(p, 30, true);
+    go(p, level(sunDir(G.sunAngle), p), 1.5);
+    wait(1);
+    const auto draws = ctx.read(G.beach.TDR);
+    const uint32_t* d = (const uint32_t*)draws.data();
+    found.push_back({ d[5 * 66 + 1] + d[5 * 67 + 1], p });
+  }
+  log += "  " + std::to_string(found.size()) + " meadows looked at\n";
+  std::sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.first > b.first; });
+  for (int k = 0; k < 3 && k < (int)found.size(); k++) {
+    if (!wants(30 + k)) continue;
+    const D3 p = found[k].second;
+    sun(p, k == 1 ? 18 : 32, true);
+    const D3 f = clear(p, 30, 2.5, 0, sunDir(G.sunAngle), k == 1 ? 3 : -4);
+    scene(30 + k, "a meadow", 12, 2, along(way(p, f, 30, k == 2 ? 0.7 : 1.2), 2, -0.05, -0.3, 0.3));
+  }
 }
 
 void Tour::beaches() {

@@ -78,6 +78,23 @@ void Game::options(Globals& g) {
   beach.bushGroups = (int)std::ceil(s[S::BUSHES] / 0.8f / 4);
 }
 
+// after a change of the settings by hand: a quality of your own ends the choosing, and the checkbox begins it anew
+static void follow(const Settings& was) {
+  using S = Settings;
+  if (set_.graded(was)) {
+    set_.v[S::AUTOPICK] = 0;
+    scan.on = false;
+  } else if (set_.on(S::AUTOPICK) != was.on(S::AUTOPICK)) {
+    scan.on = false;
+    if (!set_.on(S::AUTOPICK)) return;
+    const int from = std::max(0, scan.level >= 0 ? scan.level : scan.guess());
+    set_.preset(from);
+    // the widest ground costs more than any level gives back
+    set_.v[S::AREA] = S::D[S::AREA].normal;
+    scan.begin(from);
+  }
+}
+
 void Game::menu(int W, int H) {
   using S = Settings;
   Settings& s = set_;
@@ -113,95 +130,15 @@ void Game::menu(int W, int H) {
   ui.cw = w - rail - 36;
   ui.cy = y + 16;
   ui.labelW = 214;
-  const int l = s.level(), bw = std::min(82, (ui.cw - 36) / 6);
-  for (int k = 0; k < S::LEVELS; k++)
-    if (ui.button(S::LEVEL[k], k == l, bw)) {
-      s.preset(k);
-      changed = true;
-    }
-  ui.newline();
+  changed |= levelRow(ui, s);
+  const int l = s.level();
   ui.labelf("%s   %u x %u shown at %u x %u   %.0f fps   card %.1f ms", l < 0 ? "Your own mixture" : S::LEVEL[l], ctx.low.width,
             ctx.low.height, ctx.size.width, ctx.size.height, fps, ctx.ms[0] + ctx.ms[1] + ctx.ms[2] + ctx.ms[3] + ctx.ms[4]);
   ui.cy += 6;
-  if (menuPage == S::PICTURE) {
-    ui.label(scan.words().c_str());
-    int m = std::clamp((int)s[S::UPSCALER], 0, 3);
-    static const std::vector<std::string> names(S::UPNAME, S::UPNAME + 4);
-    if (ui.choice("Upscaler", m, names)) {
-      s.v[S::UPSCALER] = (float)m;
-      changed = true;
-    }
-    if (m == 3)
-      ui.label(ctx.dlss.ready ? "DLSS by NVIDIA. Native is DLAA; it draws no larger than the window."
-                              : ("No DLSS: " + ctx.dlss.why + ". Using the first kind.").c_str());
-    for (int k = 0; k < S::MODES; k++) {
-      if (k == 4) ui.newline();
-      const bool is = !s.on(S::AUTO) && std::fabs(s[S::SCALE] - S::MODESCALE[k]) < 0.004f;
-      if (ui.button(S::MODE[k], is, 118)) {
-        s.v[S::SCALE] = S::MODESCALE[k];
-        s.v[S::AUTO] = 0;
-        changed = true;
-      }
-    }
-    ui.newline();
-    ui.cy += 2;
-  }
-  if (menuPage == S::WEATHERPAGE) {
-    for (int k = 0; k < 5; k++) {
-      if (ui.button(S::SKIES[k], (int)s[S::WEATHER] == k, k ? 84 : 150)) {
-        s.v[S::WEATHER] = (float)k;
-        changed = true;
-      }
-    }
-    ui.newline();
-    ui.cy += 4;
-  }
-  if (menuPage == S::DISTANCE) {
-    if (ui.button("ULTRA RENDER DISTANCE", false, 230)) {
-      for (int i = 0; i < S::COUNT; i++)
-        if (S::D[i].page == S::DISTANCE) s.v[i] = S::D[i].level[5];
-      changed = true;
-    }
-    if (ui.button("Back to usual", false, 130)) {
-      s.normal(S::DISTANCE);
-      changed = true;
-    }
-    ui.newline();
-  }
-  for (int i = 0; i < S::COUNT; i++) {
-    const S::Def& d = S::D[i];
-    if (d.page != menuPage || d.kind == S::CHOICE) continue;
-    float& v = s.v[i];
-    if (d.kind == S::CHECK) {
-      bool b = v > 0.5f;
-      if (ui.checkbox(d.name, b)) changed = true;
-      v = b;
-      ui.cy += 3;
-    } else if (d.kind == S::PERCENT) {
-      float p = v * 100;
-      ui.keyFor = &v;
-      if (ui.sliderF(d.name, p, d.lo * 100, d.hi * 100, "%.0f %%")) {
-        v = std::round(p) / 100;
-        changed = true;
-        if (i == S::SCALE) s.v[S::AUTO] = 0;
-      }
-      ui.keyFor = nullptr;
-    } else {
-      float p = v;
-      ui.keyFor = &v;
-      if (ui.sliderF(d.name, p, d.lo, d.hi, d.kind == S::WHOLE ? "%.0f" : "%.2f")) {
-        v = d.kind == S::WHOLE ? std::round(p) : p;
-        changed = true;
-      }
-      ui.keyFor = nullptr;
-    }
-    if (i == S::AREA) {
-      const int n = S::cellsFor(v);
-      ui.labelf(n == (beach.N) ? "  %.1f m: %d x %d cells, about %.0f MB on the card"
-                               : "  %.1f m from the next start: %d x %d cells, about %.0f MB on the card, frames cost more",
-                n * 0.05f, n, n, n * (double)n * 16 * 15 / 1e6 + 25.0 * n * n * 4 / 1e6);
-    }
-  }
+  if (menuPage == S::PICTURE) ui.label(scan.words().c_str());
+  changed |= settingsRows(ui, s, menuPage, beach.N,
+                          ctx.dlss.ready ? "DLSS by NVIDIA. Native is DLAA; it draws no larger than the window."
+                                         : ("No DLSS: " + ctx.dlss.why + ". Using the first kind.").c_str());
   if (menuPage == S::RECORDPAGE) {
     int q = (int)s[S::RECRATE], z = (int)s[S::RECSIZE];
     static const std::vector<std::string> rates{ "24", "30", "60", "120" },
@@ -243,19 +180,6 @@ void Game::menu(int W, int H) {
     }
   }
   if (menuPage == S::LOOK) changed |= ui.sliderF("Time of day", sunAngle, 0.f, 6.28f);
-  if (menuPage == S::PHYSICS) {
-    const struct {
-      const char* n;
-      float g;
-    } P[] = { { "Earth", 9.81f }, { "Moon", 1.62f }, { "Mars", 3.71f }, { "Jupiter", 24.8f }, { "None", 0 } };
-
-    for (auto& p : P)
-      if (ui.button(p.n, std::fabs(s[S::GRAVITY] - p.g) < 0.02f, 76)) {
-        s.v[S::GRAVITY] = p.g;
-        changed = true;
-      }
-    ui.newline();
-  }
   if (menuPage == S::WEATHERPAGE) {
     ui.labelf("Now: %s, wind %.0f m/s", S::SKIES[kind], windy());
     ui.label("K goes to the next kind of weather while you play.");
@@ -271,18 +195,7 @@ void Game::menu(int W, int H) {
   }
   ui.labelW = 130;
   if (changed) {
-    if (s.graded(was)) {
-      s.v[S::AUTOPICK] = 0;
-      scan.on = false;
-    } else if (s.on(S::AUTOPICK) != was.on(S::AUTOPICK)) {
-      scan.on = false;
-      if (s.on(S::AUTOPICK)) {
-        const int from = std::max(0, scan.level >= 0 ? scan.level : scan.guess());
-        s.preset(from);
-        s.v[S::AREA] = S::D[S::AREA].normal; /* the widest ground costs more than any level gives back */
-        scan.begin(from);
-      }
-    }
+    follow(was);
     s.dirty = true;
     give();
   }

@@ -2,7 +2,9 @@
 // Vulkan in a window of its own over this one; this one draws the menu with OpenGL.
 #include "glload.h"
 #include "ui.h"
-#include "planet_card.h"
+#include "../menu/places.h"
+#include "menu_shots.h"
+#include "start_menu.h"
 #include "../beach/beachmap.h"
 #include <shellapi.h>
 #include <algorithm>
@@ -31,14 +33,13 @@ static HWND hwnd;
 static HDC hdc;
 static int winW = 1600, winH = 900;
 static UI ui;
-static planetcard::Pictures pictures;
+static MenuShots shots;
+static StartMenu startMenu;
 // testRun: your mouse and keys must not disturb it. playing: the planet covers this window
-static bool running = true, testRun = false, enterPlanet = false, playing = false;
+static bool running = true, testRun = false, playing = false;
 // what went wrong, at the foot of the menu
 static std::string msg;
 static double msgTill = 0;
-// the planet on the menu turns from then on
-static const double startedAt = now();
 static const wchar_t* TITLE = L"AtomicsVoxelEngine";
 
 // ---- screenshots: PNG, stored without packing
@@ -166,9 +167,9 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       ui.mDown = false;
       ui.mReleased = true;
       return 0;
-    // as clicking its picture does
+    case WM_MOUSEWHEEL: ui.wheel += (short)HIWORD(w) / WHEEL_DELTA; return 0;
     case WM_KEYDOWN:
-      if (w == VK_RETURN && !(l & (1 << 30))) enterPlanet = true;
+      if (!(l & (1 << 30))) startMenu.key = (int)w;
       return 0;
   }
   return DefWindowProcW(h, m, w, l);
@@ -214,9 +215,11 @@ static void play() {
   std::string e;
   SetCursor(LoadCursor(nullptr, IDC_WAIT));
   // before, because the planet looks how much memory is free
-  pictures.release();
-  if (beachmap::enter(hwnd, docsDir(), testRun, e)) playing = true;
-  else {
+  shots.release();
+  if (beachmap::enter(hwnd, docsDir(), testRun, startMenu.changed, e)) {
+    playing = true;
+    startMenu.changed = false;
+  } else {
     msg = e;
     msgTill = now() + 8;
   }
@@ -228,69 +231,19 @@ static void stopPlaying() {
   SetWindowTextW(hwnd, TITLE);
 }
 
-// ---- the start menu: one card in the middle. Low windows get a smaller picture
-struct LaunchLayout {
-  // in: from the outer frame to what is in it. REST, HEAD: height of everything but the picture, and of what stands above it
-  static constexpr int in = 34, REST = 388, HEAD = 180;
-  int w, h, x, y, pw, ph;
-
-  LaunchLayout(int W, int H)
-      : w(std::clamp(H * 7 / 10, std::min(400, W - 16), std::max(400, std::min(620, W - 16)))), pw(w - 2 * in) {
-    ph = std::clamp(pw / 2, 60, std::max(60, H - 48 - REST));
-    h = ph + REST;
-    x = (W - w) / 2;
-    y = std::max(4, (H - h) / 2 - 10);
-  }
-
-  int cardX() const { return x + in; }
-
-  int cardY() const { return y + HEAD; }
-};
-
 static void menu() {
-  const LaunchLayout m(winW, winH);
-  pictures.draw(now() - startedAt, m.pw, m.ph, winW, winH);
-  ui.cardTex = pictures.card.tex;
-  ui.backTex = pictures.back.tex;
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glViewport(0, 0, winW, winH);
   glClearColor(0.04f, 0.05f, 0.07f, 1);
   glClear(GL_COLOR_BUFFER_BIT);
   ui.begin(winW, winH);
-  ui.backdrop(winW, winH);
-  ui.rect(0, 0, (float)winW, (float)winH, 0.01f, 0.02f, 0.03f, 0.25f);
-  const float mid = m.x + m.w * 0.5f;
-  const auto A = UI::ACCENT, S = UI::SOFT, T = UI::WHITE;
-  ui.glass(m.x, m.y, m.w, m.h, 0.90f, 9);
-  ui.text(mid - ui.textW("ATOMICS", 3, 2) * 0.5f, m.y + 22, "ATOMICS", T.r, T.g, T.b, 1, 3, 2);
-  ui.text(mid - ui.textW("PHYSICS SANDBOX", 1.2f, 3) * 0.5f, m.y + 93, "PHYSICS SANDBOX", A.r, A.g, A.b, 1, 1.2f, 3);
-  ui.divider(m.cardX(), m.y + 132, m.pw);
-  ui.text(m.cardX(), m.y + 150, "One world, one moon", T.r, T.g, T.b, 1, 1.2f);
-  const bool over = ui.over(m.cardX(), m.cardY(), m.pw, m.ph),
-             go = ui.sceneCard(m.cardX(), m.cardY(), m.pw, m.ph, 2) || enterPlanet;
-  enterPlanet = false;
-  const int under = m.cardY() + m.ph;
-  ui.text(m.cardX(), under + 14, beachmap::loaded() ? "Return to the Planet" : "The Planet", T.r, T.g, T.b, 1, 2);
-  ui.text(m.cardX(), under + 51, "Beaches, forests, fields, storms and waterfalls:\nwalk, dig, build, or fly to the moon", S.r,
-          S.g, S.b);
-  ui.cx = m.cardX();
-  ui.cy = under + 106;
-  if (ui.button("Quit", false, m.pw, 54, UI::DOOR)) running = false;
-  // the credit NVIDIA's DLSS licence asks for
-  const char* t = now() < msgTill ? msg.c_str()
-                  : over ? "Hold LMB pick up sand   Space twice take off, F land   K weather   U picture quality   Delete editor"
-                         : "Enter or click the picture to play";
-  const char* credit = "NVIDIA DLSS by NVIDIA";
-  const float fy = winH - ui.lineH - 8.f;
-  if (fy > m.y + m.h) {
-    // clouds pass behind it
-    ui.chip(6, fy - 5, ui.textW(t) + 16.f, ui.lineH + 8.f);
-    ui.text(14, fy, t, S.r, S.g, S.b);
-  }
-  ui.text(mid - ui.textW(credit) * 0.5f, m.y + m.h - 9 - ui.lineH - 6.f, credit, S.r * 0.85f, S.g * 0.85f, S.b * 0.85f);
+  shots.draw(ui, winW, winH, now());
+  const int go =
+      startMenu.draw(ui, winW, winH, now(), beachmap::loaded(), now() < msgTill ? msg.c_str() : nullptr, shots.place());
   ui.end();
   SwapBuffers(hdc);
-  if (go) play();
+  if (go == StartMenu::QUIT) running = false;
+  if (go == StartMenu::PLAY) play();
 }
 
 static void pump() {
@@ -310,24 +263,44 @@ static void report(const wchar_t* name, const std::string& log) {
   }
 }
 
+static void frames(int n) {
+  for (int i = 0; i < n && running; i++) {
+    pump();
+    menu();
+  }
+}
+
+static void click(int button) {
+  const StartMenu::Box b = StartMenu::Layout(winW, winH).button(button);
+  ui.mx = b.x + b.w / 2;
+  ui.my = b.y + b.h / 2;
+  ui.mDown = ui.mPressed = true;
+  frames(1);
+  ui.mDown = false;
+  ui.mReleased = true;
+  frames(1);
+}
+
+// --shot: the start menu and its pages, docs\native_menu*.png
+static void shootMenu() {
+  auto wait = [](double seconds) {
+    for (const double till = now() + seconds; now() < till;) frames(1);
+  };
+  wait(2.5);
+  screenshot(L"native_menu");
+  click(StartMenu::NEWS_PAGE);
+  wait(0.5);
+  screenshot(L"native_menu_news");
+  click(StartMenu::SETTINGS_PAGE);
+  wait(0.5);
+  screenshot(L"native_menu_settings");
+  startMenu.key = VK_ESCAPE;
+  wait(MenuShots::STANDS);
+  screenshot(L"native_menu_next");
+}
+
 static void runTests(const wchar_t* line) {
   using namespace beachmap;
-  auto frames = [](int n) {
-    for (int i = 0; i < n && running; i++) {
-      pump();
-      menu();
-    }
-  };
-  auto click = [&] {
-    const LaunchLayout m(winW, winH);
-    ui.mx = m.cardX() + m.pw / 2;
-    ui.my = m.cardY() + m.ph / 2;
-    ui.mDown = ui.mPressed = true;
-    frames(1);
-    ui.mDown = false;
-    ui.mReleased = true;
-    frames(1);
-  };
 
   // the first word found in the command line decides
   struct Test {
@@ -362,11 +335,20 @@ static void runTests(const wchar_t* line) {
     if (const wchar_t* at = wcsstr(line, t.word)) {
       frames(3);
       screenshot(L"screen_main");
-      click();
+      click(StartMenu::PLAY);
       std::string log = playing ? t.run(at + wcslen(t.word)) : "The planet FAILED: " + msg;
       if (playing) stopPlaying();
       frames(3);
       screenshot(L"screen_back");
+      if (wcsstr(t.word, L" menu")) {
+        const double from = now();
+        click(StartMenu::PLAY);
+        char b[120];
+        snprintf(b, sizeof b, "Back into the same planet after %.2f s %s\n", now() - from,
+                 playing && now() - from < 5 ? "ok" : "FAILED");
+        log += b;
+        if (playing) stopPlaying();
+      }
       report(t.file, log);
       return;
     }
@@ -389,18 +371,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     complain("The menu could not be drawn.");
     return 1;
   }
-  pictures.start();
+  shots.start(testRun ? 0 : (int)(GetTickCount64() / 1000));
+  startMenu.screenHz = GetDeviceCaps(hdc, VREFRESH);
+  if (!testRun) {
+    const std::wstring saves = docsDir() + L"\\..\\saves";
+    CreateDirectoryW(saves.c_str(), nullptr);
+    startMenu.settingsFile = saves + L"\\settings.txt";
+  }
   try {
     if (const wchar_t* t = cmd ? wcsstr(cmd, L"--beach-shot") : nullptr) {
       runTests(t + 12);
       beachmap::end();
     }
     if (testRun) {
-      for (int i = 0; i < 5; i++) {
-        pump();
-        menu();
-      }
-      screenshot(L"native_menu");
+      shootMenu();
       return 0;
     }
     while (running) {

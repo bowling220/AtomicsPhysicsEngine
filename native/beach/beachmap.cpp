@@ -49,6 +49,7 @@ namespace beachgame {
 #include "../src/ui.h"
 
 #include "settings.h"
+#include "settings_rows.h"
 #include "scan.h"
 #include "dive.h"
 
@@ -73,7 +74,8 @@ namespace beachgame {
 #include "charts.inc"
 #include "frame.inc"
 
-static Game* game = nullptr;
+// the one being played, and the one there is: it stays while the start menu is shown
+static Game *game = nullptr, *made = nullptr;
 static bool started = false;
 
 static void mouseTo(HWND h) {
@@ -91,7 +93,7 @@ static void fit() {
 namespace beachmap {
 using namespace beachgame;
 
-bool loaded() { return game != nullptr; }
+bool loaded() { return made != nullptr; }
 
 // at the start: what is in this PC, and the quality that goes with it. Settings you made yourself are never touched
 static void scanPc(const std::wstring& saves) {
@@ -249,9 +251,14 @@ static void loading(int done, int all) {
   ReleaseDC(hwnd, dc);
 }
 
-bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::string& err) {
+bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool changed, std::string& err) {
   if (!startContext(engineWindow, docsDir, test, err)) return false;
-  Game* g = game;
+  Game* g = made;
+  if (g && changed && !test) {
+    const Settings was = set_;
+    set_.load(std::wstring(set_.file));
+    follow(was);
+  }
   if (!g) {
     try {
       g = new Game;
@@ -273,6 +280,7 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::strin
       g->beach.letters(ui.raster(dc));
       ReleaseDC(hwnd, dc);
       g->beach.makePlants();
+      made = g;
     } catch (const std::exception& e) {
       err = std::string("The planet could not start: ") + e.what();
       return false;

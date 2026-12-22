@@ -8,8 +8,8 @@
 namespace beachmap {
 // it has been started in this run
 bool loaded();
-// show it (and start it the first time)
-bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::string& err);
+// show it (and start it the first time). changed: the start menu has written new settings
+bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool changed, std::string& err);
 // hide it, stop its clock and its sound
 void leave();
 // the engine's window is being closed: stop loading

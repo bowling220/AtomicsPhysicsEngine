@@ -229,31 +229,20 @@ struct UI {
     return a;
   }
 #ifndef UI_NO_GL
-  // the picture on the card and the one behind the menu, each made in the size it is shown (planet_card.h)
-  GLuint cardTex = 0, backTex = 0;
+  // the two pictures behind the menu, one fading into the other (menu_shots.h)
+  GLuint backTex[2] = {};
 
-  // u from 2 on: the picture of the card, from 4 on: the one behind. Pictures start at the bottom
-  void image(float x, float y, float w, float h, float from) {
-    const float c[4] = { 1, 1, 1, 1 };
-    quad(x, y, x + w, y + h, from, 1, from + 1, 0, c);
+  // one of them over the whole window, or the part of it from u0, v0 to u1, v1. u from 2 on, and from 4 on, stands for them
+  void backdrop(int k, int W, int H, float u0, float v0, float u1, float v1, float a) {
+    const float c[4] = { 1, 1, 1, a }, k0 = 2.f + 2 * k;
+    quad(0, 0, (float)W, (float)H, k0 + u0, v0, k0 + u1, v1, c);
   }
 
-  // the picture behind the menu, filling the window
-  void backdrop(int W, int H) {
-    if (backTex) image(0, 0, (float)W, (float)H, 4);
-  }
-
-  // the picture of a place to go to. True when clicked
-  bool sceneCard(int x, int y, int w, int h, int image_) {
-    const bool hover = over(x, y, w, h);
-    uintptr_t id = 0x1530u + image_;
-    if (hover && mPressed) active = id;
-    const bool click = hover && mReleased && active == id;
-    if (cardTex) image((float)x, (float)y, (float)w, (float)h, 2);
-    else rect(x, y, w, h, 0, 0, 0);
-    edge(x, y, w, h, ACCENT, hover ? 1.f : 0.45f, 0);
-    if (hover) edge(x - 1.f, y - 1.f, w + 2.f, h + 2.f, ACCENT, 0.45f, 0);
-    return click;
+  // darkness that fades from a on the left to b on the right
+  void shade(float x, float y, float w, float h, float a, float b) {
+    const float t = 0.5f / atlasW, x1 = x + w, y1 = y + h;
+    const float q[6][3] = { { x, y, a }, { x1, y, b }, { x1, y1, b }, { x, y, a }, { x1, y1, b }, { x, y1, a } };
+    for (auto& v : q) verts.insert(verts.end(), { v[0], v[1], t, t, 0.005f, 0.012f, 0.022f, v[2] });
   }
 
   bool init(HDC refDC) {
@@ -268,10 +257,10 @@ struct UI {
 layout(location=0) in vec2 aP; layout(location=1) in vec2 aUV; layout(location=2) in vec4 aC; uniform vec2 uScreen; out vec2 vUV; out vec4 vC;
 void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScreen.x*2.0-1.0, 1.0-aP.y/uScreen.y*2.0, 0.0, 1.0); })";
     const char* fs = R"(#version 450
-in vec2 vUV; in vec4 vC; uniform sampler2D uTex, uCard, uBack; out vec4 o;
+in vec2 vUV; in vec4 vC; uniform sampler2D uTex, uBack, uNext; out vec4 o;
 void main(){
-  if (vUV.x >= 4.0) o = vec4(textureLod(uBack, vUV - vec2(4,0), 0.0).rgb, 1.0);
-  else if (vUV.x >= 2.0) o = vec4(textureLod(uCard, vUV - vec2(2,0), 0.0).rgb, 1.0);
+  if (vUV.x >= 4.0) o = vec4(textureLod(uNext, vUV - vec2(4,0), 0.0).rgb, vC.a);
+  else if (vUV.x >= 2.0) o = vec4(textureLod(uBack, vUV - vec2(2,0), 0.0).rgb, vC.a);
   else o = vec4(vC.rgb, vC.a*textureLod(uTex, vUV, 0.0).r);
 })";
     std::string err;
@@ -314,11 +303,11 @@ void main(){
     glUseProgram(prog);
     glUniform2f(glGetUniformLocation(prog, "uScreen"), (float)screenW, (float)screenH);
     glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, cardTex);
-    glUniform1i(glGetUniformLocation(prog, "uCard"), 1);
+    glBindTexture(GL_TEXTURE_2D, backTex[0]);
+    glUniform1i(glGetUniformLocation(prog, "uBack"), 1);
     glActiveTexture(GL_TEXTURE0 + 2);
-    glBindTexture(GL_TEXTURE_2D, backTex);
-    glUniform1i(glGetUniformLocation(prog, "uBack"), 2);
+    glBindTexture(GL_TEXTURE_2D, backTex[1]);
+    glUniform1i(glGetUniformLocation(prog, "uNext"), 2);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, fontTex);
     glUniform1i(glGetUniformLocation(prog, "uTex"), 0);
