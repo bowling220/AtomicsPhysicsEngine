@@ -73,5 +73,15 @@ void Game::skyNumbers(Globals& g) {
   g.drift[2] = (float)W.drift.z;
   g.drift[3] = set_[Settings::RAINQ];
   memcpy(g.bolt, bolt, 16);
-  if (!planet::body) g.sea[0] *= 0.75f + 0.05f * g.wind[2];
+  if (!planet::body) {
+    // without a moon to pull at it the sea comes to rest within half a minute, and it wakes again when the moon is put back
+    const Lost& moon = lost[1];
+    const float pull = !moon.on    ? 1.f
+                       : moon.back ? std::clamp(1 - moon.age / 30, 0.f, 1.f)
+                                   : std::clamp(1 - (moon.age - SPLIT) / 25, 0.f, 1.f);
+    seaPull += (pull - seaPull) * 0.03f;
+    if (moon.on && !moon.back && seaPull < 0.05f && !seaTold && !inSpace) tell("Without the moon the sea has come to rest.", 6);
+    seaTold = moon.on && seaPull < 0.05f || seaTold && moon.on;
+    g.sea[0] *= (0.75f + 0.05f * g.wind[2]) * seaPull * seaPull;
+  }
 }

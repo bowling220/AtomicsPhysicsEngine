@@ -7,6 +7,7 @@
 #include "bodies.glsl"
 #include "fire.glsl"
 #include "field.glsl"
+#include "small.glsl"
 // treecover.frag lays down the same depth, and tree.frag asks for exactly that one
 invariant gl_Position;
 // vO: how open to the sky; vL: picture, kind; vH: its random numbers, height of its foot
@@ -313,7 +314,14 @@ void broadCorner(vec4 t, vec4 e, int kind, int detail) {
         r *= 1.0 + 0.085 * rib;
         n = normalize(n + (z * cos(a) - y * sin(a)) * 0.75 * sin(a * 14.0) + d * smoothstep(0.90, 1.0, c.x) * 1.5);
       }
-      x = o + n * 0.0 + (y * cos(a) + z * sin(a)) * r;
+      if (b.tall && i == 0) {  // it stands on ribs that run up the trunk
+        float deep = 0.10 * exp(-c.x * 9.0) + 0.02, k = 7.0 + floor(3.0 * e.z),
+              rib = cos(a * k + 5.0 * e.w) + 0.5 * cos(a * (k + 4.0) + 9.0 * e.z);
+        r *= 1.0 + deep * rib;
+        n = normalize(n + (z * cos(a) - y * sin(a)) * deep *
+                              (k * sin(a * k + 5.0 * e.w) + 0.5 * (k + 4.0) * sin(a * (k + 4.0) + 9.0 * e.z)));
+      }
+      x = o + (y * cos(a) + z * sin(a)) * r;
       vW = vec4(x, c.x);
       vT = c;
       loose = i > 0 && b.style != 8 ? 0.02 * c.x : 0.0;
@@ -336,7 +344,7 @@ void broadCorner(vec4 t, vec4 e, int kind, int detail) {
       if (vB.z > 0.0 && leafLeft(vB.x, o.y / crownTop, f.x) < 0.0) return;
       float turn = (f.x - 0.5) * 2.2;
       if (fir) {
-        float sz = 0.35 + 0.65 * sqrt(1.0 - clamp(o.y / b.fork, 0.0, 1.0));
+        float sz = 0.35 + 0.65 * sqrt(1.0 - clamp(o.y / b.fork, 0.0, 1.0)) * (b.tall ? 1.25 : b.breed == 2 ? 1.5 : 1.0);
         grow *= sz;
         vec3 side = normalize(cross(d, vec3(0.0, 1.0, 0.0)) + 1e-4);
         z = normalize(d * cos(turn) + side * sin(turn) - vec3(0.0, 0.25, 0.0));
@@ -400,7 +408,7 @@ void broadCorner(vec4 t, vec4 e, int kind, int detail) {
       if (b.style < 2) vO = max(vO, 0.6);
     } else {
       int k = v / 6, w = v % 6;
-      if (k >= cardsOf(b.style, detail)) return;
+      if (k >= cardsOf(b.style, detail) || b.style == 2 && (b.breed == 5 || b.breed == 6 && k % 3 > 0)) return;
       vec3 h = hash3(ivec2(k, b.key), 926), f = hash3(ivec2(k, b.key), 927);
       int tw = k % TWIGN;
       Bough q = twigOf(b, tw);
@@ -623,76 +631,57 @@ void blade(vec4 t, vec4 e, int kind, int detail) {
   gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
 }
 
+// small.glsl: one corner of a leaf, a petal or a stalk
+void smallCorner(vec4 t, vec4 e, int kind, int detail) {
+  int segs = smallSegments(kind, detail), i = gl_VertexIndex / (6 * segs), edge = gl_VertexIndex % 6;
+  float s = float((gl_VertexIndex / 6) % segs + (edge == 2 || edge == 4 || edge == 5 ? 1 : 0)) / float(segs),
+        side = edge == 1 || edge == 2 || edge == 4 ? 1.0 : -1.0, ca = cos(e.x), sa = sin(e.x);
+  mat3 R = mat3(vec3(ca, 0, sa), vec3(0, 1, 0), vec3(-sa, 0, ca));
+  ivec2 key = ivec2(floor(t.xz * 530.0));
+  vec3 eye = normalize(vec3(pc.g.cam.x - t.x, 0.0, pc.g.cam.z - t.z) + 1e-4) * R, n, across;
+  Strip l = leafOf(kind, int(e.w), i, key, eye.xz);
+  vec3 y = leafPoint(l, s, side, n, across), p = R * y * t.w;
+  // wind: the plant leans with slow gusts that travel over the land, and its outer parts shiver
+  float up = y.y * t.w, W = pc.g.wind.w * 0.2,
+        gust = min((gustAt(t.xz) * 0.85 + 0.15 * sin(1.3 * W + t.x * 0.31 + t.z * 0.2)) * pow(pc.g.wind.z / 5.0, 1.25), 3.2);
+  if (kind == 22) gust *= int(e.w) == 4 ? 0.22 : 0.55;  // a lupin stands stiffly
+  if (kind != 23) {
+    p.xz += pc.g.wind.xy * 0.30 * up * up / (0.25 + up) * gust * (1.0 + 0.35 * sin(2.1 * W + e.y * 6.28));
+    p += vec3(sin(3.1 * W + p.x * 2.3 + p.y * 1.7), 0.7 * sin(2.7 * W + p.z * 2.9 + p.x), sin(3.7 * W + p.y * 2.1 + p.z * 1.3)) *
+         up * 0.05 * min(gust, 3.0);
+  }
+  vP = t.xyz + p;
+  vec2 far = t.xz - pc.g.cam.xz;
+  vP.y -= dot(far, far) / (2.0 * PL.R);
+  // what lies on it or walks through it presses it down (grass.comp)
+  if (kind != 23 && inWinBy(t.xz, DX, DX)) {
+    vec2 d = unpackHalf2x16(pc.g.GRS.d[4 * idx(ivec2(floor((t.xz + p.xz * 0.5) / DX)))]);
+    float a = length(d), k = clamp(a - 0.35, 0.0, 1.15);
+    if (k > 0.0) {
+      vP.xz += d / a * sin(k) * up;
+      vP.y -= (1.0 - cos(k)) * up * 0.93;
+    }
+  }
+  vN = R * normalize(n + across * side * 0.40);  // folded a little along the middle
+  vT = vec2(side, s);
+  vL = ivec2(l.what, kind);
+  vec4 box = smallBox(kind);
+  vO = clamp(0.30 + 0.70 * max(y.y / box.z, length(y.xz) / box.w), 0.0, 1.0);
+  vH = vec4(e.yzw, t.y);
+  vW = vec4(hash3(key, 1401 + i), side);
+  vec3 v = vP - pc.g.cam;
+  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
+}
+
 void main() {
   int m = gl_InstanceIndex / SLOTS, kind = m / 3, detail = m % 3;
   vec4 t = pc.g.INST.d[2 * gl_InstanceIndex], e = pc.g.INST.d[2 * gl_InstanceIndex + 1];
   vS = 1.0;
   vW = vec4(0.0);
   vB = vec3(0.0);
-  if (palm(kind)) {
-    palmCorner(t, e, kind, detail);
-    return;
-  }
-  if (broad(kind)) {
-    broadCorner(t, e, kind, detail);
-    return;
-  }
-  if (laid(kind)) {
-    fieldCorner(t, e, kind, detail);
-    return;
-  }
-  if (fineGrass(kind)) {
-    blade(t, e, kind, detail);
-    return;
-  }
-  vec4 mesh = pc.g.TREE.d[1 + m];
-  int at = 161 + 2 * (int(mesh.x) + gl_VertexIndex);
-  vec4 a = pc.g.TREE.d[at], b = pc.g.TREE.d[at + 1];
-  // the flat picture turns towards you
-  float ca = cos(e.x), sa = sin(e.x);
-  if (detail == 2) {
-    vec2 d = normalize(pc.g.cam.xz - t.xz + 1e-4);
-    ca = d.y;
-    sa = -d.x;
-  }
-  mat3 R = mat3(vec3(ca, 0, sa), vec3(0, 1, 0), vec3(-sa, 0, ca));
-  vec3 p = R * a.xyz * t.w, n = detail == 2 ? normalize(R * vec3((a.w - 0.5) * 1.5, 0.35, 0.55)) : R * unocta(b.xy);
-  // wind: the whole plant leans with slow gusts that travel over the land, and its outer parts shiver
-  float up = a.y * t.w, W = pc.g.wind.w * 0.2,
-        gust = (gustAt(t.xz) * 0.85 + 0.15 * sin(1.3 * W + t.x * 0.31 + t.z * 0.2)) * pow(pc.g.wind.z / 5.0, 1.25);
-  bool tree = kind < 8, stiff = kind == 8 || kind == 9 || kind == 23;
-  if (!stiff) {
-    gust = min(gust, tree ? 6.0 : 3.2);
-    float bend = tree ? 0.0011 * up * up * min(1.0, 9.0 / max(mesh.z * t.w, 1.0)) : 0.30 * up * up / (0.25 + up);
-    p.xz += pc.g.wind.xy * bend * gust * (1.0 + 0.35 * sin(2.1 * W + e.y * 6.28));
-    gust = min(gust, 3.0);
-    if (detail < 2) {
-      float out_ = tree ? smoothstep(0.1, 1.0, length(a.xz) / mesh.w) * 0.035 : up * 0.05;
-      p +=
-          vec3(sin(3.1 * W + p.x * 2.3 + p.y * 1.7), 0.7 * sin(2.7 * W + p.z * 2.9 + p.x), sin(3.7 * W + p.y * 2.1 + p.z * 1.3)) *
-          out_ * gust;
-    }
-  }
-  // what lies on it or walks through it presses it down (grass.comp)
-  vP = t.xyz + p;
-  {
-    vec2 d = t.xz - pc.g.cam.xz;
-    vP.y -= dot(d, d) / (2.0 * PL.R);
-  }
-  if (!tree && !stiff && inWinBy(t.xz, DX, DX)) {
-    vec2 d = unpackHalf2x16(pc.g.GRS.d[4 * idx(ivec2(floor((t.xz + p.xz * 0.5) / DX)))]);
-    float l = length(d), k = clamp(l - 0.35, 0.0, 1.15) * (kind < 12 ? 0.35 : 1.0);
-    if (k > 0.0) {
-      d /= l;
-      vP.xz += d * sin(k) * up;
-      vP.y -= (1.0 - cos(k)) * up * 0.93;
-    }
-  }
-  vN = n;
-  vT = vec2(a.w, b.z);
-  vL = ivec2(int(floor(b.w)), kind);
-  vO = fract(b.w);
-  vH = vec4(e.yzw, t.y);
-  vec3 v = vP - pc.g.cam;
-  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
+  if (palm(kind)) palmCorner(t, e, kind, detail);
+  else if (broad(kind)) broadCorner(t, e, kind, detail);
+  else if (laid(kind)) fieldCorner(t, e, kind, detail);
+  else if (fineGrass(kind)) blade(t, e, kind, detail);
+  else smallCorner(t, e, kind, detail);
 }

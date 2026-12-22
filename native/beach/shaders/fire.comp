@@ -275,7 +275,7 @@ void main() {
       if (t.kind < 0 || !inWinBy(t.p.xz, 0.6, 0.6)) continue;
       int hot = 0;
       for (int k = 0; k < 12; k++) {
-        float a = float(k) * 0.5236, r = trunkOf(t.kind) * t.size + ((k & 1) == 0 ? 0.08 : 0.30);
+        float a = float(k) * 0.5236, r = trunkAt(t) + ((k & 1) == 0 ? 0.08 : 0.30);
         hot += scorchAt(t.p.xz + r * vec2(cos(a), sin(a))).x >= 1.0 ? 1 : 0;
       }
       for (int i = 128; i < NB; i++) {
@@ -337,7 +337,7 @@ void main() {
         Broad q = broadOf(t.kind, t.h, t.size);
         bool fir = t.kind == 32;
         H = q.mid.y + q.r.y;
-        if (bark) o = vec3(cos(h.y * 6.283), 0, sin(h.y * 6.283)) * trunkOf(t.kind) * t.size + vec3(0, h.x * H * 0.7, 0);
+        if (bark) o = vec3(cos(h.y * 6.283), 0, sin(h.y * 6.283)) * trunkAt(t) + vec3(0, h.x * H * 0.7, 0);
         else {
           float a = h.x * 6.283, u = h.y,
                 r = sqrt(h.z) * (fir ? 1.0 - 0.9 * u : sqrt(max(0.05, 1.0 - (2.0 * u - 1.0) * (2.0 * u - 1.0))));
@@ -413,10 +413,13 @@ void main() {
       pan += s / (1.0 + d * d * 0.25) * dot(normalize(p - pc.g.cam), pc.g.right);
     }
     for (int k = 0; k < 6; k++) pc.g.ST.d[26 + k] = w[k] > 0.0 ? vec4(at[k].xyz / w[k], min(w[k], 40.0)) : vec4(0.0);
-    pc.g.ST.d[25] = vec4(float(pc.g.FIR.d[FIRE_N + 8]), loud, pan / max(loud, 1e-4), float(pc.g.FIR.d[FIRE_N + 9]));
+    pc.g.ST.d[25] = vec4(float(pc.g.FIR.d[FIRE_N + 10]), loud, pan / max(loud, 1e-4), float(pc.g.FIR.d[FIRE_N + 11]));
     return;
   }
   if (pc.k == 7u && l == 0u) {
+    // k = 6 runs on the other queue and may be reading: it gets the finished counts of the step before
+    pc.g.FIR.d[FIRE_N + 10] = pc.g.FIR.d[FIRE_N + 8];
+    pc.g.FIR.d[FIRE_N + 11] = pc.g.FIR.d[FIRE_N + 9];
     pc.g.FIR.d[FIRE_N + 8] = 0u;
     pc.g.FIR.d[FIRE_N + 9] = 0u;
   }

@@ -300,7 +300,7 @@ std::string testPlanet(void (*pump)(), bool pictures) {
     G.yaw = (float)turn;
     G.pitch = -0.7f;
     G.fly = false;
-    G.eye.y = float(std::max(planet::height(G.under()), 0.0) + 1.6);
+    G.eye.y = float(std::max(planet::height(G.under()), 0.0) + 1.6 - G.W.datum);
     (void)e;
     run(60);
     const uint64_t id = G.W.chart.id;

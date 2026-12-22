@@ -2,19 +2,25 @@
 // words on screen.
 
 void Game::diveInto() {
-  const float* hit = beach.stateAt(18);
+  const float *hit = beach.stateAt(18), *more = beach.stateAt(22);
   const int what = (int)hit[3], slot = (int)beach.stateAt(19)[3] - 1;
-  if (what < 1 || beach.stateAt(22)[0] > 6 || what == 3 && slot < 0) {
-    tell("Go closer to what you want to go into: ground, water, a tree, a rock or a thing.");
-    return;
-  }
-  if (what == 1) dive.begin(Dive::SAND);
+  if (what < 1 || more[0] > 6) dive.begin(Dive::AIR);  // nothing near: the air before your eyes
+  else if (what == 1) dive.begin(more[2] > 0.45f ? Dive::PLANT : Dive::SAND);
   else if (what == 2) dive.begin(Dive::WATER);
-  else if (what > 3) dive.begin(Dive::WOOD);
-  else {
-    const bool ice = beach.stateAt(22)[1] > 0.5f;
+  else if (what == 7) {  // a prop, by what the part is made of (props.glsl)
+    switch ((int)more[3]) {
+      case 1:
+      case 2:
+      case 3:
+      case 6: dive.begin(Dive::WOOD); break;
+      case 5: dive.begin(Dive::ICE); break;
+      case 10: dive.begin(Dive::WATER); break;
+      default: dive.begin(Dive::STONE);
+    }
+  } else if (what > 3) dive.begin(Dive::WOOD);
+  else if (slot >= 0) {
     switch ((int)beach.stateAt(32 + slot)[3]) {
-      case 1: dive.begin(ice ? Dive::ICE : Dive::STONE); break;
+      case 1: dive.begin(more[1] > 0.5f ? Dive::ICE : Dive::STONE); break;
       case 3:
       case STICK:
       case 11: dive.begin(Dive::WOOD); break;
@@ -50,17 +56,14 @@ void Game::diveNumbers(Globals& g) {
   if (!dive.on) return;
   if (!dive.still()) g.jit[0] = g.jit[1] = g.wasP[3] = 0;  // while it moves, no frame fits the one before
   // no contact shade, mirrors, rays of light, clouds or mist: they belong to the world
-  g.opt[1][2] = g.opt[2][0] = g.opt[2][2] = g.opt[3][0] = g.opt[9][0] = 0;
+  g.opt[1][2] = g.opt[2][0] = g.opt[2][2] = g.opt[3][0] = g.opt[9][0] = g.lens[0] = 0;
 }
 
 void Game::diveWords(int W, int H) {
-  const std::string size = dive.size();
-  const char *where = dive.where(), *keys = "W or LMB: deeper   S or RMB: back   mouse: turn   Y: out";
-  float y = H - 3 * ui.lineH - 38.f;
-  for (const char* s : { size.c_str(), where, keys }) {
-    const float w = ui.textW(s), x = (W - w) / 2, tone = s == keys ? 0.68f : 0.95f;
-    ui.chip(x - 10, y, w + 20, ui.lineH + 6.f, 0.55f);
-    ui.text(x, y + 3, s, tone, tone, tone);
-    y += ui.lineH + 9.f;
-  }
+  std::string name;
+  const float x = 0.05f * W, y = 0.87f * H, w = W * (float)dive.bar(2 * tan_() * W / H, name);
+  ui.rect(x, y, w, 2, 0.95f, 0.96f, 0.95f, 0.95f);
+  ui.text(x, y + 10, name.c_str(), 0.95f, 0.96f, 0.95f);
+  ui.text(x, y + 14 + ui.lineH, dive.where(), 0.72f, 0.75f, 0.74f);
+  if (dive.seconds < 9) ui.text(x, 0.05f * H, "W or LMB: deeper   S or RMB: back   mouse: turn   Y: out", 0.75f, 0.78f, 0.77f);
 }

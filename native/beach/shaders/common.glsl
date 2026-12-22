@@ -7,6 +7,8 @@ layout(buffer_reference, scalar) buffer V4 { vec4 d[]; };
 
 layout(buffer_reference, scalar) buffer U1 { uint d[]; };
 
+layout(buffer_reference, scalar, buffer_reference_align = 8) buffer Pairs { uvec2 d[]; };
+
 #include "planet.glsl"
 
 // per tile: its place (x, z), then for each cell its height over the sea and what it is made of
@@ -79,9 +81,8 @@ layout(buffer_reference, scalar) buffer Globals {
   U1 TILE;
   // what is in a bucket or a cup: 8 numbers per body, water, sand, dirt, gravel, moss in steps of 2^-20 m over one cell
   U1 BIN;
-  // trees: meshes and leaf picture, the shadow they throw, the ones in view, draw commands
-  V4 TREE;
-  U1 TPX, TSH;
+  // trees: the shadow they throw, the ones in view, draw commands
+  U1 TSH;
   V4 INST;
   U1 TDR;
   Planet PLN;  // map 2, the planet: where its formulas start from (planet.glsl)
@@ -130,6 +131,8 @@ layout(buffer_reference, scalar) buffer Globals {
   vec4 gone;
   // how the grass leans, four numbers per cell (grass.comp); what burns (fire.glsl)
   U1 GRS, FIR;
+  // the light of the strongest blast: where, how strong. The eye as a lens: x how wide it is open (m), 0 is sharp everywhere
+  vec4 boom, lens;
 };
 
 layout(push_constant, scalar) uniform PC {
@@ -271,6 +274,18 @@ float vnoise(vec2 p) {
   return mix(mix(pcgOne(a.x, a.y, z), pcgOne(b.x, a.y, z), f.x), mix(pcgOne(a.x, b.y, z), pcgOne(b.x, b.y, z), f.x), f.y);
 }
 
+// Noise in space (n3 in bodies.glsl) is asked for a hundred times a pixel on mossy ground. Its eight corners are not worked out
+// each time: a table made once at the start (tree.comp, k = 10) holds them for 128 x 128 x 128 cells, after which it repeats.
+// One entry is all of a cell's corners, a byte each: x first, then y, then z. Blocks of 4 x 4 x 4 cells lie together, so a pixel
+// finds what its neighbours have just read
+const int NOISE_AT = 2097152;  // in TSH, counted in pairs of numbers
+
+int noiseCell(ivec3 i) {
+  i &= 127;
+  ivec3 a = i & 3, b = i >> 2;
+  return a.x | a.y << 2 | a.z << 4 | b.x << 6 | b.y << 11 | b.z << 16;
+}
+
 // The bubble pattern rides the water by remembering how far the water has drifted. Left alone, shear would smear it into
 // streaks, so there are two drifts, each starting over every DRIFT seconds, half a period apart; x, y: how settled each is.
 const float DRIFT = 1.7;
@@ -319,11 +334,22 @@ float sand0(vec2 p) {
 }
 
 // what the untouched ground is made of, `depth` metres below its surface: dirt, gravel, moss; the rest is sand
-vec3 ground0(vec2 p, float depth) {
-  vec3 dl = chartStep(p), top, deep;
+vec3 topLay, deepLay;
+
+void layersFor(vec2 p) {
+  vec3 dl = chartStep(p);
   Earth e = earthAt(dl, DX);
-  strataAt(dl, DX, e, length(chartSlope(e.mg)), top, deep);
-  return strataDepth(top, deep, depth);
+  strataAt(dl, DX, e, length(chartSlope(e.mg)), topLay, deepLay);
+}
+
+// a shader that asks in several places calls layersFor once and defines an empty LAYERS (see LAND in view.glsl)
+#ifndef LAYERS
+#define LAYERS(p) layersFor(p);
+#endif
+
+vec3 ground0(vec2 p, float depth) {
+  LAYERS(p)
+  return strataDepth(topLay, deepLay, depth);
 }
 
 // the ground keeps track of what its top few centimetres are: what lands on it mixes in, what leaves it uncovers what was below

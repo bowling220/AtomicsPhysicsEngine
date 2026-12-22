@@ -106,15 +106,13 @@ You need:
 2. Install the [Vulkan SDK](https://vulkan.lunarg.com/).
 3. NVIDIA DLSS: the NVIDIA files are not in this repository. Download the [DLSS SDK](https://github.com/NVIDIA/DLSS) and copy the files from its `include` folder, `nvsdk_ngx_s.lib` from `lib/Windows_x86_64/x64` and `nvngx_dlss.dll` from `lib/Windows_x86_64/rel` into `native/dlss`.
 4. Run `native/build.bat`. The program is written to `native/bin/AtomicsVoxelEngine.exe`.
-5. Large assets that are not in the repository (`assets/beach/plants.bin`, the small plants) come with the release zip: copy that file into `assets/beach`.
 
 How the engine works, file by file, is in [docs/DIRECTION.md](docs/DIRECTION.md).
 
 ## Licence
 
-Free and open source. The code is under the [MIT licence](LICENSE). NVIDIA DLSS and the third-party assets keep their own terms, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Free and open source. The code is under the [MIT licence](LICENSE). NVIDIA DLSS keeps its own terms, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Credits
 
 - NVIDIA DLSS by NVIDIA. It is a choice on the Picture page of the Esc menu and works on NVIDIA RTX cards; on other cards the engine uses its own upscaler.
-- Small plants from Geo-Scatter.

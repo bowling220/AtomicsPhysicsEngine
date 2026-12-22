@@ -46,6 +46,7 @@ struct Settings {
     COLOUR,
     WARM,
     VIGNETTE,
+    FOCUS,
     CLOUDCOVER,
     DAYSPEED,
     VOLUME,
@@ -131,6 +132,7 @@ struct Settings {
     { "colour", "Colour", LOOK, SLIDER, 0, 2, 1, false, {} },
     { "warmth", "Warmth", LOOK, SLIDER, -1, 1, 0, false, {} },
     { "vignette", "Dark corners", LOOK, SLIDER, 0, 1, 0, false, {} },
+    { "focus", "Depth of field (0 = off)", LOOK, SLIDER, 0, 3, 1, false, {} },
     { "cloud_cover", "More or fewer clouds", WEATHERPAGE, SLIDER, -1, 1, 0, false, {} },
     { "day_speed", "Day length (0 = stand still)", LOOK, SLIDER, 0, 2, 0, false, {} },
 

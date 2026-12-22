@@ -94,6 +94,10 @@ void Game::hear() {
     sound.wind = on * std::min(1.f, std::pow(std::max(0.f, w - 2) / 17, 1.2f));
     sound.rain = on * (sky.rain * high(1200, 1700));
   }
+  if (--listenIn < 0) {
+    listenIn = 20;
+    listen();
+  }
   sound.dig = on * (tool[0] > 0 ? 0.5f : 0.f);
   // a level that jumps up is a new hit
   const float ev[3] = { e[2], e[3], h[0] };
@@ -102,6 +106,60 @@ void Game::hear() {
     if (ev[i] > seen[i] + 0.02f) *to[i] = on * std::min(1.f, ev[i]);
     seen[i] = std::max(ev[i], seen[i] * 0.85f);
   }
+}
+
+// what the foot comes down on
+int Game::footing() {
+  using S = synth::Steps;
+  const float* f = beach.stateAt(13);
+  if (planet::body) return S::SAND;
+  const planet::D3 n = under();
+  const bool ice = std::fabs(beach.stateAt(1)[0] + W.datum - planet::ICE) < 0.004;
+  if (planet::clime(n).cold > 0.5) return ice ? S::ICE : S::SNOW;
+  if (!beach.live()) return S::EARTH;
+  if (f[3] > 0.5f) return S::ROCK;
+  const int m = (int)f[2];
+  const float dirt = (m & 15) / 15.f, stone = (m >> 4 & 15) / 15.f, moss = (m >> 8 & 15) / 15.f;
+  if (stone > 0.5f) return S::GRAVEL;
+  if (dirt + moss < 0.5f) return S::SAND;
+  return beach.stateAt(1)[0] + W.datum > 3 ? S::GRASS : S::EARTH;
+}
+
+// the place you hear: its trees, climate and hour
+void Game::listen() {
+  auto& p = sound.place;
+  const float up = high(60, 260), on = mute || planet::body || inSpace ? 0.f : set_[Settings::VOLUME] * up;
+  const planet::D3 n = under();
+  const planet::Clime c = planet::clime(n);
+  float much = 0, side = 0, grove = 0;
+  const Vec3 r = right();
+  const auto& wood = W.wood;
+  for (size_t i = 0; i < std::min<size_t>(wood.order.size(), 520); i++) {  // the nearest squares: they are sorted by distance
+    const auto& t = wood.t[(wood.at[1] + wood.order[i].first & wood.SIDE - 1) +
+                           wood.SIDE * (wood.at[2] + wood.order[i].second & wood.SIDE - 1)];
+    if (t.kind < 24 || t.kind >= 36) continue;
+    const planet::D3 d = t.n - n;
+    const double q = planet::dot(d, d) * planet::R * planet::R;
+    if (q > 60 * 60) continue;
+    double x, z;
+    W.chart.at(t.n, x, z);
+    const float dx = float(x) - eye.x, dz = float(z) - eye.z, w = t.size / (1 + float(q) / 150);
+    much += w;
+    grove += t.size;
+    side += w * (dx * r.x + dz * r.z) / std::sqrt(float(q) + 4);
+  }
+  p.trees = 1 - std::exp(-much * 0.45f);
+  p.treesPan = std::clamp(0.5f + 0.4f * side / (much + 0.3f), 0.f, 1.f);
+  p.jungle = (float)c.jungle;
+  p.blossom = (float)c.blossom;
+  p.desert = (float)c.desert;
+  p.cold = (float)c.cold;
+  p.day = std::clamp((std::sin(sunAngle) + 0.06f) / 0.16f, 0.f, 1.f);
+  const double y = eye.y + W.datum;
+  p.shore = c.cold > 0.5 ? 0.f : float(1 - planet::step(4, 16, y));
+  p.echo = planet::body ? 0.f : 0.16f + 0.5f * (1 - std::exp(-grove * 0.03f)) + 0.35f * (float)planet::step(60, 400, y);
+  p.life = 0.8f * on;
+  p.leaves = on * p.trees * std::clamp((windy() - 0.5f) / 9, 0.06f, 1.f);
 }
 
 void Game::frame(double dt) {
@@ -299,6 +357,12 @@ void Game::frame(double dt) {
   yaw = yaw0;
   pitch = pitch0;
   beach.record(c, g, dive.on ? 0 : dt * timeRate());
+  // begun before the driver was done with the long shaders
+  if (const bool early = !beach.builder->finished(); early != saidEarly) {
+    saidEarly = early;
+    if (early) tell("The graphics driver is still working on the fine details. They appear as they get ready.", 12);
+    else tell("All details are ready.");
+  }
   vk::Buffer s;
   if (!shot.empty()) s = ctx.buffer((VkDeviceSize)ctx.size.width * ctx.size.height * 4, false);
   auto sz = ctx.size;

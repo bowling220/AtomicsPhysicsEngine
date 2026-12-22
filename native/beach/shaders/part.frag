@@ -2,23 +2,23 @@
 #extension GL_GOOGLE_include_directive : require
 // A handful of drops in a little mist, or a pinch of sand.
 #include "shade.glsl"
+#include "gas.glsl"
 layout(location = 0) in vec2 vQ;
 layout(location = 1) in flat int vI;
 layout(location = 2) in flat float vKind;
 layout(location = 3) in vec3 vP;
 layout(location = 4) in flat float vR;
 layout(location = 5) in flat float vA;
+layout(location = 6) in flat vec3 vC;
 layout(location = 0) out vec4 o;
 
 void main() {
   cloudy = cloudLight(vP);
   if (vKind > 5.9) {  // a puff of dust: thick where it starts, then thin and wide
-    float q = dot(vQ, vQ);
-    if (q > 1.0) discard;
-    float m = (vKind - 6.0), n = 0.55 * vnoise(vQ * 1.7 + float(vI) * 3.1) + 0.45 * vnoise(vQ * 4.1 + float(vI) * 1.7),
-          low = smoothstep(0.0, 0.10, vP.y - sandAt(vP.xz).x);
-    float a = (1.0 - q) * (1.0 - q) * smoothstep(0.15, 0.75, n) * smoothstep(0.0, 0.06, vA) *
-              pow(1.0 - clamp(vA, 0.0, 1.0), 1.5) * (vKind > 6.92 ? 0.40 : 0.26) * low;
+    vec3 d = normalize(vP - pc.g.cam);
+    float m = (vKind - 6.0), lit, at, od = puffGas(vC, vR, d, vec3(float(vI) * 3.1, float(vI) * 1.7, 0.0), 0.6 * vA, 4, lit, at),
+          a = (1.0 - exp(-1.5 * od)) * smoothstep(0.0, 0.06, vA) * pow(1.0 - clamp(vA, 0.0, 1.0), 1.5) *
+              (vKind > 6.92 ? 0.65 : 0.45);
     if (a < 0.004) discard;
     vec3 c = m > 0.92   ? vec3(0.85)
              : m < 0.1  ? (mix(vec3(0.62, 0.50, 0.35), vec3(0.82, 0.86, 0.92),
@@ -26,12 +26,12 @@ void main() {
              : m < 0.45 ? vec3(0.36, 0.26, 0.17)
                         : vec3(0.42, 0.39, 0.35);
     if (LUNA) c = vec3(0.24);
-    float mu = max(dot(normalize(vP - pc.g.cam), pc.g.sun), 0.0);
     px = 0.05;
-    float lit = sunVisible(vP.xz, vP.y, -1);
-    o = vec4(finish(c / PI * (sunlight() * lit * (0.42 + 0.9 * mu * mu * mu) + ambient()), vP), a);
+    o = veiled(vec4(finish(c / PI * (sunlight() * sunVisible(vC.xz, vC.y, -1) * lit + ambient()), pc.g.cam + d * at), a));
     return;
   }
+  float far_ = distance(vP, pc.g.cam);
+  if (roomAlong((vP - pc.g.cam) / far_) < far_ - 0.01) discard;
   px = max(length(dFdx(vP)), length(dFdy(vP))) * pc.g.jit.z;
   bool water = vKind < 1.5;
   float n = water ? 3.5 : 3.0;
@@ -64,5 +64,5 @@ void main() {
   // red hot
   if (!water && fract(vKind) > 0.3 && fract(vKind) < 0.45) { col += vec3(9.0, 2.4, 0.35) * (0.5 + 0.8 * h.y); }
   if (a < 0.01) discard;
-  o = vec4(finish(col, vP), a);
+  o = veiled(vec4(finish(col, vP), a));
 }

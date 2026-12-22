@@ -1,5 +1,5 @@
-// --beach-shot terrain moon [far near bang earth]: the moon from its own sky down to the dust, and the moon and the planet blown
-// up, second by second. Writes docs\moon_*.png. Included by beachmap.cpp.
+// --beach-shot terrain moon [far near bang earth calm]: the moon from its own sky down to the dust, and the moon and the planet
+// blown up, second by second. Writes docs\moon_*.png. Included by beachmap.cpp.
 std::string testMoon(void (*pump)()) {
   using S = Settings;
   using planet::D3;
@@ -13,7 +13,8 @@ std::string testMoon(void (*pump)()) {
   set_.v[S::WEATHER] = 1;
   G.give();
   const wchar_t* line = wcsstr(GetCommandLineW(), L" terrain moon") + 13;
-  const bool all = !wcsstr(line, L"far") && !wcsstr(line, L"near") && !wcsstr(line, L"bang") && !wcsstr(line, L"earth");
+  const bool all = !wcsstr(line, L"far") && !wcsstr(line, L"near") && !wcsstr(line, L"bang") && !wcsstr(line, L"earth") &&
+                   !wcsstr(line, L"calm");
   auto want = [&](const wchar_t* n) { return all || wcsstr(line, n); };
   auto run = [&](int n) {
     for (int i = 0; i < n; i++) {
@@ -92,6 +93,40 @@ std::string testMoon(void (*pump)()) {
     bang(L"bang");
     set_.v[S::FOV] = fov;
     run(2);
+  }
+  if (want(L"calm")) {  // without the moon the sea comes to rest
+    G.placeOn(start, sea, 1.7);
+    G.fly = true;
+    G.pitch = -0.1f;
+    run(200);
+    for (int i = 0; i < 400 && G.beach.stateAt(1)[1] < G.beach.stateAt(1)[0] + 0.7f; i++) {  // out to where it is deep enough
+      G.eye.x += 0.05f * std::sin(G.yaw);
+      G.eye.z += 0.05f * std::cos(G.yaw);
+      run(1);
+    }
+    auto swell = [&] {
+      float lo = 1e9f, hi = -1e9f;
+      for (int i = 0; i < 420; i++) {
+        run(1);
+        lo = std::min(lo, G.beach.stateAt(1)[1]);
+        hi = std::max(hi, G.beach.stateAt(1)[1]);
+      }
+      return hi - lo;
+    };
+    const float was = swell();
+    pic(L"calm_before");
+    G.lost[1] = { true, false, 40.f, 0.5f, 0 };
+    run(500);
+    const float calm = swell();
+    pic(L"calm_after");
+    G.use(Game::PUTBACK, true, 1 / 60.f);
+    run(900);
+    const float again = swell();
+    pic(L"calm_back");
+    note("  the sea goes up and down by %.0f cm, without the moon by %.0f cm, with it back by %.0f cm\n", 100 * was, 100 * calm,
+         100 * again);
+    say("without a moon the waves stop", calm < 0.25f * was);
+    say("they come back with it", again > 0.5f * was && !G.gone());
   }
   if (want(L"far") || want(L"near") || want(L"earth")) {
     G.goTo(1);

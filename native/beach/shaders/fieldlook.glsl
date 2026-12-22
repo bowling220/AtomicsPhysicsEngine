@@ -109,5 +109,5 @@ vec4 fieldLit() {
              (sunC * v * wrap * mix(1.0, open, 0.5) + amb * (0.25 + 0.75 * open) * (0.62 + 0.38 * N.y) + ground * open);
   col += alb * vec3(1.35, 1.40, 0.50) / PI * sunC * v * max(-d, 0.0) * thin * open +
          sunC * v * shine * 0.12 * pow(max(dot(N, H), 0.0), 26.0) + alb / PI * fireLit(vP, N);
-  return vec4(finish(col, vP), 1.0);
+  return vec4(col, 1.0);
 }

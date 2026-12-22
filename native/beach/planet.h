@@ -30,9 +30,6 @@ inline double step(double a, double b, double x) {
 constexpr double RPLANET = 120000, RMOON = 31700, MOONUP = 2200, MOONWAY = RMOON / 0.015, MOONG = 1.62 / 9.81;
 inline double R = RPLANET;
 inline int body = 0;
-// worn: the land worn by water and weather, with rock formations (2026-12-18). Off only to compare with the land before it
-// (Beach::old bit 64)
-inline bool worn = true;
 constexpr int OCT = 28, CELLS = 768;
 constexpr double DX = 0.05, PI = 3.14159265358979323846;
 // how often each octave of noise repeats in one radius. 0-6 hills, 7-10 bumps of 40 to 1.2 m, 11-14 materials, 15-20 clouds, 21
@@ -294,9 +291,9 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
         high = m;
       }
     }
-    const Clime w = worn ? clime(n) : Clime{};
+    const Clime w = clime(n);
     // hills on the plain (earthAt)
-    if (worn && raw > 8) {
+    if (raw > 8) {
       double ds;
       const double less = 1 - 0.72 * w.desert - 0.45 * w.jungle, s = rise(8, 28, raw, ds) * less, a = o[4] + 1, b = o[5] + 1,
                    c = o[6] + 1, h = 26 * a * a + 10 * b * b + 3 * c * c;
@@ -330,7 +327,7 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
       }
     }
     // gullies (earthAt)
-    if (worn) {
+    {
       constexpr int GK[4] = { 6, 7, 8, 9 };
       constexpr double GA[4] = { 16.0, 5.0, 1.6, 0.5 };
       const double amt = (0.35 + 0.65 * high) * (0.35 + 0.65 * step(-0.4, 0.4, noise(11, n))) * (1 - erg);
@@ -359,7 +356,7 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
   }
   // earthAt
   if (raw > 6 && y < 30) {
-    const Clime cw = worn ? clime(n) : Clime{};
+    const Clime cw = clime(n);
     const double de = std::max(cw.desert, cw.cold);
     if (de > 0.5) {
       const double p = oasis(n) * step(0.5, 0.9, de) * step(30, 20, y) * step(6, 18, raw);
@@ -386,7 +383,7 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
       }
     }
   // lakes, rivers and the edge of the sea in the cold land (earthAt)
-  auto frozen = [&](double h) { return worn && h < ICE && raw > -22 + 10 * o[5] && clime(n).cold + 0.10 * o[6] > 0.6 ? ICE : h; };
+  auto frozen = [&](double h) { return h < ICE && raw > -22 + 10 * o[5] && clime(n).cold + 0.10 * o[6] > 0.6 ? ICE : h; };
   if (broad) return frozen(y);
   const double L = step(1, 6, y), B[4] = { 0.60 * L, 0.03 + 0.14 * L, 0.08, 0.015 + 0.01 * L };
   const double crag = 1 + 3.5 * high;
@@ -452,9 +449,11 @@ struct Gpu {
   int32_t ices[4];
   float knock[4], farm[4];
   int32_t farmI[4];
+  float props[12][4];
+  int32_t propN[4];
 };
 
-static_assert(sizeof(Gpu) == 7 * 16 + 5 * 16 + 28 * 28 + 6 * 20 + 32 + 208 + 1024 + 32 + 1040 + 528 + 32);
+static_assert(sizeof(Gpu) == 7 * 16 + 5 * 16 + 28 * 28 + 6 * 20 + 32 + 208 + 1024 + 32 + 1040 + 528 + 32 + 208);
 
 // The trunk of a palm, the same numbers as in shaders/palm.glsl: enough to know how much wood is left beside a notch and what it
 // has to carry
@@ -545,6 +544,14 @@ inline double farm(D3 n, double y) {
   return r <= 0 ? 0 : m * r * (1 - step(-0.10, 0.05, noise(5, n) + 0.5 * noise(6, n)));
 }
 
+// old groves of redwoods, in the mild climate only
+inline double grove(D3 n) {
+  const Clime c = clime(n);
+  const double mild = (1 - c.desert) * (1 - c.jungle) * (1 - c.blossom) * (1 - step(0.2, 0.5, c.cold));
+  const D3 m{ n.z, n.x, n.y };
+  return mild <= 0 ? 0 : mild * step(-0.04, 0.08, noise(4, m) + 0.45 * noise(6, m));
+}
+
 inline double grade(D3 n) {
   const D3 h = std::fabs(n.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 }, x = unit(h - n * dot(h, n)), z = cross(x, n);
   const double e = 3 / R;
@@ -568,7 +575,7 @@ struct Wood {
   double reach = 590;
 
   struct Tree {
-    int face = -1, i = 0, j = 0, kind = -1;
+    int face = -1, i = 0, j = 0, kind = -1, breed = 0;  // breed: breedOf in shaders/tree.glsl; redwoods are known by their size
     D3 n;
     float y = 0, size = 1;
     float along[3] = {};
@@ -584,6 +591,128 @@ struct Wood {
   int at[3] = { -1, 0, 0 };
   size_t next = 0;
   bool dirty = true;
+  mutable bool tall = false;  // redwoods stand near
+
+  // What people left on the planet (shaders/props.glsl draws it): at most one in each square of 52 by 52 tree places, 250 m.
+  // what: the numbers of props.glsl, -1: nothing here
+  static constexpr int LOT = 52, LOTS = M / LOT;
+
+  struct Site {
+    int what = -1;
+    D3 n;
+    float y = 0, turn = 0;
+  };
+
+  mutable std::map<std::array<int, 3>, Site> sites;
+
+  static D3 onFace(int face, double a, double b) {  // a, b: tree places along the face
+    const int ax = face >> 1;
+    double c[3];
+    c[ax] = face & 1 ? -1 : 1;
+    c[(ax + 1) % 3] = std::tan((a / M * 2 - 1) * PI / 4);
+    c[(ax + 2) % 3] = std::tan((b / M * 2 - 1) * PI / 4);
+    return unit({ c[0], c[1], c[2] });
+  }
+
+  static Site choose(int face, int i, int j) {
+    enum { TORII, LANTERN, BOAT, WELL, MILL, DOLMEN, RUIN, IGLOO, LIGHTHOUSE };
+
+    auto rnd = [&](uint32_t s) {
+      return hash(hash(uint32_t(i) * 0x9e3779b9u + s * 77 + 5) ^ hash(uint32_t(j) + 0x85ebca6bu * uint32_t(face + 11)) ^
+                  SEED[0]) /
+             4294967296.0;
+    };
+    Site o;
+    if (rnd(1) > 0.62) return o;
+    bool sea = false;
+    for (int k = 0; k < 9; k++) {  // a few places are tried until one suits something
+      const D3 n = onFace(face, (i + 0.12 + 0.76 * rnd(10 + k)) * LOT, (j + 0.12 + 0.76 * rnd(30 + k)) * LOT);
+      const double y = height(n, true);
+      if (y < 0) sea = true;
+      if (y < 1.1 || y > 240) continue;
+      const Clime c = clime(n);
+      const double steep = grade(n), q = rnd(50 + k);
+      int what = -1;
+      if (y < 2.3) {
+        if (c.cold < 0.3 && steep < 0.16) what = BOAT;
+      } else if (steep > 0.16) continue;
+      else if (c.cold > 0.6) what = steep < 0.08 ? IGLOO : -1;
+      else if (sea && y > 2.8 && y < 24 && q < 0.35) what = steep < 0.09 ? LIGHTHOUSE : -1;
+      else if (c.blossom > 0.4) what = q < 0.45 ? TORII : LANTERN;
+      else if (c.desert > 0.6) what = steep < 0.07 && y > 3.5 && q < 0.8 ? RUIN : -1;
+      else if (c.jungle > 0.4) what = steep < 0.07 && q < 0.5 ? RUIN : DOLMEN;
+      else if (y > 5 && y < 90 && steep < 0.07 && density(n, y) < 0.05 && grove(n) < 0.05)
+        what = q < 0.35 ? MILL : q < 0.7 ? WELL : DOLMEN;
+      else if (y > 6) what = DOLMEN;
+      if (what < 0 || oasis(n) > 0.2 && c.desert > 0.5) continue;
+      o.what = what;
+      o.n = n;
+      o.y = (float)height(n) - 0.03f;
+      o.turn = float(0.999 * rnd(70));
+      break;
+    }
+    return o;
+  }
+
+  const Site& site(int face, int i, int j) const {
+    auto it = sites.find({ face, i, j });
+    if (it == sites.end()) {
+      if (sites.size() > 4000) sites.clear();
+      it = sites.emplace(std::array<int, 3>{ face, i, j }, choose(face, i, j)).first;
+    }
+    return it->second;
+  }
+
+  // does something stand so close to this tree place that nothing may grow there?
+  bool taken(int face, int i, int j, D3 n) const {
+    if (i < 0 || j < 0 || i >= M || j >= M || body) return false;
+    static const float CLEAR[9] = { 6, 3.5f, 3.5f, 5, 11, 6, 9, 7, 7 };
+    const Site& s = site(face, i / LOT, j / LOT);
+    if (s.what < 0) return false;
+    const D3 d = n - s.n;
+    return std::sqrt(dot(d, d)) * R < CLEAR[s.what];
+  }
+
+  // the nearest of them, for the GPU
+  void near12(const Chart& c, D3 n, float to[12][4], int32_t& count) const {
+    struct One {
+      double far_;
+      const Site* s;
+    };
+
+    std::vector<One> all;
+    const double v[3] = { n.x, n.y, n.z }, most = std::max({ std::fabs(n.x), std::fabs(n.y), std::fabs(n.z) });
+    int fresh = 0;
+    for (int face = 0; face < 6; face++) {
+      const int ax = face >> 1;
+      const double w = face & 1 ? -v[ax] : v[ax];
+      if (w < 0.97 * most) continue;
+      auto cell = [&](double q) { return (int)std::floor((std::atan(q / w) / (PI / 4) * 0.5 + 0.5) * LOTS); };
+      const int ci = cell(v[(ax + 1) % 3]), cj = cell(v[(ax + 2) % 3]);
+      for (int ring = 0; ring <= 4; ring++)
+        for (int b = -ring; b <= ring; b++)
+          for (int a = -ring; a <= ring; a++) {
+            if (std::max(std::abs(a), std::abs(b)) != ring) continue;
+            const int i = ci + a, j = cj + b;
+            if (i < 0 || j < 0 || i >= LOTS || j >= LOTS) continue;
+            if (!sites.count({ face, i, j }) && ++fresh > 6) continue;  // a few new squares a frame
+            const Site& s = site(face, i, j);
+            if (s.what < 0) continue;
+            const D3 d = s.n - n;
+            all.push_back({ dot(d, d), &s });
+          }
+    }
+    std::sort(all.begin(), all.end(), [](const One& a, const One& b) { return a.far_ < b.far_; });
+    count = (int32_t)std::min<size_t>(all.size(), 12);
+    for (int k = 0; k < count; k++) {
+      double x, z;
+      c.at(all[k].s->n, x, z);
+      to[k][0] = (float)x;
+      to[k][1] = all[k].s->y;
+      to[k][2] = (float)z;
+      to[k][3] = float(all[k].s->what) + all[k].s->turn;
+    }
+  }
 
   static double density(D3 n, double y) {  // woodsAt in shaders/planetground.glsl
     const Clime c = clime(n);
@@ -660,7 +789,7 @@ struct Wood {
       if (ei || ej) {
         // the edge of a plot: a hedge, with a gap somewhere to get in, and now and then a tree on the corner
         const D3 n = ei ? at_(i, j + 0.5) : at_(i + 0.5, j);
-        if (noise(5, n) + 0.5 * noise(6, n) < 0.0) {
+        if (noise(5, n) + 0.5 * noise(6, n) < 0.0 && !taken(face, i, j, n)) {
           budget--;
           const double y = height(n, true);
           if (y > 11 && y < 64 && farm(n, y) > 0.5 && grade(n) < 0.16) {
@@ -690,6 +819,7 @@ struct Wood {
       c[(ax + 1) % 3] = std::tan(((i + 0.5 + (rnd(2) - 0.5) * 0.72) / M * 2 - 1) * PI / 4);
       c[(ax + 2) % 3] = std::tan(((j + 0.5 + (rnd(3) - 0.5) * 0.72) / M * 2 - 1) * PI / 4);
       k.n = unit({ c[0], c[1], c[2] });
+      if (taken(face, i, j, k.n)) continue;
       budget--;
       const double y = height(k.n, true);
       const Clime cl = clime(k.n);
@@ -734,7 +864,8 @@ struct Wood {
       if (cl.desert > 0.8 && y > 6 && y < 120 && pick < 0.013 && oasis(k.n) < 0.05) {
         k.y = (float)height(k.n);
         k.size = float(0.80 + 0.40 * rnd(4));
-        k.kind = pick < 0.005 ? 34 : 31;
+        k.kind = pick < 0.005 ? 34 : pick < 0.0066 ? 28 : 31;
+        k.breed = k.kind == 28 ? (pick < 0.0060 ? 3 : 6) : 0;
         dirty = true;
         continue;
       }
@@ -754,11 +885,14 @@ struct Wood {
         }
       }
       if (y < 2.0 || y > 250 || pick > density(k.n, y)) continue;
+      bool wet = low(k.n, y);
       {
         bool way = false;
         for (const Fall& q : falls) {
           double u, v;
-          if (fallLocal(q, k.n, u, v) && (std::fabs(v) < 5 || u > -3.5)) way = true;
+          if (!fallLocal(q, k.n, u, v)) continue;
+          if (std::fabs(v) < 5 || u > -3.5) way = true;
+          else if (std::fabs(v) < 16) wet = true;
         }
         if (way) continue;
       }
@@ -774,6 +908,9 @@ struct Wood {
                      fir = std::max(0.90 * step(0.12, 0.36, s), 0.75 * cold), birch = 0.06 + 0.72 * step(0.10, 0.34, -s),
                      q = rnd(7);
         k.kind = q < 0.10 + 0.22 * (1 - deep) ? 31 : r < fir ? 32 : rnd(8) < birch ? 30 : 28;
+        if (cl.desert > 0.12 && k.kind != 31 && rnd(14) < 0.75) k.kind = 28;  // the dry edge of the wood: acacias
+        wet = wet && k.kind != 31 && cl.desert < 0.12 && cl.cold < 0.6 && cl.jungle < 0.4 && cl.blossom < 0.4 && rnd(15) < 0.6;
+        if (wet) k.kind = 28;
         if (k.kind != 31) k.size = float((0.66 + 0.60 * rnd(4)) * (0.86 + 0.34 * deep));
       }
       // tall palms and broad trees over thick bushes
@@ -788,7 +925,46 @@ struct Wood {
         k.kind = q < 0.52 ? 26 : q < 0.68 ? 27 : q < 0.84 ? 32 : 31;
         if (noise(6, k.n) + 0.4 * noise(5, k.n) < -0.28) k.kind = 33;
       }
+      // redwoods far apart, young ones and bushes between them, and room for ferns (woodAt in tree.glsl knows them by their size)
+      else if (y > 8 && y < 130 && rnd(9) < grove(k.n)) {
+        const double q = rnd(8);
+        if (q > 0.46) {
+          k.kind = -1;
+          continue;
+        }
+        k.kind = q < 0.36 ? 32 : 31;
+        k.size = float(q < 0.24 ? 2.0 + 0.45 * rnd(4) : 0.55 + 0.35 * rnd(4));
+      }
+      if (k.size < 1.7f) k.breed = wet && k.kind == 28 ? 1 : breed(k.kind, k.n, y, cl, rnd(12), rnd(13));
     }
+  }
+
+  // low ground where the water stands: willows, as along the streams
+  static bool low(D3 n, double y) { return y < 13 && noise(5, { n.z, n.x, n.y }) > 0.05; }
+
+  // Which breed of its kind grows here. Breeds stand together like kinds do: s and p change over some hundred metres. q, r:
+  // random
+  static int breed(int kind, D3 n, double y, const Clime& c, double q, double r) {
+    const D3 m{ n.z, n.x, n.y };
+    const double s = noise(5, m) + 0.6 * noise(6, m), p = noise(4, m) + 0.4 * noise(6, m);
+    const bool warm = c.desert > 0.12;
+    switch (kind) {
+      case 26: return r < 0.10 ? 1 : s > 0.22 && q < 0.8 ? 2 : s < -0.25 && q < 0.8 ? 1 : 0;
+      case 27: return q < step(0.0, 0.3, p) * 0.9 + 0.08 ? 1 : 0;
+      case 28:
+        if (r < 0.025) return 5;
+        if (warm) return q < 0.70 ? 3 : q < 0.80 ? 6 : 7;
+        if (c.jungle > 0.4) return 0;
+        if (s > 0.20) return q < 0.75 ? 4 : 0;
+        return s < -0.20 && q < 0.55 ? 2 : 0;
+      case 30: return s > 0.05 && q < 0.85 ? 1 : 0;
+      case 32:
+        if (warm) return q < 0.7 ? 3 : 2;
+        if (c.blossom > 0.4) return q < 0.7 ? 2 : 0;
+        if (c.cold > 0.6) return 0;
+        return p > 0.10 ? (q < 0.8 ? 2 : 0) : p < -0.22 ? (q < 0.75 ? 4 : 0) : 0;
+    }
+    return 0;
   }
 
   // for the GPU: sorted into squares of the chart you are on
@@ -798,8 +974,10 @@ struct Wood {
     int cutN = 0;
     for (auto& [w, b] : burns) b.place = -1;
     memset(to, 0, (size_t)SIDE * SIDE * 32);
+    tall = false;
     for (const Tree& k : t) {
       if (k.kind < 0) continue;
+      tall |= k.kind == 32 && k.size > 1.7f;
       const D3 d = k.n - n;
       if (dot(d, d) > (reach / R) * (reach / R)) continue;
       double x, z;
@@ -812,7 +990,7 @@ struct Wood {
       p[0] = (float)x;
       p[1] = k.y;
       p[2] = (float)z;
-      p[3] = k.kind + 1 + (k.size - 0.5f) * 0.5f;
+      p[3] = 100 * k.breed + k.kind + 1 + (k.size - 0.5f) * 0.5f;
       if (k.kind >= 36) {
         double x1, z1;
         c.at(unit(k.n + D3{ k.along[0], k.along[1], k.along[2] } * (1 / R)), x1, z1);

@@ -5,7 +5,7 @@
 namespace vk {
 
 struct Context : Pictures {
-  static constexpr int FRAMES = 2, STAMPS = 64;
+  static constexpr int FRAMES = 2, STAMPS = 128;
 
   struct Frame {
     VkCommandBuffer cmd, sim = {};
@@ -105,6 +105,22 @@ struct Context : Pictures {
     beginRendering(c, low, attachment(resolved.v, COLOUR_TARGET, VK_ATTACHMENT_LOAD_OP_DONT_CARE), &depth);
   }
 
+  // from here on only what one can see through, with the depth of everything else to read (Look::over)
+  void beginOver(VkCommandBuffer c) {
+    const VkPipelineStageFlags2 FS = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    vkCmdEndRendering(c);
+    barrier(c, depthOne.i, { DEPTH_TARGET, EARLY_DEPTH | LATE_DEPTH, DEPTH_WRITE }, { SAMPLED, FS, SHADER_READ },
+            VK_IMAGE_ASPECT_DEPTH_BIT);
+    barrier(c, resolved.i, { COLOUR_TARGET, COLOUR_OUT, COLOUR_WRITE },
+            { COLOUR_TARGET, COLOUR_OUT, COLOUR_WRITE | COLOUR_READ });
+    barrier(c, veil.i, { ANY, COMPUTE, 0 }, { COLOUR_TARGET, COLOUR_OUT, COLOUR_WRITE | COLOUR_READ });
+    const VkRenderingAttachmentInfo both[2] = { attachment(resolved.v, COLOUR_TARGET, VK_ATTACHMENT_LOAD_OP_LOAD),
+                                                attachment(veil.v, COLOUR_TARGET, VK_ATTACHMENT_LOAD_OP_CLEAR) };
+    beginRendering(c, low, both[0], nullptr, 2);
+    vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layoutPic, 0, 1, &picSet[built & 1], 0, nullptr);
+    depthRead = true;
+  }
+
   // the scene is drawn: make the window's picture of it, and leave that ready for the panels to be drawn on top
   void finishScene(VkCommandBuffer c, VkPipeline up, const Push& push, uint32_t cloudW = 0, uint32_t cloudH = 0,
                    const float* jit = nullptr, bool again = false) {
@@ -113,8 +129,12 @@ struct Context : Pictures {
     const int k = built++ & 1;
     const Image &before = hist[k ^ 1], &after = hist[k];
     barrier(c, resolved.i, { COLOUR_TARGET, COLOUR_OUT, COLOUR_WRITE }, sampled);
-    barrier(c, depthOne.i, { DEPTH_TARGET, COLOUR_OUT | LATE_DEPTH, COLOUR_WRITE | DEPTH_WRITE }, sampled,
-            VK_IMAGE_ASPECT_DEPTH_BIT);
+    barrier(c, depthOne.i,
+            depthRead ? ImageUse{ SAMPLED, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, SHADER_READ }
+                      : ImageUse{ DEPTH_TARGET, COLOUR_OUT | LATE_DEPTH, COLOUR_WRITE | DEPTH_WRITE },
+            sampled, VK_IMAGE_ASPECT_DEPTH_BIT);
+    barrier(c, veil.i, depthRead ? ImageUse{ COLOUR_TARGET, COLOUR_OUT, COLOUR_WRITE } : empty, sampled);
+    depthRead = false;
     barrier(c, before.i, histNew ? empty : worked, worked);
     histNew = false;
     barrier(c, after.i, empty, worked);
@@ -206,6 +226,8 @@ struct Context : Pictures {
   }
 
 private:
+  bool depthRead = false;  // beginOver was called in this frame
+
   void makeFrames() {
     VkCommandPoolCreateInfo pc{ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
     pc.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -281,11 +303,11 @@ private:
   }
 
   static void beginRendering(VkCommandBuffer c, VkExtent2D area, const VkRenderingAttachmentInfo& colour,
-                             const VkRenderingAttachmentInfo* depth = nullptr) {
+                             const VkRenderingAttachmentInfo* depth = nullptr, uint32_t colours = 1) {
     VkRenderingInfo r{ VK_STRUCTURE_TYPE_RENDERING_INFO };
     r.renderArea.extent = area;
     r.layerCount = 1;
-    r.colorAttachmentCount = 1;
+    r.colorAttachmentCount = colours;  // that many from `colour` on
     r.pColorAttachments = &colour;
     r.pDepthAttachment = depth;
     vkCmdBeginRendering(c, &r);

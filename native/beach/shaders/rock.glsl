@@ -1,6 +1,5 @@
 // Bare rock on the planet: folded layers of different colours, blocks with dark cracks between them, and ledges where soil and
 // grass hold on. The same from near and far, so a mountain keeps its look as you fly up to it. Included by shade.glsl.
-#define OLDROCK ((int(pc.g.res2.z) & 512) != 0)  // the rock before this, to compare
 
 // from the planet's axes to the camera's
 vec3 toEye(vec3 w) { return vec3(dot(w, PL.cx), dot(w, PL.cn), dot(w, PL.cz)); }

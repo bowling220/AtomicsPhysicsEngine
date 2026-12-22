@@ -28,6 +28,7 @@ struct Pictures : Pipelines {
 
   // plain, motion: what DLSS reads, the scene with its dim places and mirrors, and how far each point moved
   Image plain, motion;
+  Image veil;  // how much of each point is hidden by smoke, dust and fire, drawn with them
   Dlss dlss;
   bool useDlss = false;
   bool flipJit = false;
@@ -134,7 +135,7 @@ private:
   }
 
   void makePictures() {
-    for (Image* x : { &resolved, &depthOne, &hist[0], &hist[1], &out, &plain, &motion }) destroy(*x);
+    for (Image* x : { &resolved, &depthOne, &hist[0], &hist[1], &out, &plain, &motion, &veil }) destroy(*x);
     histNew = true;
     low = size;
     const VkImageAspectFlags CA = VK_IMAGE_ASPECT_COLOR_BIT, DA = VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -144,6 +145,7 @@ private:
     VkExtent2D scene = size;
     if (big != 1) scene = { uint32_t(size.width * big + 2), uint32_t(size.height * big + 2) };
     resolved = picture(COLOR, scene, DRAW | FROM | SAMPLE, CA);
+    veil = picture(VEIL, scene, DRAW | SAMPLE, CA);
     depthOne = picture(DEPTH, scene, DEPTHS | SAMPLE, DA);
     for (auto& x : hist) x = picture(VK_FORMAT_R16G16B16A16_SFLOAT, size, TO | SAMPLE | STORE, CA);
     out = picture(COLOR, size, DRAW | STORE | FROM | TO, CA);
@@ -161,7 +163,8 @@ private:
         { nullptr, hist[k].v, GENERAL },  //
         { nullptr, out.v, GENERAL },  //
         { nullptr, plain.v, GENERAL },  //
-        { nullptr, motion.v, GENERAL },
+        { nullptr, motion.v, GENERAL },  //
+        { linear, veil.v, SAMPLED },
       };
       VkWriteDescriptorSet w[PICTURES];
       for (uint32_t i = 0; i < PICTURES; i++) {

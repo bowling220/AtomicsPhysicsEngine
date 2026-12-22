@@ -33,9 +33,8 @@ struct Beach {
   // ---- for the tests
   bool profile = false;  // time every pass on its own
   std::vector<VkPipeline> names;  // then: whose time each stamp ends
-  // the ways frames were made before, to measure against (bits: 1 sky, 2 passes, 4 mesh, 8 shadow, 16 rays, 32 one queue, 64 the
-  // land before it was worn, 128 no light from the land on itself, 256 the clear-sky light and the old display curve, 512 the
-  // rock in one colour)
+  // the ways frames were made before, to measure against (bits: 1 sky, 2 passes, 4 mesh, 8 shadow, 16 rays, 32 one queue, 64
+  // trees behind hills)
   int old = 0;
 
   // ---- buffers. Of a pair, one is read and the other written, and they change places (u, s, f, b below)
@@ -70,11 +69,9 @@ struct Beach {
   vk::Buffer FX;  // for every 2 x 2 pixels of the scene: how open the place is, rays of light, mirrors
 
   // plants
-  vk::Buffer TREE, treeStage;  // meshes and leaf picture, from the file
-  vk::Buffer TSH;  // the shadow they throw; the land mesh and the land's light on itself
+  vk::Buffer TSH;  // the shadow they throw; the land mesh, the land's light on itself and the table of noise
   vk::Buffer INST, TDR;  // the ones in view, draw commands and index lists
   vk::Buffer WOOD, woodStage[FRAMES];  // the table of trees round you
-  VkDeviceSize treeStart = 0;  // where the leaf picture starts in TREE
 
   // the planet: its numbers, and tiles of changed ground on their way to the program and back. The last of PLN and OUTP are for
   // flush()
@@ -105,7 +102,15 @@ struct Beach {
   VkPipeline surface[2] = {}, bodyDraw[2] = {}, skyDraw[2] = {}, partDraw[2] = {}, rainDraw[2] = {}, flameDraw[2] = {},
              fxDraw[2] = {};
   VkPipeline treeCover = nullptr, treeDraw = nullptr;  // first only their depth, then their colour
+  VkPipeline propDraw = nullptr;  // what people left (shaders/props.glsl)
   VkPipeline uiDraw = nullptr, diveDraw = nullptr;
+  VkPipeline surfFar = nullptr;  // the land farther away than anybody can see what it is made of
+  VkPipeline bodyPlain = nullptr;  // bodies until bodyDraw is ready
+
+  // It makes them in the background. Those the game can begin without are null at first: the detailed land and bodies, the
+  // plants, the dive, and everything for an eye under water. drawWorld draws with what there is
+  vk::Builder* builder = new vk::Builder;  // never freed: its threads may outlive the game
+  bool allAtOnce = false;  // the tests wait for every one of them
 
   // ---- where the simulation is
   uint32_t u = 0, s = 0, f = 0, b = 0;  // which of U, S and M, F, B is the newest
@@ -130,8 +135,7 @@ struct Beach {
   // ---- what has been done already
   bool loaded = false;  // the first frame's fills and copies
   int stageAge = 0;  // frames since then
-  bool trees = false;  // the plants' file is there
-  uint64_t treeFrame = 0;  // when it was copied
+  bool trees = true;  // off only to measure what they cost
   bool indexed = false;  // their index lists are made
   // the sky was worked out for this sun, height and gloom; frames in which all of its rows are to be done again
   Vec3 sunDone{ 9, 9, 9 };
@@ -141,6 +145,7 @@ struct Beach {
   float woodAt_[2] = { 1e9f, 1e9f };  // where the table of trees was made
   // the shadow of the trees is worked out some rows a frame: the next row (-1: none), where, for which sun
   bool shadeOld = true;
+  float propsWere = 0;
   int shadeRow = -1;
   float shadeAt[2] = { 1e9f, 1e9f };
   Vec3 shadeSun{};
@@ -165,31 +170,15 @@ struct Beach {
     memcpy(fontStage.map, grey.data(), grey.size());
   }
 
-  // the small plants (tools/bake_plants.py). Without the file the land is simply bare.
-  void loadTrees(const std::wstring& file) {
-    TSH = vk->buffer(16ull << 20, true);
+  // the plants' buffers: nothing in them is loaded, the card fills them (shaders/tree.comp)
+  void makePlants() {
+    TSH = vk->buffer(32ull << 20, true);
     WOOD = vk->buffer(8 << 20, true);
     WOODv = vk->buffer(8 << 20, true);
     for (auto& w : woodStage) w = vk->buffer(8 << 20, false);
     INST = vk->buffer(120ull * 16384 * 32, true);
     TDR = vk->buffer((1024 + INDICES) * 4ull, true);
     indexed = false;
-    FILE* f = _wfopen(file.c_str(), L"rb");
-    if (!f) return;
-    _fseeki64(f, 0, SEEK_END);
-    const long long n = _ftelli64(f);
-    _fseeki64(f, 0, SEEK_SET);
-    float h[4] = {};
-    if (n > 4096 && fread(h, 1, 16, f) == 16 && h[0] == 1349 && (h[1] == 72 || h[1] == 78)) {
-      fseek(f, 0, SEEK_SET);
-      treeStage = vk->buffer(n, false);
-      trees = fread(treeStage.map, 1, (size_t)n, f) == (size_t)n;
-      if (trees) {
-        TREE = vk->buffer(n, true);
-        treeStart = (VkDeviceSize)h[3] * 16;
-      }
-    }
-    fclose(f);
   }
 
   void init(vk::Context& c) {
@@ -209,6 +198,22 @@ struct Beach {
 
   // slivers thinner than a pixel cost more than anything else
   uint32_t ringCount() const { return (uint32_t)std::ceil(360 / pg.ring[3]); }
+
+  // how many of the rings are near enough for surface.frag, which is done with them at 190 m x opt[4].x. An even number, because
+  // far out two rings may be one (rings.glsl)
+  uint32_t closeRings() const {
+    const float R = 190 / 0.97f * last.opt[4][0];
+    uint32_t i = 0;
+    while (i < ringCount() && ringRadius(i) < R) i += 2;
+    return i;
+  }
+
+  // the same as radius() in rings.glsl
+  float ringRadius(uint32_t i) const {
+    const float x = i * pg.ring[3];
+    return x <= 200 ? pg.ring[0] * x / 200
+                    : pg.ring[0] * std::exp(pg.ring[1] * (std::min(x, 290.f) - 200) + pg.ring[2] * std::max(x - 290, 0.f));
+  }
 
   // ---- ground that leaves the window
   bool inWindow(const int32_t* w, int tx, int tz) const {
@@ -390,7 +395,7 @@ inline void Beach::makeBuffers(vk::Context& c) {
   TILE = c.buffer((VkDeviceSize)N * W / 64 * 8, true);
   SKC = c.buffer(1024 * 256 * 16, true);
   CLD = c.buffer((256 * 256 + 1536 * 384) * 16, true);
-  FX = c.buffer((1920 * 1088 + 4 * 522240) * 16, true);
+  FX = c.buffer((1920 * 1088 + 4 * 522240 + 1) * 16, true);
   RK = c.buffer(ROCKS * 12 * 16, true);
   DRW = c.buffer(ROCKS * 16, true);
   for (auto& g : globals) g = c.buffer(sizeof(Globals), false);
@@ -405,85 +410,95 @@ inline void Beach::makeBuffers(vk::Context& c) {
   for (auto& x : UIV) x = c.buffer(UIMAX * 32, false);
 }
 
-// the driver turns each shader into GPU code here, the slowest part of a first start: all of them at once, one thread each
+// The driver turns each shader into GPU code here, the slowest part of a first start. What is needed comes first, short ones and
+// long ones together; then the rest in the order in which one misses it
 inline void Beach::makePipelines(vk::Context& c) {
-  std::vector<std::thread> t;
-  std::atomic<int> ready_{ 0 };
-  auto work = [&](auto f) {
-    t.emplace_back([f, &ready_]() mutable {
-      f();
-      ready_++;
-    });
+  using vk::Builder;
+  auto comp = [&](const char* name, VkPipeline& p, vk::Code code, bool pictures = false) {
+    builder->add(Builder::NEEDED, name, p, [&c, code, pictures] { return c.compute(code, pictures); });
   };
-  auto comp = [&](VkPipeline& p, vk::Code code, bool pictures = false) {
-    work([&c, &p, code, pictures] { p = c.compute(code, pictures); });
+  auto draw = [&](Builder::When when, const char* name, VkPipeline& p, vk::Code vs, vk::Code fs, vk::Look look) {
+    builder->add(when, name, p, [&c, vs, fs, look] { return c.graphics(vs, fs, look); });
   };
-  auto draw = [&](VkPipeline& p, vk::Code vs, vk::Code fs, vk::Look look) {
-    work([&c, &p, vs, fs, look] { p = c.graphics(vs, fs, look); });
-  };
-  // over water and under it
-  auto both = [&](VkPipeline* p, vk::Code vs, vk::Code fs, vk::Look look) {
-    for (int k = 0; k < 2; k++) {
-      look.under = k == 1;
-      draw(p[k], vs, fs, look);
-    }
-  };
+  const auto NEEDED = Builder::NEEDED, LATER = Builder::LATER;
+
+  comp("body", body, spv::body_comp);
+  comp("power", power, spv::power_comp);
+  comp("tree", treeC, spv::tree_comp);
+  comp("init", init_, spv::init_comp);
+  comp("interact", interact, spv::interact_comp);
+  comp("rings", rings, spv::rings_comp);
+  comp("lit", lit, spv::lit_comp);
+  comp("page", page, spv::page_comp);
+  comp("upscale", upscale, spv::upscale_comp, true);
+  comp("splat", splat, spv::splat_comp);
+  comp("water", water, spv::water_comp);
+  comp("sand", sand, spv::sand_comp);
+  comp("foam", foam, spv::foam_comp);
+  comp("derive", derive, spv::derive_comp);
+  comp("trace", trace, spv::trace_comp);
+  comp("sky", sky_, spv::sky_comp);
+  comp("splash", splash, spv::splash_comp);
+  comp("part", part, spv::part_comp);
+  comp("sound", sound, spv::sound_comp);
+  comp("tiles", tiles, spv::tiles_comp);
+  comp("cover", cover, spv::cover_comp);
+  comp("shadow", shadow, spv::shadow_comp);
+  comp("grass", grass, spv::grass_comp);
+  comp("fire", fire, spv::fire_comp);
 
   // where the card can, the land is coarser far away; not for an eye under water
-  const auto STRIP = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-  const vk::Code plainLand = spv::surface_vert, coarseLand = spv::surfcoarse_vert;
-  draw(surface[0], c.coarse ? coarseLand : plainLand, spv::surface_frag,
-       { .topology = STRIP, .writeDepth = true, .two = c.coarse });
-  draw(surface[1], plainLand, spv::surface_frag, { .topology = STRIP, .writeDepth = true, .under = true });
-  both(bodyDraw, spv::body_vert, spv::body_frag, { .writeDepth = true });
-  both(skyDraw, spv::sky_vert, spv::sky_frag, {});
-  both(partDraw, spv::part_vert, spv::part_frag, { .blend = true });
-  both(rainDraw, spv::rain_vert, spv::rain_frag, { .blend = true });
-  draw(uiDraw, spv::ui_vert, spv::ui_frag, { .blend = true, .flat = true });
-  draw(diveDraw, spv::sky_vert, spv::dive_frag, {});
-  comp(upscale, spv::upscale_comp, true);
-  comp(body, spv::body_comp);
-  comp(splat, spv::splat_comp);
-  comp(init_, spv::init_comp);
-  comp(water, spv::water_comp);
-  comp(sand, spv::sand_comp);
-  comp(foam, spv::foam_comp);
-  comp(derive, spv::derive_comp);
-  comp(interact, spv::interact_comp);
-  comp(trace, spv::trace_comp);
-  comp(sky_, spv::sky_comp);
-  comp(splash, spv::splash_comp);
-  comp(part, spv::part_comp);
-  comp(sound, spv::sound_comp);
-  comp(tiles, spv::tiles_comp);
-  comp(cover, spv::cover_comp);
-  comp(shadow, spv::shadow_comp);
-  comp(power, spv::power_comp);
-  both(fxDraw, spv::fx_vert, spv::fx_frag, { .blend = true });
-  comp(page, spv::page_comp);
-  comp(grass, spv::grass_comp);
-  comp(fire, spv::fire_comp);
-  both(flameDraw, spv::flame_vert, spv::flame_frag, { .blend = true });
-  comp(rings, spv::rings_comp);
-  comp(lit, spv::lit_comp);
-  comp(treeC, spv::tree_comp);
-  draw(treeDraw, spv::tree_vert, spv::tree_frag, { .twice = 2 });
-  draw(treeCover, spv::tree_vert, spv::treecover_frag, { .writeDepth = true, .twice = 1 });
+  const vk::Code plainLand = spv::surface_vert, land = c.coarse ? vk::Code(spv::surfcoarse_vert) : plainLand;
+  vk::Look ground{ .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, .writeDepth = true, .two = c.coarse };
+  draw(NEEDED, "surffar", surfFar, land, spv::surffar_frag, ground);
+  draw(NEEDED, "bodyplain", bodyPlain, spv::body_vert, spv::bodyplain_frag, { .writeDepth = true });
+  draw(NEEDED, "ui", uiDraw, spv::ui_vert, spv::ui_frag, { .blend = true, .flat = true });
 
-  // The window goes on answering meanwhile, or Windows takes the game for dead and offers to close it. What is ready goes to
-  // the file every half minute, so a start that is broken off has not been for nothing
-  const int all = (int)t.size();
-  ULONGLONG kept = GetTickCount64();
-  while (ready_ < all) {
-    if (waiting) waiting(ready_, all);
-    Sleep(15);
-    if (GetTickCount64() - kept > 30000) {
-      c.saveMade();
-      kept = GetTickCount64();
-    }
+  struct Kind {
+    const char *name, *under;
+    VkPipeline* p;
+    vk::Code vs, fs;
+    vk::Look look;
+  };
+
+  const Kind AIR[] = { { "skydraw", "skydraw_u", skyDraw, spv::sky_vert, spv::sky_frag, {} },
+                       { "partdraw", "partdraw_u", partDraw, spv::part_vert, spv::part_frag, { .blend = true, .over = true } },
+                       { "rain", "rain_u", rainDraw, spv::rain_vert, spv::rain_frag, { .blend = true } },
+                       { "fx", "fx_u", fxDraw, spv::fx_vert, spv::fx_frag, { .blend = true, .over = true } },
+                       { "flame", "flame_u", flameDraw, spv::flame_vert, spv::flame_frag, { .blend = true, .over = true } } };
+  for (const Kind& k : AIR) draw(NEEDED, k.name, k.p[0], k.vs, k.fs, k.look);
+
+  draw(LATER, "surface", surface[0], land, spv::surface_frag, ground);
+  draw(LATER, "treecover", treeCover, spv::tree_vert, spv::treecover_frag, { .writeDepth = true, .twice = 1 });
+  draw(LATER, "treedraw", treeDraw, spv::tree_vert, spv::tree_frag, { .twice = 2 });
+  draw(LATER, "props", propDraw, spv::prop_vert, spv::prop_frag, { .writeDepth = true });
+  draw(LATER, "bodydraw", bodyDraw[0], spv::body_vert, spv::body_frag, { .writeDepth = true });
+  draw(LATER, "dive", diveDraw, spv::sky_vert, spv::dive_frag, {});
+  // and for an eye under water
+  ground.two = false;
+  ground.under = true;
+  draw(LATER, "surface_u", surface[1], plainLand, spv::surface_frag, ground);
+  for (const Kind& k : AIR) {
+    vk::Look look = k.look;
+    look.under = true;
+    draw(LATER, k.under, k.p[1], k.vs, k.fs, look);
   }
-  for (auto& x : t) x.join();
-  c.saveMade();
+  draw(LATER, "bodydraw_u", bodyDraw[1], spv::body_vert, spv::body_frag, { .writeDepth = true, .under = true });
+
+  // The window goes on answering meanwhile, or Windows takes the game for dead and offers to close it. When everything has been
+  // made before, all of it is there within seconds: that is worth waiting for
+  builder->start(c);
+  ULONGLONG since = 0;
+  while (!builder->finished()) {
+    const int n = builder->ready(NEEDED), all = builder->all(NEEDED);
+    if (n == all && !since) since = GetTickCount64();
+    if (since && !allAtOnce && GetTickCount64() - since > 5000) break;
+    if (waiting && allAtOnce) waiting(n + builder->ready(LATER), all + builder->all(LATER));
+    else if (waiting) waiting(n, all);
+    Sleep(15);
+    builder->take();
+  }
+  builder->take();
 }
 
 #include "beach_frame.h"

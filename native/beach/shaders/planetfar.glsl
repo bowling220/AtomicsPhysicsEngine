@@ -1,6 +1,6 @@
 // The planet from farther than the grains, ripples and bubbles can be seen, up to all of it from space. Included by surface.frag.
 vec3 moonFar(vec2 p, out vec3 at) {
-  earthHere(p);
+  LAND(p)
   vec3 up = normalize(PL.N + eDl), g = eHere.g / PL.R, S = pc.g.day.xyz, U = toEye(up);
   g -= up * dot(g, up);
   at = placeAt(p, eHere.y + PL.sea);
@@ -78,7 +78,7 @@ vec3 seaFar(vec3 up, vec2 p, Sea s, float h, vec3 alb, vec3 S, float mu, vec3 su
 
 vec3 planetFar(vec2 p, out vec3 at) {
   if (LUNA) return moonFar(p, at);
-  earthHere(p);
+  LAND(p)
   vec3 up = normalize(PL.N + eDl), S = pc.g.day.xyz;
   bool moonlit = pc.g.day.w > 0.0 && PL.dark < 0.3;
   float y = eHere.y, depth = max(0.0, -y);
@@ -165,24 +165,19 @@ vec3 planetFar(vec2 p, out vec3 at) {
   vec3 N = toEye(normalize(up - g));
   float rockOpen = 1.0;
   crowns(p, canopy * (1.0 - crag), alb, N);
-  if (crag > 0.0 && !OLDROCK) {
+  if (crag > 0.0) {
     vec3 c, Nr = N;
     float o, lie = 0.55 * snow * smoothstep(1.25, 0.75, grade);
     rockFace(eDl, up, y, footG, Nr, c, o);
     alb = mix(alb, mix(c, SNOWC, lie), crag);
     N = normalize(mix(N, Nr, crag * (1.0 - 0.6 * lie)));
     rockOpen = mix(1.0, o, crag);
-  } else if (crag > 0.0) {
-    float bed = smoothstep(0.2, 0.8, 0.5 + 0.35 * eF[0] + 0.30 * big + 0.12 * sin(y * 0.23 + 4.0 * big)),
-          lie = 0.55 * snow * smoothstep(1.25, 0.75, grade);
-    alb = mix(alb, mix(mix(vec3(0.17, 0.155, 0.14), vec3(0.31, 0.275, 0.235), bed) * (1.0 + 0.25 * tiny + 0.2 * mid), SNOWC, lie),
-              crag);
   }
   alb = mix(alb, alb * alb * vec3(0.95, 0.92, 0.86) + alb * 0.10, smoothstep(0.1, 0.8, wet));
   // the land shades itself: mountains throw shadows, valleys see less sky
   vec2 lit = landLight(p);
   lit.y *= rockOpen;
-  if (crag > 0.0 && !OLDROCK) lit.y *= mix(1.0, skySide(N, S), crag);
+  if (crag > 0.0) lit.y *= mix(1.0, skySide(N, S), crag);
   float sun = max(dot(N, S), 0.0) * mix(1.0, rockOpen, 0.5) * smoothstep(-0.02, 0.06, mu) * woodShade(p) * lit.x;
   vec3 land =
       alb / PI *

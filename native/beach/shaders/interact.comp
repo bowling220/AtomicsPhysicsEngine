@@ -1,18 +1,20 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 // k = 0: one thread marches the view ray to find the point you look at, and reads the ground under the camera.
 // k = 4: a blast. k = 1: dig, pile, pull or press a footprint. k = 3: take a bite out of the ground or the water, for a clump. k
 // = 2: sand slides off the shovel, as flying grains that land with the same amount.
+#define LAYERS(p)  // asked for once in a cell that changes
 #include "common.glsl"
 #include "bodies.glsl"
 #include "powers.glsl"
+#include "props.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 
+float beyond = 0.0;  // the ground under the camera when that is outside the window
+
 vec2 at(vec2 p) {  // sand height, water depth
-  if (!inWin(p)) {
-    float b = sand0(p);
-    return vec2(b, max(0.0, SEA() - b));
-  }
+  if (!inWin(p)) { return vec2(beyond, max(0.0, SEA() - beyond)); }
   int i = idx(ivec2(floor(p / DX)));
   return vec2(pc.g.S[pc.s].d[i].x, pc.g.U[pc.u].d[i].x);
 }
@@ -33,7 +35,6 @@ bool fly(vec3 p, vec3 v, float amount, float kind) {
 // lost: what does not find a free grain stays where it was
 void blastCell(ivec2 c) {
   vec4 x = pc.g.opt[6];
-  if (x.w <= 0.0) return;
   float R = BLAST_R(x.w);
   vec2 p = (vec2(c) + 0.5) * DX, d = localDelta(p - x.xz);
   float l = length(d), r = l / R;
@@ -122,12 +123,9 @@ void blastCell(ivec2 c) {
 }
 
 void main() {
-  if (pc.k == 4u) {
-    blastCell(cellOf(gl_GlobalInvocationID.xy));
-    return;
-  }
   if (pc.k == 0u) {
     if (gl_GlobalInvocationID.xy != uvec2(0)) return;
+    if (!inWin(pc.g.cam.xz)) beyond = sand0(pc.g.cam.xz);
     // sea: where the ray meets water, and how deep that is
     vec3 p = pc.g.cam;
     float hit = 0.0;
@@ -166,7 +164,31 @@ void main() {
           int(pc.g.MT.d[i] & 255u) != int(pc.g.ST.d[2].x))
         stand = max(stand, top);
     }
+    // the things people left: stand on what is low, walk round the rest. The first steps look for a floor below you, the last two
+    // for a wall at your knees and your chest
     vec2 wall = vec2(0.0);
+    if (PL.propN.x > 0) {
+      float feet = max(a.x, pc.g.cam.y - 1.65), y = feet + 0.60;
+      [[dont_unroll]] for (int k = 0; k < 14; k++) {
+        vec3 q = k < 12 ? vec3(pc.g.cam.x, y, pc.g.cam.z) : vec3(pc.g.cam.x, feet + (k == 12 ? 0.62 : 1.25), pc.g.cam.z), away;
+        float d = propsTo(q, k < 12 ? 0.7 : 0.34, away);
+        if (k >= 12) {
+          if (d < 0.34) wall += 4.0 * away.xz;
+          continue;
+        }
+        if (d < 0.0 && k == 0) k = 11;
+        else if (d < 0.02) {
+          stand = max(stand, y);
+          k = 11;
+        } else if ((y -= d) < stand) k = 11;
+      }
+    }
+    // what is under your feet, for the sound of the steps: dirt, stone and moss in sixteenths, packed into one number
+    float under = 0.0;
+    if (inWin(pc.g.cam.xz)) {
+      vec3 m = floor(clamp(pc.g.M[pc.s].d[idx(ivec2(floor(pc.g.cam.xz / DX)))].xyz, 0.0, 1.0) * 15.0 + 0.5);
+      under = m.x + 16.0 * m.y + 256.0 * m.z;
+    }
     if (pc.g.ctl.z > 0.5)
       for (int k = 0; k < 12; k++) {
         float an = float(k) * PI / 6.0;
@@ -179,7 +201,7 @@ void main() {
             top > max(stand, pc.g.cam.y - 1.65) + 0.60 && bottom < pc.g.cam.y)
           wall -= d;
       }
-    pc.g.ST.d[13] = vec4(wall, 0, 0);
+    pc.g.ST.d[13] = vec4(wall, under, stand > a.x + 0.02 ? 1.0 : 0.0);
     pc.g.ST.d[1] = vec4(stand, level, wet, a.x);
     return;
   }
@@ -206,6 +228,20 @@ void main() {
   ivec2 c = cellOf(gl_GlobalInvocationID.xy);
   int i = idx(c);
   vec2 p = (vec2(c) + 0.5) * DX;
+  {  // the layers of the ground here, for a cell somebody is about to dig in
+    vec4 ask = pc.g.ST.d[11], h = pc.g.ST.d[0], b = pc.g.brush;
+    vec2 d = localDelta(p - (pc.k == 4u ? pc.g.opt[6].xz : pc.k == 3u ? ask.xy : h.xz));
+    float R = pc.k == 4u                                           ? pc.g.opt[6].w > 0.0 ? 2.6 * BLAST_R(pc.g.opt[6].w) : 0.0
+              : pc.k == 3u                                         ? ask.w > 0.5 && ask.w < 1.5 ? pc.g.grab.y : 0.0
+              : h.w > 0.5 && (b.x > 0.5 && b.x < 1.5 || b.x > 2.5) ? 4.0 * b.y
+                                                                   : 0.0;
+    if (dot(d, d) < R * R) layersFor(p);
+    else if (pc.k == 4u) return;
+  }
+  if (pc.k == 4u) {
+    blastCell(c);
+    return;
+  }
   vec4 s = pc.g.S[pc.s].d[i], br = pc.g.brush, hit = pc.g.ST.d[0], ft = pc.g.foot, m = pc.g.M[pc.s].d[i];
   float was = s.x;
   if (pc.k == 3u) {  // ST[11]: 1 = ground, 2 = water, and where

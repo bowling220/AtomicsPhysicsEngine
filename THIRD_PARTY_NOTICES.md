@@ -10,11 +10,6 @@ Atomics Physics Engine is free and open source. Its own code is under the MIT li
 - NVIDIA, DLSS and RTX are trademarks of NVIDIA Corporation. This project is not sponsored or endorsed by NVIDIA.
 - Builders get the SDK themselves from https://github.com/NVIDIA/DLSS and accept NVIDIA's licence there.
 
-## Small plants (`assets/beach/plants.bin`, in the game download)
+## Tools used to build (not shipped)
 
-- Plants from Geo-Scatter, under Geo-Scatter's own licence.
-
-## Tools used to make assets (not shipped)
-
-- Blender, used through the scripts in `tools/` to bake models. Blender is under the GNU GPL; the baked files it produced are not covered by the GPL.
 - The Vulkan SDK by LunarG is used to compile the shaders at build time and is not shipped. The Vulkan loader (`vulkan-1.dll`) comes with the graphics driver.

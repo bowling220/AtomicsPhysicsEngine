@@ -41,7 +41,7 @@ void Game::burn(float dt, float rain) {  // once a frame. dt: seconds of the wor
   const float* f = beach.stateAt(25);
   if (etchMode == 2) {
     fireFor = std::max(fireFor, 2.f);
-    if (s[3] > 3.5f) {
+    if (s[3] > 3.5f && s[3] < 6.5f) {  // 7: a prop, which does not burn
       const int place = int(beach.stateAt(23)[0]) - 1;
       ignite(palmAt(place), dt / 0.7f);
     }
@@ -170,6 +170,7 @@ void Game::iceStep(float dt) {
   auto& pg = beach.pg;
   memset(pg.ice, 0, sizeof pg.ice);
   memset(pg.ices, 0, sizeof pg.ices);
+  pg.ices[2] = W.wood.tall;
   if (planet::body || !beach.live() || beach.liveFrames < 5) return;
   const float* e = beach.stateAt(256);
   if (e[3] != iceSeen) {
@@ -222,10 +223,10 @@ void Game::blastSeen(Vec3 p, float s) {
   fellTrees(p, R);
   if (s < 0.45f) return;
   fireFor = std::max(fireFor, 4.f);
-  if (s < 8) start(FIREBALL, { p.x, p.y + 0.3f * R, p.z }, 0.9f * R, s, 1.1f + 0.35f * R);
+  if (s < 8) start(FIREBALL, { p.x, p.y + 0.3f * R, p.z }, 0.9f * R, s, 3.4f + 0.9f * R);
   else {
     start(MUSHROOM, p, 1.5f * R, s, 13);
-    start(FIREBALL, { p.x, p.y + 0.4f * R, p.z }, 1.3f * R, s, 2.6f);
+    start(FIREBALL, { p.x, p.y + 0.4f * R, p.z }, 1.3f * R, s, 4);
     flashT = 0;
   }
   if (s > 0.8f) start(SHELL, { p.x, p.y + 0.3f, p.z }, 0.6f * R, 1, 0.35f + 0.05f * R);
@@ -284,6 +285,7 @@ void Game::swing() {
   if (c.deep > 0.93f || p.load(c.at, c.deep, c.side) > 4.5e7f) {
     c.deep = std::min(c.deep, 0.98f);
     falling.push_back({ who, c.at, c.side, 0 });
+    sound.creak = loud();
   }
 }
 
@@ -370,6 +372,7 @@ void Game::fellTrees(Vec3 p, float R) {
         falling.push_back({ who, std::min(0.35f / k.H, 0.5f),
                             std::atan2(std::cos(yaw_) * dz - std::sin(yaw_) * dx, std::cos(yaw_) * dx + std::sin(yaw_) * dz),
                             std::min(9.f, 4 * R / l) });
+        sound.creak = 0.7f * loud();
       }
     }
 }
@@ -561,7 +564,8 @@ void Game::use(int P, bool press, float dt) {
   }
   if (!press) return;
   if (P == PLANCKDIVE) {
-    diveInto();
+    if (beach.diveDraw) diveInto();
+    else tell("The graphics driver is still preparing the dive. A moment please.");
     return;
   }
   Vec3 p = spot();
@@ -769,10 +773,27 @@ void Game::powerNumbers(Globals& g, float dt) {
   std::vector<Effect> list;
   const Vec3 d = fwd(), r = right(), u = cross(r, d);
   const float* s = beach.stateAt(18);
+  std::fill_n(g.boom, 4, 0.f);
   if (playable()) {
+    // the farthest first, so that nearer smoke lies over it
+    std::vector<const Effect*> seen;
+    for (auto& e : fx) seen.push_back(&e);
+    auto away = [&](const Effect* e) { return std::hypot(e->p.x - eye.x, e->p.y - eye.y, e->p.z - eye.z); };
+    std::stable_sort(seen.begin(), seen.end(), [&](auto* a, auto* b) { return away(a) > away(b); });
+    // the light of a blast on what stands round it. It cools as in shaders/fx.frag
+    for (auto* e : seen) {
+      if (e->age < 0 || (e->kind != FIREBALL && e->kind != MUSHROOM)) continue;
+      const float cool = e->kind == MUSHROOM ? 0.72f : 1.5f / (0.30f + 0.34f * std::sqrt(e->R)),
+                  w = 2.2f * e->R * e->R * std::exp(-cool * e->age);
+      if (w < 0.01f || w <= g.boom[3]) continue;
+      g.boom[0] = e->p.x;
+      g.boom[1] = e->p.y + e->R * (0.4f + 0.9f * (1 - std::exp(-0.6f * e->age)));
+      g.boom[2] = e->p.z;
+      g.boom[3] = w;
+    }
     for (int acting = 1; acting >= 0; acting--) {
-      for (auto& e : fx)
-        if (e.age >= 0 && (e.kind < FIREBALL) == (acting == 1) && list.size() < 16) list.push_back(e);
+      for (auto* e : seen)
+        if (e->age >= 0 && (e->kind < FIREBALL) == (acting == 1) && list.size() < (acting ? 16u : 18u)) list.push_back(*e);
       if (acting && tractor) list.push_back({ PULLED, add(eye, d, 4.2f), 13, 1, 1, 2, {}, {}, 0, 0 });
       if (acting) g.powN[0] = (float)list.size();
     }

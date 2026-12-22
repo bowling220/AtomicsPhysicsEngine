@@ -1,16 +1,6 @@
 // the rings of the mesh round the camera: shared by the vertex shader and, on the planet, by the pass that works out their
 // heights
-#define SEG int(pc.g.opt[4].y)
-
-// ring radii: every 5 cm near you, then 1.6 % apart to 60 m, then 3 % apart to the horizon. Triangles thinner than a pixel make
-// the card shade that pixel again and again
-float radius(int i) {
-  {
-    float x = float(i) * PL.ring.w;
-    return x <= 200.0 ? PL.ring.x * x / 200.0
-                      : PL.ring.x * exp(PL.ring.y * (min(x, 290.0) - 200.0) + PL.ring.z * max(x - 290.0, 0.0));
-  }
-}
+#include "ringsize.glsl"
 
 // The mesh is denser than the ground or the screen can use in two places, and triangles that thin make the card shade the same
 // pixels again and again. Near you the corners round a ring stand closer than the cells of the ground: there a triangle spans
@@ -42,6 +32,16 @@ int segOf(int s, int ring) {
 
 // k = 1: the sea floor only
 float height(vec2 p) {
-  float b = inWin(p) ? bil(pc.g.DS, p).x : sandAt(p).x;
+  if (!inWin(p) || edgeOf(p) < 1.6) earthHere(p);
+  float b = sandAt(p).x;
   return pc.k == 1u ? b : b + waterAt(p, b).x;
+}
+
+// far rings are wider than a steep wave front: average, or it turns into a saw. d: which way the ring looks, wide: how wide it is
+float heightOver(vec2 p, vec2 d, float r, float wide) {
+  int n = r > 6.0 && r < 60.0 && inWin(p) ? 3 : 1;
+  float y = 0.0;
+  [[dont_unroll]] for (int i = 0; i < n; i++)
+    y += (n == 1 ? 1.0 : i == 0 ? 0.5 : 0.25) * height(p + d * 0.5 * wide * float(i == 2 ? -1 : i));
+  return y;
 }

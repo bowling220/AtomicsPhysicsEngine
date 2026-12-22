@@ -4,6 +4,7 @@
 #include "beach.h"
 
 inline void Beach::record(VkCommandBuffer v, Globals g, double dt) {
+  builder->take();
   Now now{ g, dt, slot() };
   names.clear();
   bringWindow(now);
@@ -82,12 +83,20 @@ inline uint32_t Beach::putBack(bool moved) {
 inline void Beach::bringTrees(Now& now) {
   Globals& g = now.g;
   pg.shNext[3] = 0;
+  pg.propN[0] = 0;
   if (!treesNear()) return;
   planet::Wood& wd = world->wood;
   const planet::D3 n = world->chart.dir(g.cam.x, g.cam.z);
   wd.to(treesTo);
   g.opt[4][3] = (float)wd.SIDE;
   wd.update(n, wd.SIDE > 256 ? 900 : 500);
+  if (!planet::body) {
+    wd.near12(world->chart, n, pg.props, pg.propN[0]);
+    float are = 0;  // others than the frame before: their shadows are not there yet
+    for (int i = 0; i < pg.propN[0]; i++) are += pg.props[i][3];
+    if (std::fabs(are - propsWere) > 1e-3f) shadeOld = true;
+    propsWere = are;
+  }
   const float from = std::hypot(g.cam.x - woodAt_[0], g.cam.z - woodAt_[1]);
   if ((wd.dirty && (wd.now || (vk->frame & (wd.SIDE > 256 ? 31 : 3)) == 0)) || turned || from > 25) {
     wd.table(world->chart, n, (float*)woodStage[now.slot].map);
@@ -181,8 +190,6 @@ inline void Beach::setAddresses(Globals& g) const {
   g.CLD = CLD.at;
   g.FX = FX.at;
 
-  g.TREE = TREE.at;
-  g.TPX = TREE.at + treeStart;
   g.TSH = TSH.at;
   g.INST = INST.at;
   g.TDR = TDR.at;
@@ -204,12 +211,9 @@ inline void Beach::loadOnce(VkCommandBuffer c) {
   loaded = true;
   for (const vk::Buffer* x : { &CLD, &FX, &ETCH, &FIR, &RMAP }) vk::clear(c, *x);
   vk::copy(c, fontStage, FONT);
-  if (trees) {
-    vk::copy(c, treeStage, TREE);
-    treeFrame = vk->frame;
-  }
   vk::clear(c, TSH);
   vk::barrier(c, { vk::TRANSFER | vk::CLEAR, vk::COPY_WRITE }, { vk::ALL_STAGES, vk::SHADER_READ | vk::SHADER_WRITE });
+  pass(c, treeC, 10, 128 * 128 / 64, 128);  // the table of noise
 }
 
 // the simulation and the drawing have a table of trees each
@@ -268,7 +272,6 @@ inline void Beach::makeSky(VkCommandBuffer c, const Now& now) {
   }
   // the copy the processor wrote is no longer needed
   if (fontStage.b && loaded && ++stageAge > 8) vk->destroy(fontStage);
-  if (trees && treeStage.b && vk->frame > treeFrame + 8) vk->destroy(treeStage);
   pass(c, sky_, 4, 256 / 8, 256 / 8, 1, STEP, false);
   if (pg.alt < 1300) pass(c, sky_, 5, 1536 / 32, 384 / 32);
   if (turned || (old & 1)) skyAll = 4;
@@ -423,6 +426,8 @@ inline void Beach::prepareDrawing(VkCommandBuffer c, const Now& now) {
     pass(c, treeC, 9, INDICES / 64, 1);
   }
   if (!inside.on) {
+    // the land mesh first: it tells which trees stand behind a hill
+    pass(c, rings, 0, (SEG + 1 + 63) / 64, ringCount() + 1);
     if (treesNear()) {
       if (pg.shNext[3]) pass(c, treeC, 6, 16, pg.shNext[3]);
       pass(c, treeC, 2, 2, 1);
@@ -435,8 +440,7 @@ inline void Beach::prepareDrawing(VkCommandBuffer c, const Now& now) {
         pass(c, treeC, 4, bushGroups, bushGroups);
       }
     }
-    // the land mesh, then the land's light on itself (landlight.glsl): new places, then a quarter of the rows
-    pass(c, rings, 0, (SEG + 1 + 63) / 64, ringCount() + 1);
+    // the land's light on itself (landlight.glsl): new places, then a quarter of the rows
     pass(c, lit, 0, 32, 32, 3);
     pass(c, lit, 5, 32, 32, 1, STEP, false);
     pass(c, lit, 1 + (litTurn++ & 3), 32, 8, 3);
@@ -458,29 +462,43 @@ inline void Beach::prepareDrawing(VkCommandBuffer c, const Now& now) {
 inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
   const Globals& g = now.g;
   const bool under = live() && liveFrames > 4 && g.cam.y < stateAt(1)[1];  // is the eye under water?
-  auto use = [&](const VkPipeline* p) { vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p[under]); };
+  // the pipeline for this eye; while the driver is still making it, the one for an eye above the water, or the plain one
+  auto use = [&](const VkPipeline* p, VkPipeline plain = nullptr) {
+    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p[under] ? p[under] : p[0] ? p[0] : plain);
+  };
   auto stamp = [&] {
     if (profile) vk->stamp(c);
   };
 
   constants(c, push(0));
   if (live()) {
-    use(bodyDraw);
+    use(bodyDraw, bodyPlain);
     vkCmdDrawIndirect(c, DRW.b, 0, ROCKS, 16);
   }
   stamp();
 
-  if (treesNear() && !under)
+  if (treesNear() && !under && treeCover && treeDraw)
     for (VkPipeline p : { treeCover, treeDraw }) {
       vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
       vkCmdBindIndexBuffer(c, TDR.b, 4096, VK_INDEX_TYPE_UINT32);
       vkCmdDrawIndexedIndirect(c, TDR.b, 0, 120, 20);
     }
+  if (pg.propN[0] && propDraw && !under) {
+    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, propDraw);
+    vkCmdDraw(c, 36, pg.propN[0], 0, 0);
+  }
   stamp();
 
-  use(surface);
-  vkCmdDraw(c, 2 * (SEG + 1), ringCount(), 0, 0);
+  // the far rings with a shader that need not know what the land is made of (surffar.frag)
+  const uint32_t rings_ = ringCount(), close = under ? rings_ : surface[0] ? std::min(closeRings(), rings_) : 0;
+  use(surface, surfFar);
+  if (close) vkCmdDraw(c, 2 * (SEG + 1), close, 0, 0);
+  if (close < rings_) {
+    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, surfFar);
+    vkCmdDraw(c, 2 * (SEG + 1), rings_ - close, 0, close);
+  }
   if (under) {
+    use(surface, surfFar);
     constants(c, push(1));
     vkCmdDraw(c, 2 * (SEG + 1), ringCount(), 0, 0);
     constants(c, push(0));
@@ -491,13 +509,16 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
   vkCmdDraw(c, 3, 1, 0, 0);
   stamp();
 
-  if (live()) {
-    use(partDraw);
-    vkCmdDraw(c, 6, PARTICLES, 0, 0);
-  }
   if (!under && g.weather[0] > 0.01f && g.drift[3] >= 1) {
     use(rainDraw);
     vkCmdDraw(c, 6, (uint32_t)g.drift[3], 0, 0);
+  }
+  // sparks, dust, smoke and fire: they end softly where the scene behind them begins
+  vk->beginOver(c);
+  if (live()) {
+    use(partDraw);
+    constants(c, push(0));
+    vkCmdDraw(c, 6, PARTICLES, 0, 0);
   }
   if (burning && live()) {
     use(flameDraw);
@@ -509,6 +530,7 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
   }
   if (g.powN[1] > 0.5f) {
     use(fxDraw);
+    constants(c, push(0));
     vkCmdDraw(c, 6, (uint32_t)g.powN[1], 0, 0);
   }
 }

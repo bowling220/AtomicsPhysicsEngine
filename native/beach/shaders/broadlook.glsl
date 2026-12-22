@@ -93,9 +93,12 @@ vec3 bumped(vec3 N, vec3 P, float h) {
 vec4 broadLit() {
   vec3 V = normalize(pc.g.cam - vP), S = pc.g.sun, N = normalize(vN), alb;
   px = max(length(dFdx(vP)), length(dFdy(vP)));
-  int style = vL.y - 26;
+  int style = vL.y - 26, breed = int(vH.x);
+  bool tall_ = style == 6 && breed == 1;  // a redwood
+  float tint = fract(vH.x);
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy + pc.g.jit.w * 5.588238, vec2(0.06711056, 0.00583715)))), open = vO,
-        thin = 0.0, shine = 0.04, rnd = vH.z, far = distance(vP, pc.g.cam);
+        thin = 0.0, shine = 0.04, rnd = vH.z, far = distance(vP, pc.g.cam),
+        snowy = snowHere(vH.w - PL.sea + 25.0);  // it lies on trees where it lies on the ground, and a little lower
 #ifdef COVER
   if (vL.x == 0 || vL.x == 2) CUTDONE;
 #endif
@@ -110,7 +113,7 @@ vec4 broadLit() {
                       (sunC * v * (0.35 + 0.65 * max(dot(N, S), 0.0)) + amb * (0.7 + 0.3 * N.y)),
                   0.72),
               snowCol(SNOWC * 1.15, N, V, S, vP.xz, sunC, v, amb), smoothstep(0.05, 0.45, N.y + 0.3 * (n3(vW.xyz * 9.0) - 0.5)));
-    return vec4(finish(c, vP), 1.0);
+    return vec4(c, 1.0);
   }
   if (vL.x == 0) {
     float fine = clamp(1.5 - px / 0.004, 0.0, 1.0), seen = clamp(1.5 - px / 0.02, 0.0, 1.0);
@@ -150,9 +153,13 @@ vec4 broadLit() {
       shine = 0.12;
     } else {  // oak and the giants: deep fissures; fir: small reddish scales
       bool fir = style == 6;
-      vec3 id, n = normalize(vN), squash = 1.0 / (fir ? vec3(0.026, 0.042, 0.026) : vec3(0.034, 0.24, 0.034)),
+      vec3 id, n = normalize(vN),
+               squash = 1.0 / (tall_               ? vec3(0.085, 1.30, 0.085)
+                               : fir && breed == 2 ? vec3(0.036, 0.130, 0.036)
+                               : fir               ? vec3(0.022, 0.066, 0.022)
+                                                   : vec3(0.034, 0.24, 0.034)),
                w = barkCells(q, squash);
-      float tall = fir ? 0.007 : 0.020, deepen = clamp(1.7 - px / 0.0035, 0.0, 1.0);
+      float tall = tall_ ? 0.045 : fir ? 0.005 : 0.020, deepen = clamp(1.7 - px / 0.0035, 0.0, 1.0);
       if (deepen > 0.0) {  // the ray goes down into the fissures
         vec3 at, go = inFrame(slideOf(n, V), q), sunny = inFrame(slideOf(n, S), q);
         float down;
@@ -168,18 +175,39 @@ vec4 broadLit() {
       if (see > 0.0) grain = 0.6 * n3(q * vec3(95.0, 21.0, 95.0)) + 0.4 * n3(q * vec3(210.0, 90.0, 210.0) + 9.0);
       h = mix(0.48, big * (0.50 + 0.50 * grain), see);
       // grey green lichen
-      vec3 low = fir ? vec3(0.038, 0.024, 0.018) : vec3(0.026, 0.021, 0.017),
+      vec3 low = fir ? vec3(0.054, 0.037, 0.028) : vec3(0.026, 0.021, 0.017),
            top = fir ? mix(vec3(0.078, 0.053, 0.041), vec3(0.112, 0.088, 0.073), 0.5 * id.x + 0.5 * broad)
                      : mix(vec3(0.072, 0.062, 0.051), vec3(0.116, 0.106, 0.092), 0.35 * id.x + 0.65 * broad);
+      if (style == 2 && breed == 5) {  // long dead: the bark is off, the wood silver
+        low = vec3(0.060, 0.052, 0.045);
+        top = mix(vec3(0.200, 0.188, 0.172), vec3(0.290, 0.278, 0.260), broad);
+      } else if (style == 2 && breed == 6) {  // a baobab's smooth hide
+        low = vec3(0.110, 0.088, 0.076);
+        top = mix(vec3(0.175, 0.145, 0.128), vec3(0.235, 0.205, 0.185), broad);
+      } else if (style == 2 && breed == 4) {  // a beech is smooth and grey
+        low = vec3(0.090, 0.088, 0.080);
+        top = mix(vec3(0.130, 0.130, 0.120), vec3(0.185, 0.185, 0.172), broad);
+      } else if (style == 6 && breed == 2) {  // a pine: grey plates below, thin orange flakes further up
+        float high = smoothstep(2.5, 6.0, vP.y - vH.w), flake = n3(q * vec3(26.0, 9.0, 26.0) + 3.0);
+        low = mix(low, vec3(0.085, 0.040, 0.022), high);
+        top = mix(top, mix(vec3(0.190, 0.092, 0.050), vec3(0.265, 0.150, 0.090), 0.5 * id.x + 0.5 * flake), high);
+      }
+      if (tall_) {  // long fibres, cinnamon red where they are fresh, grey where they weathered
+        broad = n3(q * vec3(2.6, 0.16, 2.6) + 9.0);
+        float thread = n3(q * vec3(38.0, 1.6, 38.0));
+        low = vec3(0.034, 0.016, 0.010);
+        top = mix(mix(vec3(0.120, 0.056, 0.032), vec3(0.185, 0.098, 0.062), 0.5 * id.x + 0.5 * thread), vec3(0.128, 0.092, 0.072),
+                  0.8 * smoothstep(0.45, 0.80, broad));
+      }
       alb = mix(low, top, h) * (0.80 + 0.40 * mix(0.5, grain, see));
-      alb = mix(alb, vec3(0.150, 0.165, 0.130), 0.35 * smoothstep(0.58, 0.72, n3(q * 5.0 + 60.0)) * h);
+      alb = mix(alb, vec3(0.150, 0.165, 0.130), (tall_ ? 0.10 : 0.35) * smoothstep(0.58, 0.72, n3(q * 5.0 + 60.0)) * h);
       open *= mix(1.0, 0.40 + 0.60 * big, see);
       if (see > 0.0) {
         const float e = 0.0025;
         vec3 t1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), t2 = cross(n, t1), o;
         vec2 g = vec2(barkPlates(w + inFrame(t1 * e, vW.xyz) * squash, o), barkPlates(w + inFrame(t2 * e, vW.xyz) * squash, o)) -
                  big;
-        g *= (fir ? 0.005 : 0.013) / e;
+        g *= (tall_ ? 0.022 : fir ? 0.005 : 0.013) / e;
         g *= min(1.0, 1.6 / max(length(g), 1e-4));
         N = normalize(mix(N, normalize(bumped(N, vP, 0.0026 * grain) - t1 * g.x - t2 * g.y), see));
       }
@@ -229,7 +257,7 @@ vec4 broadLit() {
       // no leaf reaches farther from its middle than this
       float reach = (style == 0   ? 0.40
                      : style == 1 ? 0.52
-                     : style == 2 ? 0.48
+                     : style == 2 ? breed == 1 ? 0.60 : 0.50
                      : style == 3 ? 0.56
                      : style == 7 ? 0.66
                                   : 0.46) +
@@ -242,16 +270,19 @@ vec4 broadLit() {
         if (dot(q, q) > reach * reach) continue;
         q = vec2(cos(a) * q.x - sin(a) * q.y, sin(a) * q.x + cos(a) * q.y);
         q.y /= 0.65 + 0.35 * h.z;
-        float i1 = 0.0, d = style == 0   ? petals(q, 0.40, i1)
-                            : style == 1 ? lobes(q + vec2(0.0, 0.12), 0.52)
-                            : style == 2 ? oakLeaf(q, 0.48)
-                                         : blade_(q,
-                                                  style == 3   ? 0.56
-                                                  : style == 7 ? 0.66
-                                                               : 0.46,
-                                                  style == 4   ? 0.55
-                                                  : style == 7 ? 0.17
-                                                               : 0.44);
+        float i1 = 0.0, d = style == 0                 ? petals(q, 0.40, i1)
+                            : style == 1               ? lobes(q + vec2(0.0, 0.12), 0.52)
+                            : style == 2 && breed == 0 ? oakLeaf(q, 0.48)
+                            : style == 2 && breed == 1 ? blade_(q, 0.60, 0.15)
+                            : style == 2 && breed == 3 ? blade_(q, 0.34, 0.50)
+                            : style == 2 && breed == 7 ? blade_(q, 0.50, 0.20)
+                                                       : blade_(q,
+                                                                style == 3   ? 0.56
+                                                                : style == 7 ? 0.66
+                                                                             : 0.46,
+                                                                style == 4   ? 0.55
+                                                                : style == 7 ? 0.17
+                                                                             : 0.44);
         if (d > -0.5 * foot) {
           float cov = clamp(d / foot + 0.5, 0.0, 1.0);
           if (cov > 0.25) {
@@ -278,29 +309,38 @@ vec4 broadLit() {
     // here and there the first bronze leaves
     if (style == 0) {
       alb = mix(vec3(0.84, 0.50, 0.60), vec3(0.93, 0.74, 0.79), pick);
-      alb = mix(alb, vec3(0.80, 0.42, 0.53), 0.45 * vH.x * vH.x);
+      alb = mix(alb, vec3(0.80, 0.42, 0.53), 0.45 * tint * tint);
       alb = mix(alb, mix(vec3(0.62, 0.12, 0.24), alb, smoothstep(0.10, 0.42, in_)), 1.0 - flat_);
       if (in_ < 0.11 && flat_ < 0.5) alb = vec3(0.80, 0.62, 0.16);
+      if (breed == 1) alb = mix(alb, vec3(0.88, 0.87, 0.84) * (0.85 + 0.2 * pick), 0.88);  // plum: white
+      if (breed == 2) alb = mix(vec3(0.260, 0.170, 0.560), vec3(0.440, 0.330, 0.760), pick) * (0.8 + 0.4 * tint);  // jacaranda
       if (rnd > 0.93) alb = mix(vec3(0.17, 0.12, 0.045), vec3(0.16, 0.20, 0.05), pick);
       thin = 0.80;
     } else if (style == 1) {
       alb = mix(vec3(0.330, 0.030, 0.016), vec3(0.560, 0.115, 0.020), pick);
-      alb = mix(alb, vec3(0.600, 0.270, 0.035), smoothstep(0.55, 1.0, vH.x) * 0.8);
+      alb = mix(alb, vec3(0.600, 0.270, 0.035), smoothstep(0.55, 1.0, tint) * 0.8);
+      if (breed == 1) alb = mix(vec3(0.640, 0.420, 0.030), vec3(0.800, 0.600, 0.075), pick);  // ginkgo
       thin = 0.95;
     }
     // snow lies on it in the cold land
     else if (style == 6) {
       alb = mix(vec3(0.020, 0.038, 0.018), vec3(0.052, 0.078, 0.032), pick);
-      alb *= mix(vec3(0.85, 0.98, 1.05), vec3(1.10, 1.02, 0.82), vH.x);
+      alb *= mix(vec3(0.85, 0.98, 1.05), vec3(1.10, 1.02, 0.82), tint);
       thin = 0.18;
+      if (breed == 2) alb *= vec3(0.95, 1.12, 1.25);  // a pine is bluer
+      if (breed == 3) alb *= vec3(0.62, 0.74, 0.62);  // a cypress nearly black
+      if (breed == 4) {  // a larch before it drops its needles
+        alb = mix(vec3(0.300, 0.165, 0.022), vec3(0.480, 0.300, 0.040), pick) * (0.75 + 0.5 * tint);
+        thin = 0.60;
+      }
       if (wood_) {
         alb = vec3(0.052, 0.038, 0.026);
         thin = 0.0;
       }
       shine = 0.2;
-      if (PL.clime.w > 0.3) {
-        float s = smoothstep(0.52, 0.80, n3(vP * 1.7) * 0.55 + 0.40 * N.y + 0.25 * rnd) * 0.9;
-        alb = mix(alb, SNOWC, s * smoothstep(0.3, 0.7, PL.clime.w));
+      if (snowy > 0.0) {
+        float s = smoothstep(0.52, 0.80, n3(vP * 1.7) * 0.55 + 0.40 * N.y + 0.25 * rnd) * 0.9 * snowy;
+        alb = mix(alb, SNOWC, s);
         thin *= 1.0 - s;
       }
     } else if (style == 7) {
@@ -312,7 +352,7 @@ vec4 broadLit() {
     // azaleas in the cherry hills, grey scrub in the desert
     else if (style == 5) {
       alb = mix(vec3(0.026, 0.045, 0.018), vec3(0.046, 0.068, 0.026), pick) *
-            mix(vec3(1.04, 0.98, 0.82), vec3(0.85, 1.0, 0.95), vH.x);
+            mix(vec3(1.04, 0.98, 0.82), vec3(0.85, 1.0, 0.95), tint);
       alb = mix(alb, mix(vec3(0.150, 0.140, 0.080), vec3(0.230, 0.200, 0.120), pick), PL.clime.x * 0.85);
       if (PL.clime.z > 0.4 && vH.y < 0.30 && rnd < 0.45) alb = mix(vec3(0.62, 0.10, 0.28), vec3(0.80, 0.35, 0.50), pick);
       thin = 0.32;
@@ -320,7 +360,15 @@ vec4 broadLit() {
       alb = style == 2   ? mix(vec3(0.036, 0.066, 0.018), vec3(0.078, 0.112, 0.030), pick)
             : style == 3 ? mix(vec3(0.022, 0.058, 0.014), vec3(0.060, 0.112, 0.024), pick)
                          : mix(vec3(0.062, 0.096, 0.026), vec3(0.108, 0.140, 0.042), pick);
-      alb *= mix(vec3(0.88, 0.95, 1.0), vec3(1.12, 1.03, 0.84), vH.x);
+      if (style == 2) {
+        if (breed == 1) alb = mix(vec3(0.095, 0.130, 0.030), vec3(0.165, 0.195, 0.055), pick);
+        if (breed == 2) alb = mix(vec3(0.050, 0.085, 0.020), vec3(0.115, 0.145, 0.040), pick);
+        if (breed == 3) alb = mix(vec3(0.062, 0.082, 0.024), vec3(0.118, 0.130, 0.045), pick);
+        if (breed == 4)
+          alb = mix(mix(vec3(0.270, 0.095, 0.018), vec3(0.460, 0.210, 0.030), pick), vec3(0.200, 0.180, 0.035), 0.5 * tint);
+        if (breed == 7) alb = mix(vec3(0.095, 0.112, 0.070), vec3(0.200, 0.215, 0.165), pick);
+      } else if (style == 4 && breed == 1) alb = mix(vec3(0.560, 0.330, 0.025), vec3(0.740, 0.520, 0.060), pick);
+      alb *= mix(vec3(0.88, 0.95, 1.0), vec3(1.12, 1.03, 0.84), tint);
       thin = 0.62;
       if (flat_ < 0.5) {
         float see = 1.0 - 2.0 * flat_, rib = smoothstep(0.030 + foot, 0.0, abs(bq.x)),
@@ -329,23 +377,23 @@ vec4 broadLit() {
       }
       shine = style == 3 ? 0.35 : 0.16;
     }
-    if (style != 6 && PL.clime.w > 0.3) {
-      float s = smoothstep(0.45, 0.75, n3(vP * 2.3) * 0.5 + 0.5 * abs(N.y) + 0.2 * rnd);
-      alb = mix(alb, SNOWC, s * PL.clime.w);
+    if (style != 6 && snowy > 0.0) {
+      float s = smoothstep(0.45, 0.75, n3(vP * 2.3) * 0.5 + 0.5 * abs(N.y) + 0.2 * rnd) * snowy;
+      alb = mix(alb, SNOWC, s);
       thin *= 1.0 - s;
     }
     alb *= 0.86 + 0.28 * rnd;
     if (dot(N, V) < 0.0 && dot(N, vec3(0, 1, 0)) < 0.2) N = normalize(N + 0.6 * V);
     N = normalize(N + 0.35 * (hash3(ivec2(int(pick * 997.0), key), 932) - 0.5));
   }
-  if (vL.x == 0 && PL.clime.w > 0.3)
-    alb = mix(alb, SNOWC * 1.1, smoothstep(0.35, 0.65, N.y + 0.3 * (n3(vP * 12.0) - 0.5)) * smoothstep(0.3, 0.6, PL.clime.w));
+  if (vL.x == 0 && snowy > 0.0) alb = mix(alb, SNOWC * 1.1, smoothstep(0.35, 0.65, N.y + 0.3 * (n3(vP * 12.0) - 0.5)) * snowy);
   vec3 coal = treeBurnt(vL.x == 0 ? -1.0 : rnd, alb, N, thin);
   shine *= 1.0 - min(vB.x * 3.0, 1.0);
   cloudy = cloudLight(vP);
   vec2 lit = landLight(vP.xz);
   float d = dot(N, S), v = S.y > 0.01 ? vS * lit.x : 0.0, up = vP.y - vH.w;
   if (vL.x == 0 && up < 1.2) v *= mix(1.0, woodShade(vP.xz), smoothstep(1.2, 0.2, up));
+  if (vL.x == 0) v *= smoothstep(-0.10, 0.12, dot(normalize(vN), S));  // the walls of fissures do not catch it round the corner
   v *= reliefSun;
   vec3 sunC = sunlight(), amb = ambient() * lit.y;
   float wrap = vL.x == 0 ? max(d, 0.0) : clamp((d + 0.30) / 1.30, 0.0, 1.0);
@@ -356,10 +404,13 @@ vec4 broadLit() {
                 : style == 1 ? vec3(1.5, 1.0, 0.6)
                 : style == 6 ? vec3(0.70, 1.10, 0.50)
                              : vec3(1.05, 1.28, 0.46);
+    if (style == 0 && breed == 2) glow = vec3(0.95, 0.85, 1.25);
+    if (style == 1 && breed == 1 || style == 2 && breed == 4 || style == 4 && breed == 1 || style == 6 && breed == 4)
+      glow = vec3(1.35, 1.10, 0.45);  // yellow leaves let yellow light through
     col += alb * glow / PI *
            (sunC * v * (0.20 + 0.80 * max(-d, 0.0)) * (0.5 + 0.5 * pow(max(dot(-V, S), 0.0), 2.0)) + amb * 0.22 * open) * thin;
   }
   vec3 H = normalize(S + V);
   col += sunC * v * shine * 0.10 * pow(max(dot(N, H), 0.0), 22.0);
-  return vec4(finish(col + coal + alb / PI * fireLit(vP, N), vP), 1.0);
+  return vec4(col + coal + alb / PI * fireLit(vP, N), 1.0);
 }

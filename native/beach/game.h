@@ -257,7 +257,8 @@ struct Game {
     { "Sky", "Blow up", "The moon, or the planet when you are on the moon. Look at it. J does the same." },
     { "Sky", "Put it back", "Runs the explosion backwards." },
     { "Fire", "Campfire", "Stones, wood and a fire, where you look. What you throw in burns too." },
-    { "Voxels", "Planck dive", "Look at anything near you, ground, water, trees or things, and shrink into it, down to 1.6e-35 m." }
+    { "Voxels", "Planck dive",
+      "Look at anything near you, ground, water, trees or things, and shrink into it, down to 1.6e-35 m." }
   };
 
   // c: a direction or far end. v: metres per second. blow: how hard it blows up at its end (meteors)
@@ -392,6 +393,8 @@ struct Game {
   static constexpr float SPLIT = 1.6f;
   static constexpr int FALLING = 5;
   float skyFlash = 0;
+  float seaPull = 1;  // how much of its waves the sea has: none without a moon
+  bool seaTold = false;
   double arrives = -1;
 
   bool gone() const { return lost[1 - planet::body].on; }
@@ -561,7 +564,7 @@ struct Game {
   void nextBody();
   void goTo(int b);
 
-  bool moonTurn = false, hadWorld = false;
+  bool moonTurn = false, hadWorld = false, saidEarly = false;
   planet::D3 wasAt;
   Frame3 wasTo;
 
@@ -600,5 +603,8 @@ struct Game {
   void picturePart(Globals& g, double dt);
   Vec3 planetSun(Vec3 s) const;
   void hear();
+  void listen();
+  int footing();
+  int listenIn = 0;  // frames until the place is listened to again
   void frame(double dt);
 };

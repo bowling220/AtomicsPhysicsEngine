@@ -9,6 +9,7 @@
 layout(location = 0) out vec2 vQ;
 layout(location = 1) out vec3 vP;
 layout(location = 2) out flat vec4 vA;
+layout(location = 3) out flat vec4 vC;  // a puff of smoke: its middle and how wide it is
 
 float at(int i) { return uintBitsToFloat(pc.g.FIR.d[i]); }
 
@@ -21,7 +22,7 @@ void main() {
   vec3 x;
   gl_Position = vec4(0, 0, 0, 1);
   vP = p;
-  vA = vec4(0.0);
+  vA = vC = vec4(0.0);
   vQ = q;
   if (pc.k == 1u) {  // smoke: rises, slows, spreads and goes with the wind
     float T = 4.0 + 3.0 * seed, ph = fract(t / T + seed * 7.3), age = ph * T, R = size * (0.45 + 2.2 * ph);
@@ -30,7 +31,12 @@ void main() {
             0.25 * size * vec2(sin(age * 1.7 + seed * 40.0), cos(age * 1.3 + seed * 70.0)) * ph;
     q.y = q.y * 2.0 - 1.0;
     vQ = q;
-    x = c + (pc.g.right * q.x + pc.g.up * q.y) * R;
+    // the square covers the ball, also from close by
+    vec3 to = c - pc.g.cam;
+    float l = length(to), wide_ = l > 1.2 * R ? R / sqrt(1.0 - R * R / (l * l)) : 1.9 * R;
+    vec3 side = normalize(cross(to, pc.g.up) + 1e-5), over = cross(side, to / max(l, 1e-3));
+    x = c + (side * q.x + over * q.y) * wide_;
+    vC = vec4(c, R);
     vA = vec4(2.0, seed + floor(t / T + seed * 7.3) * 0.37, ph, wide);
   } else if (wide < 0.0) {  // a spark that rides the hot air
     float T = 1.1 + fract(seed * 1.7), n = floor(t / T + seed), ph = fract(t / T + seed),

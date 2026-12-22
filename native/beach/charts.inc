@@ -20,13 +20,15 @@ void Game::startPlanet() {
 
 void Game::placeOn(planet::D3 n, planet::D3 look, double above) {
   if (beach.world && beach.live()) closeWindow();
-  W.chart = planet::Chart::of(n);
+  const planet::Chart to = planet::Chart::of(n);
+  if (to.id != W.chart.id) tooled = false;  // the tools come along: where they lay was measured on another chart
+  W.chart = to;
   double x, z;
   W.chart.at(n, x, z);
   planet::D3 cx, cz;
   W.chart.axes(n, cx, cz);
-  W.datum = 0;
-  eye = { (float)x, float(std::max(planet::height(n), 0.0) + above), (float)z };
+  // the zero stays: what lies about is measured from it
+  eye = { (float)x, float(std::max(planet::height(n), 0.0) + above - W.datum), (float)z };
   yaw = (float)std::atan2(planet::dot(look, cx), planet::dot(look, cz));
   vel = {};
   roll = 0;

@@ -94,15 +94,18 @@ Corner boxCorner(int v, vec3 lo, vec3 hi, float part) {
 // ---- things turned on a wheel: the outline, as radius and height, from the middle of the bottom up the outside and down the
 // inside
 // ..._IN: from this ring on it is the inside
-const int BUCKET_RINGS = 21, CUP_RINGS = 17, CAN_RINGS = 15, BUCKET_IN = 14, CUP_IN = 11;
+const int BUCKET_RINGS = 25, CUP_RINGS = 17, CAN_RINGS = 15, BUCKET_IN = 18, CUP_IN = 11;
 const vec2 BUCKET_OUTLINE[BUCKET_RINGS + 1] = vec2[](
     // the foot
     vec2(0.000, -0.955), vec2(0.700, -0.955), vec2(0.725, -1.000), vec2(0.765, -1.000), vec2(0.780, -0.960),
-    // two beads pressed into the wall
-    vec2(0.845, -0.330), vec2(0.868, -0.300), vec2(0.853, -0.262), vec2(0.930, 0.560), vec2(0.953, 0.592), vec2(0.940, 0.630),
+    // two beads pressed into the wall, BUCKET_BEADS
+    vec2(0.846, -0.345), vec2(0.872, -0.324), vec2(0.883, -0.300), vec2(0.876, -0.276), vec2(0.855, -0.255), vec2(0.927, 0.547),
+    vec2(0.953, 0.568), vec2(0.964, 0.592), vec2(0.957, 0.616), vec2(0.936, 0.637),
     // the rolled rim
     vec2(0.972, 0.920), vec2(1.000, 0.945), vec2(0.998, 0.982), vec2(0.975, 1.000), vec2(0.950, 0.982), vec2(0.950, 0.940),
     vec2(0.915, 0.600), vec2(0.828, -0.300), vec2(0.755, -0.915), vec2(0.720, -0.935), vec2(0.000, -0.935));
+// the middle of the two beads and half their width; the middle of the rolled rim and its half width
+const vec3 BUCKET_BEADS = vec3(-0.300, 0.592, 0.045), BUCKET_RIM = vec3(0.974, 0.957, 0.045);
 const vec2 CUP_OUTLINE[CUP_RINGS + 1] = vec2[](vec2(0.000, -0.965), vec2(0.620, -0.965), vec2(0.660, -1.000), vec2(0.730, -0.995),
                                                vec2(0.810, -0.945), vec2(0.862, -0.840), vec2(0.885, -0.700),
                                                // the lip
@@ -190,16 +193,17 @@ vec3 handlePart(int type, int part, float u, float v, vec3 r) {
     vec3 out_ = vec3(cos(a), sin(a), 0.0);
     return pipe(vec3(0.88 + 0.50 * cos(a), 0.08 + 0.56 * sin(a), 0.0) * r, out_, vec3(0, 0, 1), 0.0042, v);
   }
-  // the bail hangs down on one side
-  float a = (part == PIPE_GRIP ? mix(0.38, 0.62, u) : u) * PI;
-  vec3 out_ = vec3(cos(a), 0.0, sin(a));
+  // the bail leans on the wall on one side, like a real one that has been let go
+  float a = (part == PIPE_GRIP ? mix(0.40, 0.60, u) : u) * PI;
   if (part == PIPE_EAR) {
     float s = u < 0.5 ? -1.0 : 1.0, w = fract(u * 2.0 * 0.9999);
     return vec3(s * 0.985 * r.x, 0.76 * r.y, 0.0) +
            vec3(s * 0.0035, 0.018 * w * sin(v * 2.0 * PI), 0.018 * w * cos(v * 2.0 * PI));
   }
-  return pipe(vec3(1.04 * cos(a), 0.78 - 0.10 * sin(a), 1.06 * sin(a)) * r, out_, vec3(0, 1, 0),
-              part == PIPE_GRIP ? 0.0088 * roundEnds(u, 0.12) : 0.0023, v);
+  vec3 along = normalize(vec3(-1.05 * sin(a), -0.58 * cos(a), 0.99 * cos(a)) * r),
+       up = normalize(cross(along, vec3(cos(a), 0.0, sin(a))));
+  return pipe(vec3(1.05 * cos(a), 0.76 - 0.58 * sin(a), 0.99 * sin(a)) * r, cross(up, along), up,
+              part == PIPE_GRIP ? 0.0095 * roundEnds(u, 0.10) : 0.0030, v);
 }
 
 vec3 thingPart(int type, int part, float u, float v, vec3 r, float seed) {
@@ -220,6 +224,8 @@ ivec2 partGrid(int type, int part, bool near) {
 Corner partCorner(int type, int part, int v, ivec2 grid, vec3 r, float seed) {
   int q = v / 6;
   vec2 g = (vec2(q / grid.y, q % grid.y) + cornerOf(v % 6).yx) / vec2(grid);
+  // the two ears are apart: no sheet from one to the other across the mouth
+  if (type == BUCKET && part == PIPE_EAR) g.x = 0.5 * float(q / grid.y) + 0.49 * cornerOf(v % 6).y;
   const float e = 0.004;
   float su = g.x > 0.5 ? -e : e;
   vec3 p = thingPart(type, part, g.x, g.y, r, seed), du = (thingPart(type, part, g.x + su, g.y, r, seed) - p) / su;

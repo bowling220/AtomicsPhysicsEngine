@@ -1,7 +1,7 @@
 // Shaders and pipelines, and the file that keeps what the driver made of them.
 #pragma once
 #include "vk_memory.h"
-#include <semaphore>
+#include <mutex>
 #include <span>
 #include <thread>
 
@@ -24,19 +24,20 @@ struct Look {
   bool under = false;  // for an eye under water (UNDER in shaders/shade.glsl)
   bool two = false;  // the vertex shader says where two pixels share a colour
   bool flat = false;  // straight onto the finished picture, without depth
+  bool over = false;  // over the finished scene, whose depth the shader reads itself (beginOver)
   int twice = 0;  // 1 lays down only depth, 2 colours only what lies at exactly that depth
 };
 
 struct Pipelines : Memory {
-  static constexpr VkFormat COLOR = VK_FORMAT_R8G8B8A8_UNORM, DEPTH = VK_FORMAT_D32_SFLOAT;
+  static constexpr VkFormat COLOR = VK_FORMAT_R8G8B8A8_UNORM, DEPTH = VK_FORMAT_D32_SFLOAT, VEIL = VK_FORMAT_R8_UNORM;
 
   int32_t width = 768;  // constant 0 in every shader: cells along a side
 
   VkPipelineLayout layout = {};
 
-  // the only descriptors: the pictures upscale.comp reads and writes, in two sets that take turns. It samples the first READ of
-  // them and writes the others
-  static constexpr uint32_t PICTURES = 7, READ = 3;
+  // the only descriptors: the pictures upscale.comp reads and writes, in two sets that take turns. Gas reads the depth among
+  // them. It samples the first READ of them and the last, and writes the others
+  static constexpr uint32_t PICTURES = 8, READ = 3;
   VkPipelineLayout layoutPic = {};
   VkDescriptorSetLayout picLayout = {};
   VkDescriptorPool picPool = {};
@@ -44,7 +45,7 @@ struct Pipelines : Memory {
   VkSampler linear = {};
 
   static VkDescriptorType pictureType(uint32_t i) {
-    return i < READ ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    return i < READ || i == PICTURES - 1 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
   }
 
   void makeLayouts() {
@@ -55,7 +56,8 @@ struct Pipelines : Memory {
     ok(vkCreatePipelineLayout(dev, &lc, nullptr, &layout), "layout");
 
     VkDescriptorSetLayoutBinding b[PICTURES];
-    for (uint32_t i = 0; i < PICTURES; i++) b[i] = { i, pictureType(i), 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+    for (uint32_t i = 0; i < PICTURES; i++)
+      b[i] = { i, pictureType(i), 1, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
     VkDescriptorSetLayoutCreateInfo d{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
     d.bindingCount = PICTURES;
     d.pBindings = b;
@@ -64,8 +66,8 @@ struct Pipelines : Memory {
     lc.pSetLayouts = &picLayout;
     ok(vkCreatePipelineLayout(dev, &lc, nullptr, &layoutPic), "layout");
 
-    VkDescriptorPoolSize z[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * READ },
-                                  { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * (PICTURES - READ) } };
+    VkDescriptorPoolSize z[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (READ + 1) },
+                                  { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * (PICTURES - READ - 1) } };
     VkDescriptorPoolCreateInfo p{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
     p.maxSets = 2;
     p.poolSizeCount = 2;
@@ -88,6 +90,7 @@ struct Pipelines : Memory {
   // others seconds. The driver checks by itself whether it still fits the card and the shaders
   VkPipelineCache made = VK_NULL_HANDLE;
   size_t madeSize = 0;
+  std::mutex saving;
 
   static std::wstring madeFile() {
     wchar_t p[MAX_PATH];
@@ -121,6 +124,7 @@ struct Pipelines : Memory {
 
   void saveMade() {  // beside the old one first, so a power cut cannot spoil it
     if (!made) return;
+    std::lock_guard lock(saving);
     size_t n = 0;
     if (vkGetPipelineCacheData(dev, made, &n, nullptr) != VK_SUCCESS || n == madeSize || !n) return;
     std::vector<char> d(n);
@@ -133,29 +137,15 @@ struct Pipelines : Memory {
     }
   }
 
-  // ---- pipelines, made by many threads at once
-
-  // half as many shaders at a time as there are processors: eight at once took 16 GB of memory
-  std::counting_semaphore<64> turns{ std::clamp((int)std::thread::hardware_concurrency() / 2, 2, 8) };
-
-  struct Turn {
-    std::counting_semaphore<64>& s;
-
-    Turn(std::counting_semaphore<64>& s_) : s(s_) { s.acquire(); }
-
-    ~Turn() { s.release(); }
-  };
-
+  // ---- pipelines. Many threads make them at once (vk_builder.h)
   // pictures: the shader is upscale.comp, which uses the descriptors
   VkPipeline compute(Code code, bool pictures = false) {
     VkShaderModule m = module(code);
-    const int32_t val[2] = { width, 0 };  // no shader has a constant 2
-    const VkSpecializationMapEntry at[2] = { { 0, 0, 4 }, { 2, 4, 4 } };
-    const VkSpecializationInfo sp{ 2, at, 8, val };
+    const VkSpecializationMapEntry at{ 0, 0, 4 };
+    const VkSpecializationInfo sp{ 1, &at, 4, &width };
     VkComputePipelineCreateInfo c{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
     c.stage = stage(VK_SHADER_STAGE_COMPUTE_BIT, m, sp);
     c.layout = pictures ? layoutPic : layout;
-    const Turn turn(turns);
     VkPipeline p;
     ok(vkCreateComputePipelines(dev, made, 1, &c, nullptr, &p), "compute pipeline");
     vkDestroyShaderModule(dev, m, nullptr);
@@ -181,7 +171,7 @@ struct Pipelines : Memory {
     VkPipelineMultisampleStateCreateInfo ms_{ VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
     ms_.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo ds{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
-    ds.depthTestEnable = !look.flat;
+    ds.depthTestEnable = !look.flat && !look.over;
     ds.depthWriteEnable = look.writeDepth;
     ds.depthCompareOp = look.twice == 2 ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
     VkPipelineColorBlendAttachmentState ba{};
@@ -193,17 +183,19 @@ struct Pipelines : Memory {
       ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
     }
     VkPipelineColorBlendStateCreateInfo cb{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
-    cb.attachmentCount = 1;
-    cb.pAttachments = &ba;
+    const VkPipelineColorBlendAttachmentState both[2] = { ba, ba };
+    cb.attachmentCount = look.over ? 2 : 1;
+    cb.pAttachments = both;
     VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
     VkPipelineDynamicStateCreateInfo dy{ VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
     dy.dynamicStateCount = 2;
     dy.pDynamicStates = dyn;
 
     VkPipelineRenderingCreateInfo rc{ VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
-    rc.colorAttachmentCount = 1;
-    rc.pColorAttachmentFormats = &COLOR;
-    rc.depthAttachmentFormat = look.flat ? VK_FORMAT_UNDEFINED : DEPTH;
+    const VkFormat into[2] = { COLOR, VEIL };
+    rc.colorAttachmentCount = cb.attachmentCount;
+    rc.pColorAttachmentFormats = into;
+    rc.depthAttachmentFormat = look.flat || look.over ? VK_FORMAT_UNDEFINED : DEPTH;
     VkPipelineFragmentShadingRateStateCreateInfoKHR sr{ VK_STRUCTURE_TYPE_PIPELINE_FRAGMENT_SHADING_RATE_STATE_CREATE_INFO_KHR };
     sr.fragmentSize = { 1, 1 };
     sr.combinerOps[0] = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_REPLACE_KHR;
@@ -222,8 +214,7 @@ struct Pipelines : Memory {
     c.pDepthStencilState = &ds;
     c.pColorBlendState = &cb;
     c.pDynamicState = &dy;
-    c.layout = layout;
-    const Turn turn(turns);
+    c.layout = look.over ? layoutPic : layout;
     VkPipeline p;
     ok(vkCreateGraphicsPipelines(dev, made, 1, &c, nullptr, &p), "graphics pipeline");
     vkDestroyShaderModule(dev, v, nullptr);

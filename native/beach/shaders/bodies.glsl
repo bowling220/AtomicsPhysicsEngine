@@ -60,11 +60,10 @@ float n3(vec3 p) {
   ivec3 i = ivec3(floor(p));
   vec3 f = p - vec3(i);
   f = f * f * (3.0 - 2.0 * f);
-  uvec3 a = uvec3(i) * 1664525u + 1013904223u, b = a + 1664525u;
-  return mix(
-      mix(mix(pcgOne(a.x, a.y, a.z), pcgOne(b.x, a.y, a.z), f.x), mix(pcgOne(a.x, b.y, a.z), pcgOne(b.x, b.y, a.z), f.x), f.y),
-      mix(mix(pcgOne(a.x, a.y, b.z), pcgOne(b.x, a.y, b.z), f.x), mix(pcgOne(a.x, b.y, b.z), pcgOne(b.x, b.y, b.z), f.x), f.y),
-      f.z);
+  uvec2 e = Pairs(pc.g.TSH).d[NOISE_AT + noiseCell(i)];
+  vec4 q = mix(unpackUnorm4x8(e.x), unpackUnorm4x8(e.y), f.z);
+  vec2 r = mix(q.xy, q.zw, f.y);
+  return mix(r.x, r.y, f.x);
 }
 
 // what a loose rock is made of

@@ -6,7 +6,7 @@ A whole planet, drawn and simulated by its own Vulkan engine, near photo realism
 
 - `native/src`: the window and the start menu (`main.cpp`), OpenGL for it (`glload`), the planet on it (`planet_card.h`, worked out by shaders, nothing loaded), the widgets both menus use (`ui.h`).
 - `native/beach`: the engine. `game.h` is `struct Game`, everything known while the game runs; its large functions are in one file per topic (`frame.inc`, `moving.inc`, `hands.inc`, `space.inc`, `weather.inc`, `clouds.inc`, `shows.inc`, `menu.inc`, `panels.inc`, `editor.inc`, `charts.inc`, `dive.inc`); `beachmap.cpp` starts it, runs it and includes them all as one translation unit; `beach.h` buffers and passes; `vk.h` Vulkan; `planet.h` the land in double precision for the processor; `powers.inc` the powers; `settings.h`, `recorder.h`, `sound.h` and `synth.h` (every sound, as formulas), `dive.h` (the dive to the Planck length), `dlss.h`; `shaders/` everything the card does. Files named `*_test.inc` are the checks.
-- `assets`: `beach/plants.bin` (ferns, seedlings, clover, flowers). It is the only file the game loads; everything else is made in code.
+- There is no folder of assets. The game loads no model, picture or recording; everything is made in code.
 - The maps before the planet (Day at the Beach, Mossbrook, the procedural world, the sandbox, the range and the village) and the OpenGL engine were deleted on 2026-12-20. Git has them up to 910f768.
 
 ## Rules we hold to
@@ -23,7 +23,7 @@ A whole planet, drawn and simulated by its own Vulkan engine, near photo realism
 - 1 to 5 choose sand, dirt, gravel, moss or water; RMB piles it up. What you drop in a bucket or cup stays in, up to what fits.
 - Tiles of 8 x 8 cells sleep when nothing happens there (`tiles.comp`, `asleep`, `wake` in `common.glsl`). Anything that changes the ground from outside a moving body must call `wake`.
 - Foam and splashes run every second step. Rocks that lie still are solved every second step. Open water is shaded two pixels at a time on cards that can (`surfcoarse.vert`).
-- `plants.bin` is made by `tools/bake_plants.py` from Geo-Scatter plants exported with `tools/grok_export/*.py`. Before giving the engine to others, check the Geo-Scatter licence: it does not cover passing on the raw plants.
+- Ferns, seedlings, clover, flowers and dead leaves: `shaders/small.glsl` says how each leaf bends, `shaders/smalllook.glsl` cuts out its outline and colours it.
 
 ## State on 2026-12-16: the planet
 A whole globe of 120 km radius: walk on it, dig in it, swim, fly up to space and land anywhere.
@@ -33,7 +33,7 @@ A whole globe of 120 km radius: walk on it, dig in it, swim, fly up to space and
 - Near you everything is measured on a flat local map ("chart") of about 1.2 km that touches the globe; there are fixed charts, so dug ground is found again cell for cell. What you carry comes along when the chart changes.
 - The simulated area is 38 x 38 m of water and ground (a setting makes it larger). It follows you in steps of 3.2 m and its grid wraps round, so nothing is copied. It closes above 45 m of height and opens again below 32 m. Along its edge the water is held to the ocean formula.
 - Ground you change is handed back by the GPU when it leaves the area (`page.comp`) and saved in `saves/planet_5_5f3759df.bin` (the number goes up when the formulas of the land change, because old changes would no longer fit) when you go to the menu or close the map. Tests never touch that file.
-- Trees stand on a grid fixed to the globe (`planet::Wood`), so they never move. They throw shadows from a map worked out a few rows a frame (`tree.comp`, k = 6). Trunks stop you but not yet rocks and other bodies.
+- Trees stand on a grid fixed to the globe (`planet::Wood`), so they never move. They throw shadows from a map worked out a few rows a frame (`tree.comp`, k = 6). Trunks stop you and everything that rolls or flies.
 - The mesh of rings gets its heights from `rings.comp`. Rings thinner than a pixel cost far more than anything else, so their number falls with height.
 
 **Keys**: Space jumps and, pressed again in the air, takes off, the wheel sets the flight speed, K goes to the next weather, Q and E roll in space, F flies or lands, WASD flies where you look, Space and Ctrl go up and down, Shift is three times faster. Speed grows with height.
@@ -134,7 +134,6 @@ The owner's reference is Olivier St-Laurent's engine (C++, Vulkan, GLSL, no file
 - **Icicles** hang on the trees of the cold land and on steep rock. They are worked out in the vertex shader alone: they grow, snap, fall and break by the clock, and `PL.knock` (the last blast) shakes them down. Nothing collides with them.
 - The world file is now `saves/planet_5_...`, since the land has another shape; it keeps chopped palms too. The older files are left alone.
 - `bin/shaders.cache` keeps what the driver made of the shaders. The first start after a shader change takes minutes, the others seconds. It can be deleted at any time.
-- `plants.bin` is still needed for ferns, seedlings and meadow flowers.
 - Checks: `--beach-shot terrain clime [cherry jungle dunes oasis canyon fields cold creek icelake ledge]`, `terrain chop`, `terrain grass`.
 
 ## Status (2026-12-20): fire, ice that breaks, floating balls, the moon, driftwood and fields
@@ -169,7 +168,7 @@ with ffprobe. The scene is never drawn at 3840 x 2160 exactly: the driver hangs 
 - **Relief** (`relief.glsl`): `RELIEF` follows the view into a height written as an expression, `RELIEFSUN` follows the sun out of it. Bark, driftwood and moss (`moss.glsl`) use both; fallen leaves are six layers that slide past each other. It costs only where it can be seen: the number of steps is fixed and the caller fades it out with distance.
 - **Plants are drawn twice**: `treecover.frag` lays down depth and does the cutting out, `tree.frag` colours only what is left in front (depth equal). `gl_Position` is `invariant` for that.
 - **Shared corners**: plants are drawn with an index list that `tree.comp` (k = 9) writes once after the draw commands in `TDR`. A plant with another grid of corners needs its place in `sharedCorner` and `listSize` (`broad.glsl`); one with more than 131072 corners needs a larger `EVERY`.
-- **The land's answers are kept** (`landstore.glsl`): climate, forest, slope and nearness to water, in half-metre cells round you, filled by `lit.comp` (k = 5). `surface.frag` sets `eFine = false` on dry ground in the window, and `earthHere` then reads the grid. Rock, ice and everything near the sea call `earthFine`, the formula itself. Something new that needs `eF`, `eHere.y` or the ice must do so too.
+- **The land's answers are kept** (`landstore.glsl`): climate, forest, slope and nearness to water, in half-metre cells round you, filled by `lit.comp` (k = 5). `surface.frag` sets `eFine = false` on dry ground in the window, and `earthHere` then reads the grid. `landFor` in `surface.frag` decides which pixels need the formula itself: rock, ice, the edge of the window and the view from afar. Something new that needs `eF`, `eHere.y` or the ice must be added there. Asking the formula for one more kind of pixel costs up to 4 ms a frame.
 - **Loading**: Windows took the window for dead while the shaders were made, and closed the game. The main thread now answers Windows and draws how far it is, and what is ready is saved every half minute.
 - **Memory**: `--beach-shot terrain memory` plays the same round 24 times (travel, blasts, window sizes, pictures). Nothing grows. `Context::held` is the graphics memory in use.
 - `--beach-shot terrain forest`: shares, pictures and times; `forest quick`: two places at every picture size.
@@ -189,3 +188,21 @@ What holds the code back, most important first: the land's formulas exist twice,
 ## The film tour (2026-12-20)
 
 `--beach-shot tour` films 29 scenes with everything past Max in 4K at 60 frames a second (about two hours on an RTX 3050); numbers after it film only those scenes, `draft` makes quick small ones. `tools/tour_join.py` puts them together. The scenes are in `native/beach/tour.inc`.
+
+## Status (2026-12-22): early start, breeds, props, a table of noise
+
+- **Early start** (`vk_builder.h`, `Beach::makePipelines`): pipelines are NEEDED or LATER. The game runs as soon as the NEEDED ones are there; the rest are made on threads of low priority while you play. Until then `surffar.frag` draws all the land and `bodyplain.frag` the bodies, and plants and props are left out. First start on an RTX 3050 with an empty cache: 40 s until you can play and 101 s for everything, where it used to be about 23 minutes. `--beach-shot terrain begin` times it.
+- **One copy of every long function.** The driver pastes a function in wherever it is called, and its time grows with the length of what comes out. A shader that asks for the land in many places defines `LAND(p)` empty before its includes and calls `earthHere` once itself (`view.glsl`); `LAYERS(p)` in `common.glsl` is the same for the layers of the ground.
+- **The order of passes** is in `beach_frame.h`: `record` is the table of contents and each stage is a function.
+- **Breeds of trees** (`breedOf` in `tree.glsl`): the table says which breed of its kind a tree is, `Wood::breed` in `planet.h` which one grows where. Shapes are in `broad.glsl`, leaves, bark and colours in `broadlook.glsl`. A new breed needs a case in each. `--beach-shot terrain trees` pictures them all.
+- **Props** (`props.glsl`): torii, stone lantern, rowing boat, well, windmill, dolmen, ruined temple, igloo, lighthouse. Each is one distance function, as in the dive, with no mesh: `prop.frag` walks a ray to it inside a box, `tree.comp` throws its shadow, `body.comp` and `interact.comp` keep bodies and you out of it. `Wood::choose` places at most one in each 250 m square. A new one needs its box, its shape and a rule in `choose`. What you point at can be one (kind 7 in `pick`, `power.comp`). `--beach-shot terrain props`.
+- **Behind hills** (`horizon.glsl`): trees and props that the land hides are not drawn. It reads the heights of the land mesh, so `rings.comp` has to run before `tree.comp`. On wooded slopes a half to six sevenths of the plants fall away. `--beach-shot speed hidden` measures it.
+- **Noise from a table** (`NOISE_AT` in `common.glsl`, `n3` in `bodies.glsl`): 128 x 128 x 128 cells, 16 MB, made once at the start by `tree.comp`, k = 10. It repeats after 128 cells.
+- **No moon, no waves**: when the moon has been blown up the sea comes to rest within half a minute (`seaPull` in `weather.inc`) and wakes when the moon is put back.
+- **Sounds of the living world** (`synth_life.h`): birds, insects, frogs, leaves, steps on each kind of ground, falling trunks. All of them are formulas.
+- **Willows** stand along streams and on low wet ground (`Wood::low`), acacias in the dry edge of the woods.
+- **Meadows**: in some open grass up to half of the tufts are flowers (`tree.comp`, k = 5). Poppy, cornflower, buttercup, ox-eye daisy and lupin are sorts of one plant (kind 22 in `small.glsl`); the sort is the whole part of its third number.
+- **Snow** starts where the ground gives way to it (`snowHere`), and trees ask the same function, so white trees no longer stand on bare ground.
+- **Gas** (`gas.glsl`, `blast.glsl`, `fx.frag`): blasts, smoke and dust are volumes. A formula says how thick the gas is at a place, a ray adds it up, and a second short ray asks how much sun gets there. What one can see through is drawn after everything else (`beginOver` in `vk_frame.h`), reads the finished depth and so ends softly at trees and ground. It also writes `veil`, how much it hides, so that contact shade and mirrors behind it do not show on it. The strongest blast lights its surroundings (`Globals::boom`, `fireLit`).
+- **Depth of field** (`throughLens` in `upscale.comp`): the eye is a lens 14 mm wide that focuses on the middle of the picture. The setting is on the Look page; 0 is sharp everywhere. Near things blur half as much as in a camera.
+- `--beach-shot terrain gas` takes pictures of all of this in 40 seconds.

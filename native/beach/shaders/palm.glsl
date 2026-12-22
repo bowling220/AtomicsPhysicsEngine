@@ -44,7 +44,7 @@ Palm palmOf(int kind, vec3 h, float size) {
 // the most one palm has; leaflets to one side of a leaf
 const int PALM_LEAVES = 28, PALM_NUTS = 8, LEAFLETS = 44;
 
-// like meshOf: height and radius that hold any palm of this kind
+// height and radius that hold any palm of this kind
 vec4 palmBox(int kind) { return kind == 24 ? vec4(0.0, 0.0, 12.5, 6.8) : vec4(0.0, 0.0, 4.2, 3.6); }
 
 // t: 0 the ground, 1 under the crown

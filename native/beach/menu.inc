@@ -59,6 +59,7 @@ void Game::options(Globals& g) {
                           { blastAt.x, blastAt.y, blastAt.z, blast },
                           { s[S::CONTRAST], s[S::COLOUR], s[S::WARM], s[S::VIGNETTE] } };
   memcpy(g.opt, o, sizeof o);
+  g.lens[0] = 0.014f * s[S::FOCUS];
   g.opt[8][2] = waveHigh;
   g.opt[8][3] = s[S::CLOUDS];
   blast = 0;

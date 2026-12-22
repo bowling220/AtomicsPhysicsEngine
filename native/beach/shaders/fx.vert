@@ -3,6 +3,7 @@
 // One square per power or blast that can be seen. Round things face the camera, beams and trails lie along their line, and what
 // you are inside of covers the picture.
 #include "common.glsl"
+#include "blast.glsl"
 layout(location = 0) out vec2 vQ;
 layout(location = 1) out vec3 vP;
 layout(location = 2) out flat int vI;
@@ -34,13 +35,17 @@ void main() {
   float R = B.x, h = kind == 1                ? 5.0 * R
                      : kind == 2              ? 3.2 * R
                      : kind >= 4 && kind <= 6 ? 1.03 * R
-                     : kind == 20             ? 1.9 * R
                      : kind == 21             ? R * (1.0 + 9.0 * B.z / B.w)
-                     : kind == 25             ? 2.1 * R
                      : kind == 26             ? R
                                               : 0.0;
+  vec3 c = A.xyz + vec3(0, kind == 2 ? 2.2 * R : 0.0, 0);
+  if (kind == 20 || kind == 25) {
+    vec4 all = blastBall(A, B);
+    c = all.xyz;
+    h = all.w;
+  }
   if (h <= 0.0) return;
-  vec3 c = A.xyz + vec3(0, kind == 2 ? 2.2 * R : kind == 25 ? 1.1 * R : kind == 20 ? 0.45 * R : 0.0, 0), d = c - pc.g.cam;
+  vec3 d = c - pc.g.cam;
   float l = length(d);
   if (l < 1.5 * h) {
     float w = 0.4;
@@ -53,7 +58,5 @@ void main() {
   vP = c + (x * q.x + y * q.y) * h * grow;
   vec3 e = vP - pc.g.cam;
   float z = dot(e, pc.g.fwd);
-  // a little in front of its middle, so the ground does not cut it off flat
-  float closer = kind == 1 || kind == 26 ? 1.0 : max(0.4, (l - (kind == 25 || kind == 2 ? 0.25 : 0.5) * h) / l);
-  gl_Position = shifted(vec4(dot(e, pc.g.right) * pc.g.fx * closer, -dot(e, pc.g.up) * pc.g.fy * closer, 0.015, z * closer));
+  gl_Position = shifted(vec4(dot(e, pc.g.right) * pc.g.fx, -dot(e, pc.g.up) * pc.g.fy, 0.015, z));
 }

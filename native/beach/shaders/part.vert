@@ -8,6 +8,7 @@ layout(location = 2) out flat float vKind;
 layout(location = 3) out vec3 vP;
 layout(location = 4) out flat float vR;
 layout(location = 5) out flat float vA;
+layout(location = 6) out flat vec3 vC;
 
 void main() {
   int i = gl_InstanceIndex, k = gl_VertexIndex;
@@ -18,6 +19,7 @@ void main() {
   vP = p.xyz;
   vR = 0.0;
   vA = 0.0;
+  vC = p.xyz;
   gl_Position = vec4(0, 0, 0, 1);
   if (p.w < 0.5) return;
   vec3 d = p.xyz - pc.g.cam, w = v.xyz;
@@ -31,7 +33,9 @@ void main() {
   along = l > 1e-3 ? along / l : pc.g.up;
   vec3 side = cross(f, along);
   vQ = vec2(k == 1 || k == 2 || k == 4 ? 1.0 : -1.0, k == 2 || k == 4 || k == 5 ? 1.0 : -1.0);
-  vP = p.xyz + side * vQ.x * r + along * vQ.y * (r + (p.w > 5.9 ? 0.0 : 0.006 * l));
+  // a puff of dust is a ball: the square has to cover it from close by, too
+  float cover = p.w < 5.9 ? r : dot(d, d) > 1.44 * r * r ? r / sqrt(1.0 - r * r / dot(d, d)) : 1.9 * r;
+  vP = p.xyz + side * vQ.x * cover + along * vQ.y * (cover + (p.w > 5.9 ? 0.0 : 0.006 * l));
   vR = r;
   vA = age;
   vec3 e = vP - pc.g.cam;

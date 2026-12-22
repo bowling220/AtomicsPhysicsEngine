@@ -200,6 +200,12 @@ static bool quit = false;
 
 void closing() { quit = true; }
 
+void end() {
+  if (started) ctx.saveMade();
+  fflush(nullptr);
+  TerminateProcess(GetCurrentProcess(), 0);
+}
+
 static void loading(int done, int all) {
   static ULONGLONG shown = 0;
   MSG m;
@@ -208,10 +214,7 @@ static void loading(int done, int all) {
     TranslateMessage(&m);
     DispatchMessageW(&m);
   }
-  if (quit) {
-    ctx.saveMade();
-    ExitProcess(0);
-  }
+  if (quit) end();
   if (GetTickCount64() - shown < 250) return;
   shown = GetTickCount64();
   wchar_t s[120];
@@ -264,11 +267,12 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::strin
         g->beach.cells = 1536; /* the widest piece of ground there is */
       fit();
       g->beach.waiting = loading;
+      g->beach.allAtOnce = test && !wcsstr(GetCommandLineW(), L" begin");
       g->beach.init(ctx); /* the tests keep 768 */
       HDC dc = GetDC(hwnd);
       g->beach.letters(ui.raster(dc));
       ReleaseDC(hwnd, dc);
-      g->beach.loadTrees(docs + L"\\..\\assets\\beach\\plants.bin");
+      g->beach.makePlants();
     } catch (const std::exception& e) {
       err = std::string("The planet could not start: ") + e.what();
       return false;
@@ -427,7 +431,7 @@ bool frame() {
   if (!testing) game->control((float)std::min(dt, 0.05));
   game->frame(dt);
   n++;
-  if (!testing && !menuOpen && !game->cine) fitQuality(dt);
+  if (!testing && !menuOpen && !game->cine && game->beach.builder->finished()) fitQuality(dt);
   if (const float cap = set_[Settings::CAP]; cap >= 10) {
     const double till = t + 1.0 / cap;
     while (true) {
@@ -457,6 +461,8 @@ bool frame() {
 #include "land_test.inc"
 #include "look_test.inc"
 #include "things_test.inc"
+#include "gas_test.inc"
+#include "plants_test.inc"
 #include "dive_test.inc"
 #include "menu_test.inc"
 #include "trailer.inc"
@@ -477,6 +483,9 @@ bool frame() {
 #include "fire_test.inc"
 #include "ice_test.inc"
 #include "moon_test.inc"
+#include "begin_test.inc"
+#include "props_test.inc"
+#include "trees_test.inc"
 #include "terrain_test.inc"
 
 }  // namespace beachmap

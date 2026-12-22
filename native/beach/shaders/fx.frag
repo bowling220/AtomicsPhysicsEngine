@@ -3,40 +3,133 @@
 // Fire, shock waves, beams, black holes, tornadoes and the skins of gravity fields, out of noise and geometry. The kinds are
 // numbered as in powers.inc.
 #include "shade.glsl"
+#include "gas.glsl"
+#include "blast.glsl"
 layout(location = 0) in vec2 vQ;
 layout(location = 1) in vec3 vP;
 layout(location = 2) in flat int vI;
 layout(location = 0) out vec4 o;
 
-bool ball(vec3 c, float R, vec3 d, out float a, out float b) {
-  vec3 q = pc.g.cam - c;
-  float m = dot(q, d), h = m * m - dot(q, q) + R * R;
-  a = b = 0.0;
-  if (h <= 0.0) return false;
-  h = sqrt(h);
-  a = max(0.0, -m - h);
-  b = -m + h;
-  return b > 0.0;
-}
-
 float puff(vec3 p) { return 0.58 * n3(p + 40.0) + 0.28 * n3(p * 2.3 + 45.0) + 0.14 * n3(p * 5.1 + 49.0); }
 
-bool buried(vec3 p) { return inWin(p.xz) && p.y < sandAt(p.xz).x; }
+bool buried(vec3 p) { return inWin(p.xz) && p.y < floorAt(p.xz).x; }
 
 vec3 fire(float t) {
   return vec3(5.0 * smoothstep(0.0, 0.35, t), 3.2 * smoothstep(0.15, 0.75, t), 2.0 * smoothstep(0.55, 1.0, t));
 }
 
+// what the effect looks like at this pixel, and where it is. The haze and the display curve come at the end, once for all kinds
+vec4 seen_ = vec4(0.0);
+vec3 seenAt;
+
 void show(vec3 c, float a, vec3 P) {
-  if (a < 0.004) discard;
-  o = vec4(finish(c, P), min(a, 1.0));
+  seen_ = vec4(c, a);
+  seenAt = P;
 }
 
-void main() {
+// ---- the gas of a blast
+// One place in it. f: how deep inside (metres, below 0 outside); b: the billows there; heat: see glowing(); earth: how much of it
+// is dirt thrown up instead of soot
+struct Gas {
+  float f, b, heat, earth;
+};
+
+// the ring that a rising ball of hot gas rolls itself into: up in the middle, out over the top and down outside. v: from the
+// ring's middle, outwards and up; turns it back to where the gas came from
+vec2 rolled(vec2 v, float a) {
+  float c = cos(a), s = sin(a);
+  return vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+Gas ballGas(vec3 q, float wide, vec4 B, float seed, int n) {
+  float r = length(q.xz), k = B.z / B.w, cool = B.z / (0.30 + 0.34 * sqrt(B.x));
+  vec2 out_ = q.xz / max(r, 1e-4), v = vec2(r - 0.55, q.y);
+  v = rolled(v, 2.6 * (1.0 - exp(-0.8 * B.z)) * exp(-2.0 * dot(v, v)));
+  vec3 p = vec3(out_ * (v.x + 0.55), v.y).xzy;
+  Gas g;
+  g.b = billow(p * 2.15 + seed * 7.0, n, 0.35 * B.z);
+  g.f = (0.60 + 0.62 * g.b - length(q) - 0.60 * k * k) * wide;
+  // the heads cool first, the creases still show the fire inside
+  g.heat = 1.65 * exp(-0.75 * cool) * (1.12 - 0.85 * smoothstep(0.10, 0.75, g.b) * smoothstep(0.0, 0.35, cool)) - 0.10 * cool;
+  g.earth = 0.06 + 0.45 * smoothstep(-0.2, -0.8, q.y);
+  return g;
+}
+
+Gas cloudGas(vec3 e, vec4 B, float seed, int n) {
+  float age = B.z, k = age / B.w, grown = 1.0 - exp(-0.55 * age), r = length(e.xz), up = 0.12 + 1.62 * grown,
+        ring = 0.44 * grown + 0.02, thick = 0.36 * grown + 0.10;
+  vec2 out_ = e.xz / max(r, 1e-4), v = vec2(r - ring, e.y - up);
+  // cap, stem, and the wall of dust that runs outwards over the ground: how far from the middle of each, 1 at its edge
+  float cap = length(vec2(max(v.x, 0.0), v.y * (v.y < 0.0 ? 1.35 : 1.0))) / thick,
+        stem = r / (0.13 + 0.12 * smoothstep(0.45, 0.0, e.y) + 0.10 * smoothstep(0.55 * up, up, e.y)) +
+               20.0 * max(0.0, max(e.y - up, -0.15 - e.y)),
+        low = 0.17 + 0.13 * grown, wall = length(vec2(r - 1.22 * (1.0 - exp(-0.8 * age)), e.y * 1.5)) / low;
+  vec2 w = rolled(v, 0.95 * age * exp(-1.1 * dot(v, v) / (thick * thick)));
+  vec3 p = vec3(out_ * (w.x + ring), w.y + up - 0.30 * age * smoothstep(1.4, 0.6, stem) * smoothstep(up, 0.4 * up, e.y)).xzy;
+  Gas g;
+  g.b = billow(p * 4.3 + seed * 7.0, n, 0.12 * age);
+  float grow = 0.60 + 0.62 * g.b - 0.55 * k * k, a = (grow - cap) * thick, b = (grow - stem) * 0.18,
+        c = (grow - 0.08 - wall) * low;
+  g.f = max(max(a, b), c) * B.x;
+  g.earth = smoothstep(-0.03, 0.03, c - max(a, b));
+  g.earth = max(g.earth, 0.65 * smoothstep(0.03, -0.03, a - b));
+  g.heat = (1.70 * exp(-0.36 * age) * (1.15 - 0.85 * smoothstep(0.10, 0.75, g.b) * smoothstep(0.2, 1.5, age)) - 0.03 * age) *
+           (1.0 - smoothstep(-0.02, 0.05, c - max(a, b)));
+  return g;
+}
+
+void blast(vec4 A, vec4 B, float seed, vec3 d, float room) {
+  bool big = int(A.w) == 25;
+  vec4 c = blastBall(A, B);
+  float t0, t1;
+  if (!ball(c.xyz, c.w, d, t0, t1)) discard;
+  t1 = min(t1, room);
+  if (t1 <= t0) discard;
+  // size: what the gas is measured by. A step is a part of it, and longer where there is nothing near
+  float wide = blastWide(B), size = big ? 0.55 * B.x : wide, k = B.z / B.w, st = (big ? 0.085 : 0.060) * size,
+        soft = mix(0.07, 0.40, smoothstep(0.05, 0.8, k)) * size,
+        thick = mix(24.0, 5.0, smoothstep(0.0, 0.7, k)) / size * (1.0 - k * k), t = t0 + stagger() * st, left = 1.0,
+        mu = dot(d, pc.g.sun), first = -1.0;
+  vec3 sum = vec3(0.0), sun = sunlight(), sky = ambient(), S = pc.g.sun,
+       soot = mix(vec3(0.030, 0.027, 0.025), vec3(0.200, 0.190, 0.182), smoothstep(0.10, 0.80, k)),
+       earth = vec3(0.33, 0.265, 0.195), centre = big ? A.xyz : c.xyz;
+  float shine = exp(-(big ? 0.36 : 0.75 / (0.30 + 0.34 * sqrt(B.x))) * B.z);
+  for (int i = 0; i < 72 && t < t1 && left > 0.02; i++) {
+    vec3 P = pc.g.cam + d * t, q = P - centre;
+    Gas g = big ? cloudGas(q / B.x, B, seed, 4) : ballGas(q / wide, wide, B, seed, 4);
+    if (g.f <= 0.0) {
+      t += max(st, -0.55 * g.f);
+      continue;
+    }
+    if (first < 0.0) first = t;
+    float x = smoothstep(0.0, soft, g.f) * thick, take = left * (1.0 - exp(-x * min(st, t1 - t)));
+    // what is between here and the sun
+    float od = 0.0, s = 0.10 * size;
+    for (int m = 0; m < 3; m++) {
+      vec3 u = q + S * s;
+      Gas h = big ? cloudGas(u / B.x, B, seed, 2) : ballGas(u / wide, wide, B, seed, 2);
+      od += smoothstep(0.0, soft, h.f) * thick * s * 0.30;
+      s *= 2.1;
+    }
+    float open = clamp(0.30 + 0.95 * g.b, 0.0, 1.0) * (0.62 + 0.38 * clamp(q.y / size, -1.0, 1.0));
+    vec3 alb = mix(soot, earth, g.earth);
+    sum += take *
+           (glowing(g.heat) +
+            alb / PI * (sun * smokeSun(od, mu) + sky * 1.15 * open + vec3(5.0, 1.7, 0.4) * 2.2 * shine * (1.0 - 0.8 * g.b)));
+    left -= take;
+    t += st;
+  }
+  if (first < 0.0) discard;
+  float a = 1.0 - left;
+  show(sum / max(a, 0.01), a * smoothstep(1.0, 0.85, k), pc.g.cam + d * first);
+}
+
+void effect() {
   vec4 A = pc.g.powA[vI], B = pc.g.powB[vI], C = pc.g.powC[vI];
   int kind = int(A.w);
-  float R = B.x, age = B.z, life = B.w, t0, t1, j = hash3(speckle(gl_FragCoord.xy), 83).x;
+  float R = B.x, age = B.z, life = B.w, t0, t1, j = stagger();
   vec3 d = normalize(vP - pc.g.cam);
+  float room = roomAlong(d);
   px = 0.05;
   cloudy = 1.0;
   vec3 lit = sunlight() * 0.35 + ambient() * 0.8;
@@ -101,14 +194,14 @@ void main() {
     bool inside = t0 <= 0.0;
     for (int i = inside ? 1 : 0; i < 2; i++) {
       vec3 P = pc.g.cam + d * (i == 0 ? t0 : t1), n = (P - A.xyz) / R;
-      if (buried(P)) {
+      if ((i == 0 ? t0 : t1) > room || buried(P)) {
         if (i == 0) discard;
         continue;
       }
       float rim = pow(1.0 - abs(dot(n, d)), 3.0), y = n.y + (kind == 5 ? 0.10 : -0.05) * pc.g.time,
             w = kind == 6 ? n3(n * 5.0 + 40.0 + 0.4 * pc.g.time) * 2.0 : y * 5.0 + 0.6 * n3(n * 3.0 + 40.0),
             band = smoothstep(0.75, 1.0, abs(fract(w) - 0.5) * 2.0),
-            edge = inWin(P.xz) ? exp(-12.0 * max(0.0, P.y - sandAt(P.xz).x)) : 0.0;
+            edge = inWin(P.xz) ? exp(-12.0 * max(0.0, P.y - floorAt(P.xz).x)) : 0.0;
       sum += (inside ? 0.35 : 1.0) * (0.04 + 0.55 * rim + 0.10 * band + 0.6 * edge);
     }
     show(col * 2.2 * mix(0.35, 1.0, clamp(dot(lit, vec3(0.3)), 0.0, 1.0)), sum * fade, pc.g.cam + d * max(t0, 0.5));
@@ -164,12 +257,13 @@ void main() {
     if (t1 < 0.0) discard;
     if (d.y > 1e-3) t1 = min(t1, (H - q.y) / d.y);
     else if (d.y < -1e-3) t0 = max(t0, (H - q.y) / d.y);
+    t1 = min(t1, room);
     if (t1 <= t0) discard;
     float st = (t1 - t0) / 26.0;
     vec3 first = pc.g.cam + d * t0;
     for (int i = 0; i < 26 && sum < 0.97; i++) {
       vec3 P = pc.g.cam + d * (t0 + (float(i) + j) * st), e = P - A.xyz;
-      if (e.y > H || buried(P)) continue;
+      if (e.y > H) continue;
       float y = max(e.y, 0.0) / H;
       vec2 bend = vec2(sin(3.0 * y + 1.3 * pc.g.time), cos(2.3 * y + 1.1 * pc.g.time)) * R * 0.16 * y, g = e.xz - bend;
       float l = length(g), core = R * (0.13 + 0.55 * y * y + 0.10 * exp(-9.0 * y)),
@@ -196,40 +290,15 @@ void main() {
     show(vec3(1.1, 1.0, 0.9) * (lit + 0.3), rim * 0.55 * pow(1.0 - age / life, 1.5), P);
     return;
   }
-  // a ball of fire that cools to smoke, or the cloud of a great blast: stem, cap and skirt
-  bool big = kind == 25;
-  float k = age / life, sum = 0.0;
-  vec3 col = vec3(0.0), C0 = A.xyz + vec3(0, big ? 1.1 * R : 0.45 * R, 0);
-  if (!ball(C0, big ? 2.1 * R : 1.9 * R, d, t0, t1)) discard;
-  int n = big ? 36 : 18;
-  float st = (t1 - t0) / float(n), grown = 1.0 - exp(-age * (big ? 0.55 : 7.0));
-  vec3 first = C0;
-  for (int i = 0; i < n && sum < 0.98; i++) {
-    vec3 P = pc.g.cam + d * (t0 + (float(i) + j) * st), e = (P - A.xyz) / R;
-    if (buried(P)) break;
-    float den, hot;
-    if (big) {
-      float y = e.y, up = 1.75 * grown, r = length(e.xz),
-            cap = length(vec2(max(r - 0.42 * grown, 0.0), (y - up) * (y < up ? 1.5 : 1.15))) / (0.46 * grown + 0.03),
-            stem = r / (0.13 + 0.10 * smoothstep(0.5, 0.0, y) + 0.06 * smoothstep(0.7 * up, up, y)) +
-                   (y > up || y < 0.0 ? 9.0 : 0.0),
-            skirt = length(vec2(r - 0.95 * grown, y * 3.2)) / (0.22 + 0.10 * grown);
-      float nn = puff(vec3(e.x, e.y - 0.35 * age * (1.0 - 0.5 * grown), e.z) * 4.2 + C.w + 0.13 * age * (r - 0.42 * grown)),
-            f = min(cap, min(stem, skirt + 0.25)) + 1.1 * (nn - 0.5);
-      den = smoothstep(1.0, 0.6, f) * smoothstep(1.0, 0.65, k) * (skirt < min(cap, stem) ? 0.45 : 1.0);
-      hot = exp(-age * 0.28) * (1.1 - 0.5 * min(cap, stem)) + 0.4 * (nn - 0.5);
-    } else {
-      e.y -= 0.55 * k;
-      float r = length(e) / (0.25 + 1.0 * grown + 0.35 * k), nn = puff(e * 2.6 + C.w - vec3(0, 1.3 * k, 0));
-      den = smoothstep(1.0, 0.55, r + 1.1 * (nn - 0.5)) * smoothstep(1.0, 0.35, k);
-      hot = 1.25 - 3.1 * k - 0.6 * r + 1.0 * (nn - 0.4);
-    }
-    if (den <= 0.0) continue;
-    if (sum == 0.0) first = P;
-    float da = (1.0 - sum) * (1.0 - exp(-den * st * (big ? 9.0 : 7.0) / R)), up_ = 0.5 + 0.5 * dot(normalize(e + 1e-4), pc.g.sun);
-    col += da * (fire(clamp(hot, 0.0, 1.0)) * smoothstep(0.02, 0.3, hot) +
-                 vec3(0.30, 0.27, 0.24) * (sunlight() * 0.30 * up_ * up_ + ambient() * 0.55));
-    sum += da;
-  }
-  show(col / max(sum, 0.01), sum, first);
+  blast(A, B, C.w, d, room);
+}
+
+void main() {
+  effect();
+  // softly into what stands behind it
+  vec3 to = seenAt - pc.g.cam;
+  float far_ = length(to);
+  seen_.a *= smoothstep(-0.02, 0.10, roomAlong(to / max(far_, 1e-3)) - far_);
+  if (seen_.a < 0.004) discard;
+  o = veiled(vec4(finish(seen_.rgb, seenAt), min(seen_.a, 1.0)));
 }

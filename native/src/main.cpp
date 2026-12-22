@@ -393,7 +393,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
   try {
     if (const wchar_t* t = cmd ? wcsstr(cmd, L"--beach-shot") : nullptr) {
       runTests(t + 12);
-      return 0;
+      beachmap::end();
     }
     if (testRun) {
       for (int i = 0; i < 5; i++) {
@@ -410,6 +410,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
       else if (!beachmap::frame()) stopPlaying();
     }
     if (playing) stopPlaying();
+    beachmap::end();
   } catch (const std::exception& e) {
     complain((std::string("The game had to stop: ") + e.what()).c_str());
     ExitProcess(1);

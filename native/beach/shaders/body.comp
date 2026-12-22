@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 // Moves the rigid bodies, one thread each. A body solves its own contacts one after another against last step's state of
 // the others, so no body waits for another one.
 // k = 0: one step. k = 1: commands from the player (throw something new, pick up, let go). k = 2: the first rocks.
@@ -16,6 +17,7 @@ int me;
 #include "tree.glsl"
 #include "palm.glsl"
 #include "powers.glsl"
+#include "props.glsl"
 layout(local_size_x = 32) in;
 
 const int NP_ = 42;
@@ -72,7 +74,7 @@ bool ownRock(ivec2 c) {
 }
 
 // a boulder that stands in the ground stays there, until you dig it out
-bool anchored(Body b) { return b.type == ROCK && b.m > 700.0 && sandAt(b.p.xz).x > b.p.y - 0.55 * b.r.y; }
+bool anchored(Body b) { return b.type == ROCK && b.m > 700.0 && floorAt(b.p.xz).x > b.p.y - 0.55 * b.r.y; }
 
 void surfacePoints() {
   int n = 0;
@@ -319,7 +321,7 @@ void burst(int self, float speed) {
     vec3 q = hash3(ivec2(k, t), 51 + self), r = hash3(ivec2(k, t), 151 + self);
     float y = 2.0 * q.x - 1.0, an = q.y * 6.2832, c = sqrt(1.0 - y * y), l = pow(q.z, 0.4);
     vec3 d = vec3(c * cos(an), y, c * sin(an)), at = a.p + (a.r.x == a.r.y ? d * a.r : rot(a.q) * (d * a.r)) * l * 0.9;
-    at.y = max(at.y, sandAt(at.xz).x + 0.015);
+    at.y = max(at.y, floorAt(at.xz).x + 0.015);
     vec3 v = water ? a.v * 0.35 * vec3(1, 0.1, 1) + vec3(d.x, 0.0, d.z) * (0.4 + 0.75 * hit) * (0.35 + r.x) +
                          vec3(0, (0.25 + 0.42 * hit) * r.y * r.y * 1.3, 0)
                    : a.v * 0.22 * vec3(1, 0.1, 1) +
@@ -431,7 +433,7 @@ void clumpStep(int self, float h, bool held) {
     if (keep.y != a.p.z) a.v.z = 0;
     a.p.xz = keep;
   }
-  vec2 s = sandAt(a.p.xz).xw;
+  vec2 s = floorAt(a.p.xz).xw;
   float ground = s.x, vertical = clumpExtent(a, vec3(0, 1, 0));
   if (held) {
     a.p.y = max(a.p.y, ground + (morph ? 1.06 : 0.8) * vertical);
@@ -482,7 +484,7 @@ void trunks(int self, float h, float bounce) {
         vec2 d0 = a.p.xz - t.p.xz;
         if (dot(d0, d0) > (rb + 3.6) * (rb + 3.6)) continue;
         Palm p;
-        float rad = trunkOf(t.kind) * t.size, H = 5.0 * t.size, top = 1.0, ca = cos(t.yaw), sa = sin(t.yaw);
+        float rad = trunkAt(t), H = (redwood(t.kind, t.h) ? 40.0 : 5.0) * t.size, top = 1.0, ca = cos(t.yaw), sa = sin(t.yaw);
         if (pm) {
           p = palmOf(t.kind, t.h, t.size);
           H = p.H;
@@ -521,6 +523,29 @@ void trunks(int self, float h, float bounce) {
       }
 }
 
+// what people left (props.glsl) is solid: its formula says how deep a point is in it and which way leads out
+void againstProps(int self, float h, float bounce) {
+  float rb = reach(a);
+  [[dont_unroll]] for (int k = -1; k < NP_; k++) {
+    vec3 r = k < 0 ? vec3(0.0) : R * pts[k], N;
+    float d = propsTo(a.p + r, k < 0 ? rb : 0.0, N);
+    if (k < 0) {
+      if (d >= rb) return;
+      continue;
+    }
+    if (d >= 0.0) continue;
+    float vn = dot(a.v + cross(a.w, r), N),
+          j = (max(min(0.15 * max(-d - 0.003, 0.0) / h, 1.5), vn < -0.6 ? -bounce * vn : 0.0) - vn) / give(r, N);
+    if (j <= 0.0) continue;
+    if (vn < -3.0) crack = max(crack, 0.4 * vn * vn);
+    hard = max(hard, -vn);
+    vec3 v = a.v + cross(a.w, r);
+    push(r, N * j);
+    rub(r, v, N, j, 0.55);
+    touch += 1.0;
+  }
+}
+
 // the crown of a felled palm: every leaf is a spring that gives way and drags over the ground, and the air holds them back
 void crownOnGround(int self, float h) {
   vec4 k0 = pc.g.RK.d[self * 12], k1 = pc.g.RK.d[self * 12 + 1];
@@ -533,7 +558,7 @@ void crownOnGround(int self, float h) {
     for (int e = 0; e < 2; e++) {
       vec3 d, n, r = qrot(Q, leafRib(l, e == 0 ? 0.40 : 0.85, d, n) - mid), w = a.p + r;
       if (!inWin(w.xz)) continue;
-      float pen = sandAt(w.xz).x - w.y;
+      float pen = floorAt(w.xz).x - w.y;
       if (pen <= 0.0) continue;
       vec3 v = a.v + cross(a.w, r);
       float s = p.size, f = min((e == 0 ? 260.0 : 70.0) * pen, 130.0) * s * s,
@@ -794,7 +819,7 @@ void step_(int self, float h) {
     if (a.type == DISC && sub < 0.15) discAir(h);
     else if (!LUNA && sub < 0.6 && a.type != DISC && !anchored(a)) {
       // the wind leans on it, weaker close to the ground
-      vec2 wd = windAt(a.p.xz) * smoothstep(-0.2, 2.5, a.p.y - sandAt(a.p.xz).x);
+      vec2 wd = windAt(a.p.xz) * smoothstep(-0.2, 2.5, a.p.y - floorAt(a.p.xz).x);
       vec3 rel = vec3(wd.x, 0.0, wd.y) - a.v;
       a.v += rel * min(0.30 * 3.2 * a.r.x * max(a.r.y, a.r.z) * length(rel) * invM * h, 0.2);
     }
@@ -812,13 +837,13 @@ void step_(int self, float h) {
 
   // sand: pushes back with its depth, like real grains do, gives way under a fast hit and never bounces a body up again
   float share = surfaceArea(a) / float(NP_) * 2.0;
-  float under = sandAt(a.p.xz).x;
+  float under = floorAt(a.p.xz).x;
   for (int k = 0; k < NP_; k++) {
     // far above the sand
     vec3 r = R * pts[k];
     if (a.p.y + r.y > under + rb * 1.2) continue;
     vec2 at = a.p.xz + r.xz;
-    vec4 s = sandAt(at);
+    vec4 s = floorAt(at);
     vec3 N = normalize(vec3(-s.y, 1.0, -s.z));
     float pen = (s.x - a.p.y - r.y) * N.y;
     if (pen <= 0.0) continue;
@@ -918,6 +943,7 @@ void step_(int self, float h) {
   }
 
   if (!held && !LUNA && PL.alt < 900.0 && !(a.type == LOG && pc.g.RK.d[self * 12 + 7].y > 0.5)) trunks(self, h, bounce);
+  if (!held && PL.propN.x > 0) againstProps(self, h, bounce);
   if (a.type == LOG && pc.g.RK.d[self * 12].w > 0.5) crownOnGround(self, h);
   // you can shove things by walking into them
   if (pc.g.ctl.z > 0.5 && !held) {
@@ -1072,21 +1098,23 @@ void main() {
     }
     {  // the tools lie where you landed, with a few rocks round about
       vec2 at = PL.spot.xy, ahead = vec2(sin(PL.spot.z), cos(PL.spot.z)), side = vec2(-ahead.y, ahead.x);
+      const vec2 PLACE[4] = vec2[](vec2(1.75, 0.75), vec2(2.5, 0.1), vec2(2.2, -1.1), vec2(1.9, -0.55));  // ahead, to the side
+      float y = 0.0;
+      if (i >= 93 && i <= 96) {
+        at += PLACE[i - 93].x * ahead + PLACE[i - 93].y * side;
+        y = sand0(at);
+      }
       Body q;
       if (i == 93) {
-        at += 1.75 * ahead + 0.75 * side;
-        q = makeBody(i, STICK, vec3(at.x, sand0(at) + 0.045, at.y), vec3(0), 0.36, 0.5);
+        q = makeBody(i, STICK, vec3(at.x, y + 0.045, at.y), vec3(0), 0.36, 0.5);
         q.q = normalize(vec4(0, 0.50, 0, 0.87));
       } else if (i == 96) {
-        at += 1.9 * ahead - 0.55 * side;
-        q = makeBody(i, SHOVEL, vec3(at.x, sand0(at) + 0.08, at.y), vec3(0), 0.30, 0.5);
+        q = makeBody(i, SHOVEL, vec3(at.x, y + 0.08, at.y), vec3(0), 0.30, 0.5);
         q.q = normalize(vec4(0, 0.45, 0.08, 0.9));
       } else if (i == 94) {
-        at += 2.5 * ahead + 0.1 * side;
-        q = makeBody(i, BUCKET, vec3(at.x, sand0(at) + 0.17, at.y), vec3(0), 0.15, 1.0);
+        q = makeBody(i, BUCKET, vec3(at.x, y + 0.17, at.y), vec3(0), 0.15, 1.0);
       } else if (i == 95) {
-        at += 2.2 * ahead - 1.1 * side;
-        q = makeBody(i, CUP, vec3(at.x, sand0(at) + 0.065, at.y), vec3(0), 0.048, 1.0);
+        q = makeBody(i, CUP, vec3(at.x, y + 0.065, at.y), vec3(0), 0.048, 1.0);
       } else {
         q = getBody(pc.g.B[0], i);
         if (i < 64) return;
@@ -1333,8 +1361,8 @@ void main() {
     hard = 0.0;
     crack = 0.0;
     surfacePoints();
-    step_(i, pc.dt * 0.5);
-    step_(i, pc.dt * 0.5);
+    [[dont_unroll]] for (int k = 0; k < 2; k++)
+      step_(i, pc.dt * 0.5);
     if (!(dot(a.p, a.p) + dot(a.v, a.v) + dot(a.w, a.w) + dot(a.q, a.q) < 1e8)) a.type = 0;
     // too hard: power.comp takes it apart
     if (isShelf(a.type) && crack > (a.type == ROCK ? 18.0 : 30.0) && int(pc.g.ST.d[2].x) != i + 1)

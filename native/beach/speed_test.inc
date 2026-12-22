@@ -81,13 +81,10 @@ std::string testSpeed(void (*pump)()) {
   G.pitch = -0.12f;
   run(200);
   // only what the light costs, about a minute
-  const bool quick = wcsstr(GetCommandLineW(), L" light") != nullptr;
-  // only the display curve, on the beach, three times over
-  const bool film = quick && wcsstr(GetCommandLineW(), L" film");
-  // only the rock, over the mountains and low over a peak
-  const bool rocks = quick && wcsstr(GetCommandLineW(), L" rock");
-  if (!quick) {
+  const bool hidden = wcsstr(GetCommandLineW(), L" hidden") != nullptr;  // only what the test for trees behind hills saves
+  if (!hidden) {
     for (int l : { 0, 1, 3, 4 }) {
+      if (l != 3 && wcsstr(GetCommandLineW(), L" two")) continue;
       set_.preset(l);
       set_.v[S::WEATHER] = 1;
       G.give();
@@ -104,7 +101,8 @@ std::string testSpeed(void (*pump)()) {
     run(200);
     live("High, facing the sea");
     passes();
-    if (wcsstr(GetCommandLineW(), L" short")) {  // the levels and two views, about a minute: for before and after a change
+    if (wcsstr(GetCommandLineW(), L" short") ||
+        wcsstr(GetCommandLineW(), L" two")) {  // the levels and two views, about a minute: for before and after a change
       set_ = keep;
       G.give();
       return log;
@@ -155,11 +153,11 @@ std::string testSpeed(void (*pump)()) {
   };
   auto ab = [&](const char* what, int bits) {
     std::vector<double> was, now_;
-    for (int r = 0; r < 5; r++)
+    for (int r = 0; r < (hidden ? 3 : 5); r++)
       for (int k = 0; k < 2; k++) {
         G.beach.old = k ? 0 : bits;
         run(20);
-        (k ? now_ : was).push_back(timed(150));
+        (k ? now_ : was).push_back(timed(hidden ? 60 : 150));
       }
     G.beach.old = 0;
     const double a = median(was), b2 = median(now_);
@@ -167,6 +165,54 @@ std::string testSpeed(void (*pump)()) {
              1000 / b2, (a / b2 - 1) * 100);
     log += b;
   };
+  if (hidden) {
+    set_.preset(3);
+    set_.v[S::WEATHER] = 1;
+    G.give();
+    planet::D3 cx, cz;
+    planet::Chart::of(start).axes(start, cx, cz);
+    int n = 0;
+    for (int r = 4; r <= 400 && n < 2; r += 4)
+      for (int i = 0; i < 16 && n < 2; i++) {
+        const double a = 2 * planet::PI * i / 16, l = r * 150.0 / planet::R;
+        const planet::D3 p = planet::unit(start + cx * (std::cos(a) * l) + cz * (std::sin(a) * l));
+        const double y = planet::height(p, true);
+        if (y < 8 || y > 160 || planet::Wood::density(p, y) < 0.12 || planet::grade(p) < 0.12 + 0.05 * n ||
+            planet::dot(G.W.sun0, p) < 0.3 || planet::clime(p).jungle > 0.2)
+          continue;
+        // uphill, the way hills hide most
+        const planet::D3 q = planet::unit(p + cx * (30 / planet::R)), w = planet::unit(p + cz * (30 / planet::R));
+        const planet::D3 up = planet::unit(cx * (planet::height(q, true) - y) + cz * (planet::height(w, true) - y));
+        G.placeOn(p, up, 1.7);
+        G.fly = true;
+        G.pitch = 0;
+        run(200);
+        auto trees = [&] {
+          const auto d = ctx.read(G.beach.TDR);
+          int sum = 0;
+          for (int k = 24 * 3; k < 40 * 3; k++) sum += (int)((const uint32_t*)d.data())[5 * k + 1];
+          return sum;
+        };
+        G.beach.old = 64;
+        run(4);
+        const int all = trees();
+        G.shot = docs + L"\\hidden_" + std::to_wstring(n) + L"a.png";
+        run(1);
+        G.beach.old = 0;
+        run(4);
+        const int left = trees();
+        G.shot = docs + L"\\hidden_" + std::to_wstring(n) + L"b.png";
+        run(1);
+        snprintf(b, sizeof b, "Wooded slope %d: %d plants in view, %d of them not behind a hill\n", n, all, left);
+        log += b;
+        ab("trees behind hills", 64);
+        n++;
+        r += 40;
+      }
+    set_ = keep;
+    G.give();
+    return log;
+  }
   // the mountains: the nearest place round the start more than 250 m up, looked at from 1.4 km off and 600 m over it
   planet::D3 peak = start;
   {
@@ -197,7 +243,6 @@ std::string testSpeed(void (*pump)()) {
                  { "High, over the mountains", 3, 2 } };
 
   for (auto& sc : scenes) {
-    if (quick && (sc.level == 0 || film && sc.at || rocks && sc.at != 2)) continue;
     set_.preset(sc.level);
     set_.v[S::WEATHER] = 1;
     G.give();
@@ -208,33 +253,6 @@ std::string testSpeed(void (*pump)()) {
     G.pitch = sc.at == 2 ? -0.35f : -0.12f;
     run(200);
     log += std::string("A/B, ") + sc.n + ":\n";
-    if (rocks) {
-      for (int low = 0; low < 2; low++) {
-        if (low) {
-          G.placeOn(peak, toPeak, 25);
-          G.pitch = -0.6f;
-          run(200);
-          log += "  25 m over the peak, looking down:\n";
-        }
-        for (int k = 0; k < 2; k++) {
-          ab("nothing (the noise)", 1024);
-          ab("blocks and layers", 512);
-        }
-      }
-      continue;
-    }
-    if (film) {
-      for (int k = 0; k < 3; k++) {
-        ab("nothing (the noise)", 1024);
-        ab("cloud light, film curve", 256);
-      }
-      continue;
-    }
-    if (quick) {
-      ab("land light (cost)", 128);
-      ab("cloud light, film curve", 256);
-      continue;
-    }
     // the picture both ways, to see they match
     {
       const std::wstring dir = docs + L"\\..\\native\\bin\\speed_shots";
@@ -255,12 +273,6 @@ std::string testSpeed(void (*pump)()) {
     ab("sun rays only if any", 16);
     ab("second queue", 32);
     ab("all of these", 63);
-    ab("the land's light on itself (cost)", 128);
-  }
-  if (quick) {
-    set_ = keep;
-    G.give();
-    return log;
   }
   set_.preset(3);
   set_.v[S::WEATHER] = 1;

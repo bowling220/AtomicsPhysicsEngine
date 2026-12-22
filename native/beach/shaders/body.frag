@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #define SOIL_PIECES true  // the pieces that earth is made of, also where it lies on things
+#define LAND(p)  // asked for once, in main
 #include "shade.glsl"
 layout(location = 0) in vec3 vX;
 layout(location = 1) in vec3 vP;
@@ -19,6 +20,11 @@ void main() {
     propOn = vM;
     propN = vN;
     propT = vT;
+  }
+  float rim = edgeOf(vP.xz);
+  if (rim < 1.6 || vP.y - PL.sea > 2.4) {
+    eFine = rim < 1.6;  // far enough inside the window only what grows there is wanted, not the height
+    earthHere(vP.xz);
   }
   float depth = 0.0;
   if (isUnder()) {

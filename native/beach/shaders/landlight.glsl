@@ -16,7 +16,7 @@ int litSlot(int c, ivec2 w) {
 // which place a cell holds: its cell on this chart, the grid, the chart, the land (worn or not) and which body. Never 0
 uint litKey(int c, ivec2 w) {
   uint h = uint(w.x) * 0x8da6b343u ^ uint(w.y) * 0xd8163841u ^ uint(c + 1) * 0xcb1ab31fu ^ floatBitsToUint(PL.N.x) ^
-           floatBitsToUint(PL.N.z) * 0x9e3779b9u ^ uint(int(pc.g.res2.z) & 64) * 0x01000193u ^ (LUNA ? 0x55555555u : 0u);
+           floatBitsToUint(PL.N.z) * 0x9e3779b9u ^ (LUNA ? 0x55555555u : 0u);
   h ^= h >> 15;
   h *= 0x2c1b3c6du;
   h ^= h >> 12;
@@ -31,7 +31,6 @@ uint litKey(int c, ivec2 w) {
 vec2 litAt = vec2(1e9), litWas;
 
 vec2 landLight(vec2 p) {
-  if ((int(pc.g.res2.z) & 128) != 0) return vec2(1.0);
   if (p == litAt) return litWas;
   vec2 r = vec2(1.0);
   U1 b = pc.g.TSH;

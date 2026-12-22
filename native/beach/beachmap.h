@@ -14,6 +14,8 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, std::strin
 void leave();
 // the engine's window is being closed: stop loading
 void closing();
+// the last thing the program does: the driver may still be at work in the background, and a normal end would wait for it
+void end();
 // the engine's window changed size
 void resize();
 // one frame; false: the player asked for the menu
@@ -21,7 +23,8 @@ bool frame();
 // waterfalls: where the nearest are, and the nearest one seen from all round
 std::string testFalls(void (*pump)());
 std::string testThings(void (*pump)());  // crate, can, shovel, bucket, cup and stick close up
-std::string testDive(void (*pump)());      // into a thing, down to the Planck length
+std::string testPlants(void (*pump)());  // the small plants close up
+std::string testDive(void (*pump)());  // into a thing, down to the Planck length
 std::string testLook(void (*pump)());  // props close up, clouds, mist, moon, mirrors
 // the mountains: seen from the beach, from their slopes and tops, and dug into
 std::string testPeaks(void (*pump)());

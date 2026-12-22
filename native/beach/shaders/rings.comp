@@ -2,6 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 // The planet: the height of every corner of the mesh, each worked out once. The vertex shader would do it twice, for the ring on
 // either side.
+#extension GL_EXT_control_flow_attributes : require
+#define LAND(p)  // height() asks
 #include "view.glsl"
 layout(local_size_x = 64) in;
 #include "rings.glsl"
@@ -12,11 +14,6 @@ void main() {
   float a = pc.g.azMid + pc.g.azHalf * (2.0 * float(seg) / float(SEG) - 1.0), r = radius(ring), wide = radius(ring + 1) - r;
   footG = max(DX, 0.6 * max(wide, r * 2.0 * pc.g.azHalf / float(SEG)));
   vec2 d = vec2(sin(a), cos(a)), p = pc.g.cam.xz + r * d;
-  float y = height(p);
-  // far rings are wider than a steep wave front: average, or it turns into a saw
-  if (r > 6.0 && inWin(p) && (r < 60.0)) {
-    d *= 0.5 * wide;
-    y = 0.5 * y + 0.25 * (height(p + d) + height(p - d));
-  }
-  pc.g.TSH.d[2097152 + seg + (SEG + 1) * ring] = floatBitsToUint(y);
+  float y = heightOver(p, d, r, wide);
+  pc.g.TSH.d[MESH_AT + seg + (SEG + 1) * ring] = floatBitsToUint(y);
 }

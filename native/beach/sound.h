@@ -5,7 +5,7 @@
 #include <mmsystem.h>
 #include <atomic>
 #include <thread>
-#include "synth.h"
+#include "synth_life.h"
 #pragma comment(lib, "winmm.lib")
 
 struct Sound {
@@ -15,7 +15,15 @@ struct Sound {
   std::atomic<float> wind{ 0 }, rain{ 0 }, fire{ 0 }, firePan{ 0.5f };
   // events: how strong. The sound thread takes them
   std::atomic<float> thunder{ 0 }, boom{ 0 }, rock{ 0 }, ice{ 0 }, thud{ 0 }, splash{ 0 }, step{ 0 };
-  std::atomic<bool> stepWet{ false };
+  std::atomic<float> creak{ 0 };
+  std::atomic<bool> stepWet{ false }, stepLeft{ false };
+  std::atomic<int> stepOn{ 0 };  // synth::Steps::On
+
+  // where you are, and how loud its living things are
+  struct Place {
+    std::atomic<float> trees{ 0 }, treesPan{ 0.5f }, day{ 1 }, jungle{ 0 }, blossom{ 0 }, desert{ 0 }, cold{ 0 }, shore{ 0 },
+        echo{ 0 }, life{ 0 }, leaves{ 0 };
+  } place;
 
   void start() {
     WAVEFORMATEX f{};
@@ -57,7 +65,10 @@ struct Sound {
   void fill(float* to, int n) {  // n stereo samples
     takeEvents();
     const float moving = std::min(1.f, 1.2f * (hissL + hissR)), crash[2] = { crashL, crashR }, windTo = wind, rainTo = rain,
-                fireTo = fire, firePlace = firePan, digTo = dig, underTo = under;
+                fireTo = fire, firePlace = firePan, digTo = dig, underTo = under, foam[2] = { fizzL, fizzR };
+    const synth::Place here{ place.trees,  place.treesPan, place.day,   place.jungle, place.blossom,
+                             place.desert, place.cold,     place.shore, place.echo };
+    const float life = place.life, rustle = place.leaves, rough = std::min(1.f, 1.6f * rainTo + 0.5f * windTo * windTo);
     for (int i = 0; i < n; i++) {
       const synth::Noise now = noise();
       synth::Ear ear;
@@ -69,7 +80,16 @@ struct Sound {
       flames.add(ear, now, fireTo, firePlace, rnd);
       storm.add(ear, now);
       ground.add(ear, now, digTo, rnd);
-      ringing.add(ear);
+      fizz.add(ear, now, foam[0], foam[1], rnd);
+      leaves.add(ear, now, rustle, here.treesPan, here.cold, rnd);
+      night.add(ear, here, now, life, rough, rnd);
+      synth::Ear hard;  // the short loud sounds, which come back from the land
+      ringing.add(hard);
+      ear.l += hard.l;
+      ear.r += hard.r;
+      const float back = birds.add(ear, here, now, life, rough, rnd) + steps.add(ear, rnd) + trunk.add(ear, now, rnd) +
+                         0.35f * (hard.l + hard.r);
+      echo.add(ear, back, here.echo);
       ears.change(ear, underTo);
       to[2 * i] = ear.l;
       to[2 * i + 1] = ear.r;
@@ -93,8 +113,13 @@ private:
 
   void takeEvents() {
     if (float e = rock.exchange(0); e > 0) {
-      const float f = rnd.between(420, 920), ratio[5] = { 1, 1.58f, 2.24f, 2.92f, 4.1f };
-      for (int m = 0; m < 5; m++) ringing.strike(f * ratio[m], e * 0.16f / (1 + m), 0.035f / (1 + 0.4f * m), 0, 0.5f);
+      // the tones of a lump of stone do not fit together, and die within hundredths of a second
+      const float f = rnd.between(330, 900) * (1.35f - 0.6f * e),
+                  ratio[8] = { 1, 1.41f, 1.72f, 2.19f, 2.66f, 3.31f, 4.07f, 5.2f };
+      for (int m = 0; m < 8; m++)
+        ringing.strike(f * ratio[m] * rnd.between(0.97f, 1.03f), e * 0.15f * rnd.between(0.5f, 1) / (1 + 0.6f * m),
+                       0.032f / (1 + 0.35f * m), 0, rnd.between(0.42f, 0.58f));
+      if (e > 0.45f) ground.debris(0.10f * e);
       ground.knock(e * 0.5f);
     }
     if (float e = ice.exchange(0); e > 0) {
@@ -116,12 +141,14 @@ private:
     }
     if (float e = splash.exchange(0); e > 0) water.hit(std::min(e, 1.f), rnd.between(0.35f, 0.65f));
     if (float e = step.exchange(0); e > 0) {
-      ground.step(e, stepWet);
-      if (stepWet) {
+      if (!stepWet) steps.step(e, (synth::Steps::On)stepOn.load(), stepLeft);
+      else {
+        ground.step(e, true);
         water.hit(0.10f * e, 0.5f);
         water.drip(4);
       }
     }
+    if (float e = creak.exchange(0); e > 0) trunk.start(e);
     if (float e = thunder.exchange(0); e > 0) storm.strike(e, rnd);
   }
 
@@ -148,6 +175,13 @@ private:
   synth::Thunder storm;
   synth::Ground ground;
   synth::Under ears;
+  synth::Birds birds;
+  synth::Night night;
+  synth::Leaves leaves;
+  synth::Fizz fizz;
+  synth::Steps steps;
+  synth::Creak trunk;
+  synth::Echo echo;
   HWAVEOUT out = nullptr;
   HANDLE ready = nullptr;
   WAVEHDR head[BLOCKS] = {};

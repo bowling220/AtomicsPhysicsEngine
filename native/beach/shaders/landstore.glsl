@@ -15,9 +15,9 @@ int storeSlot(ivec2 w) {
 }
 
 uint storeKey(ivec2 w) {
-  // the cell, the chart, the land (worn or not), which body, and the waterfalls it has been told of. Never 0
+  // the cell, the chart, which body, and the waterfalls it has been told of. Never 0
   uint h = uint(w.x) * 0x8da6b343u ^ uint(w.y) * 0xd8163841u ^ floatBitsToUint(PL.N.x) ^ floatBitsToUint(PL.N.z) * 0x9e3779b9u ^
-           uint(int(pc.g.res2.z) & 64) * 0x01000193u ^ (LUNA ? 0x55555555u : 0u);
+           (LUNA ? 0x55555555u : 0u);
   for (int i = 0; i < int(PL.falls.x); i++)
     h = (h ^ floatBitsToUint(PL.fall[3 * i].x) ^ floatBitsToUint(PL.fall[3 * i].z)) * 0x01000193u;
   h ^= h >> 15;

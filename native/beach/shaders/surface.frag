@@ -1,7 +1,13 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 // Sand and water are one surface. Where there is water, the pixel bends its own ray down to the sand and shades that,
 // so refraction, depth colour and the shoreline need no extra passes and the water's edge has no seam.
+//
+// Every long function is asked for in one place only: the card pastes a function in wherever it is called, and this shader was
+// two million instructions long when it asked wherever it wanted to know something. So the land is asked for in landFor, and the
+// ground is lit in one loop: once for a pixel of dry land or of water, twice at the edge between them.
+#define LAND(p)  // asked for once, in landFor
 #include "shade.glsl"
 // vR: the same from the camera, exact enough to take differences of
 layout(location = 0) in vec2 vP;
@@ -28,10 +34,10 @@ vec4 sceneAlong(vec3 P, vec3 R) {
         return vec4((b.type == ROCK     ? vec3(0.13, 0.12, 0.11)
                      : b.type == BALL   ? vec3(0.7, 0.45, 0.4)
                      : b.type == CLUMP  ? flatColour(clumpOf(id).xyz)
-                     : b.type == BUCKET ? vec3(0.65, 0.05, 0.04)
-                     : b.type == CUP    ? vec3(0.8)
+                     : b.type == BUCKET ? vec3(0.34, 0.35, 0.36)
+                     : b.type == CUP    ? vec3(0.62, 0.64, 0.62)
                      : b.type == CAN    ? vec3(0.42, 0.47, 0.52)
-                     : b.type == SHOVEL ? (x.x < 0.0 ? vec3(0.0, 0.36, 0.5) : vec3(0.95, 0.55, 0.01))
+                     : b.type == SHOVEL ? (x.x < 0.0 ? vec3(0.07, 0.11, 0.07) : vec3(0.33, 0.21, 0.11))
                                         : vec3(0.3, 0.2, 0.11)) /
                         PI * (sunlight() * max(dot(N, pc.g.sun), 0.0) + ambient() * 0.7),
                     1.0);
@@ -94,6 +100,33 @@ float wetSand(vec2 p) {
   return smoothstep(0.3, 0.0, m.y + m.z);
 }
 
+// The land at p, once for everything that follows, and the ground (s) and the water (w) there. Inside the window their heights
+// are simulated, and the land only says what grows there: a table knows that (landstore.glsl). The formula itself is needed at
+// the edge, near the sea, and for rock and ice
+void landFor(vec2 p, float farK, out vec4 s, out vec4 w) {
+  bool in_ = inWin(p), edge = !in_ || edgeOf(p) < 2.0;
+  s = vec4(0.0);
+  if (in_) s = sandAt(p);
+  float up = s.x - PL.sea;
+  bool cold = PL.clime.w >= 0.2 && up < 5.0, all_ = edge || farK > 0.0 || LUNA || cold, ask = all_ || up > 2.4;
+  eFine = all_;
+  eClime = PL.clime;  // near enough, where the land is not asked for
+  [[dont_unroll]] for (int k = 0; k < 2; k++) {
+    if (ask) earthHere(p);
+    if (k > 0) break;
+    if (!in_) s = sandAt(p);
+    w = waterAt(p, s.x);
+    if (!ask) break;
+    if (LUNA && farK <= 0.0) footG = max(px, 26.0);  // the moon's colours are broader than its shape
+    else if (!eFine && length(chartSlope(eHere.mg)) >= 0.29) eFine = true;
+    else break;
+    eAt = vec2(1e9);
+  }
+}
+
+// the ground near a place whose land is known: outside the window it goes on as a slope
+vec4 groundNear(vec2 p, vec4 s, vec2 q) { return inWin(q) ? floorAt(q) : vec4(s.x + dot(s.yz, clamp(q - p, -3.0, 3.0)), s.yzw); }
+
 // is x above 0 (it is never below) at any of the four pixels that are shaded together? They all get the same answer, so what
 // depends on it may still take differences between them
 bool anyOfFour(float x) {
@@ -101,69 +134,46 @@ bool anyOfFour(float x) {
   return x + abs(dFdyFine(x)) > 0.0;
 }
 
-void main() {
-  vec2 p = vP, ax = dFdx(vR), ay = dFdy(vR);
-  px = max(sqrt(abs(ax.x * ay.y - ax.y * ay.x)), 0.35 * max(length(ax), length(ay)));
-  pxLong = max(length(ax), length(ay));
-  px *= pc.g.jit.z;
-  pxLong *= pc.g.jit.z;
-  float farK = 0.0;
-  // from high up too: grains and pebbles are smaller than a pixel there
-  footG = max(px, DX);
-  farK = smoothstep(100.0, 190.0, length(vR) / pc.g.opt[4].x);
-  if (!inWin(p)) farK = max(farK, smoothstep(0.07, 0.13, px / pc.g.opt[4].x));
-  if (farK >= 1.0 && !isUnder()) {
-    vec3 at;
-    vec3 c = planetFar(p, at);
-    o = vec4(finish(c, at), 1.0);
-    return;
-  }
-  vec4 s = sandAt(p), w = waterAt(p, s.x);
+// The ground and the water on it near enough to see what they are made of. s, w: from landFor; ax, ay: how vR changes over the
+// pixel; at: the place that is seen
+vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
   float h = w.x;
   vec3 P = placeAt(p, s.x + h), V = normalize(pc.g.cam - P), S = pc.g.sun;
   float dist = length(pc.g.cam - P);
   cloudy = cloudLight(P);
-  // the sea floor, drawn on its own when you are under water
-  if (UNDER && pc.k == 1u) {
-    lookAt(p, s, V);
-    o = vec4(finish(sandLit(p, vec4(s.xyz, h > 0.001 ? 1.0 : s.w), h, V), vec3(p.x, s.x, p.y)), 1.0);
-    return;
-  }
-  if (isUnder() && h > 0.02) {
-    // the surface from below: the whole sky squeezed into a disc overhead, a mirror outside it
-    vec2 rg;
-    vec3 H;
-    ripples(p, smoothstep(0.01, 0.15, h), rg, H);
-    vec3 N = normalize(vec3(w.y + rg.x * 0.6, -1.0, w.z + rg.y * 0.6)), T = refract(-V, N, 1.333), R = reflect(-V, N);
-    R.y = min(R.y, -0.02);
-    float c = dot(T, T) > 0.0 ? max(dot(-T, N), 0.0) : 0.0, F = dot(T, T) > 0.0 ? 0.02 + 0.98 * pow(1.0 - c, 5.0) : 1.0,
-          t = min(h / -R.y, 6.0);
-    vec2 q = p + R.xz * t;
-    vec4 b = sandAt(q);
-    px = max(px * 2.0, 0.07);  // a wavy mirror: the fine detail in it would only flicker
-    vec3 col = sandLit(q, vec4(b.xyz, 1.0), h, -R) * exp(-(ABSORB + 0.1) * t) +
-               vec3(0.020, 0.105, 0.125) * (sunlight() * max(S.y, 0.05) * 0.30 + ambient() * 0.45) * (1.0 - exp(-0.3 * t));
+  // under water: the sea floor, drawn on its own, or the surface from below, in which the whole sky is squeezed into a disc
+  // overhead with a mirror of the floor outside it
+  if (isUnder() && (pc.k == 1u || h > 0.02)) {
+    bool below = pc.k != 1u;
+    vec2 rg = vec2(0.0), q = p;
+    vec3 N = vec3(0, 1, 0), T = N, R = -V;
+    vec4 b = vec4(s.xyz, h > 0.001 ? 1.0 : s.w);
+    float t = 0.0;
+    if (below) {
+      vec3 H;
+      ripples(p, smoothstep(0.01, 0.15, h), rg, H);
+      N = normalize(vec3(w.y + rg.x * 0.6, -1.0, w.z + rg.y * 0.6));
+      T = refract(-V, N, 1.333);
+      R = reflect(-V, N);
+      R.y = min(R.y, -0.02);
+      t = min(h / -R.y, 6.0);
+      q = p + R.xz * t;
+      b = vec4(groundNear(p, s, q).xyz, 1.0);
+      px = max(px * 2.0, 0.07);  // a wavy mirror: the fine detail in it would only flicker
+    } else lookAt(p, s, V);
+    vec3 col = sandLit(q, b, h, -R);
+    at = vec3(p.x, s.x, p.y);
+    if (!below) return vec4(col, 1.0);
+    at = P;
+    float c = dot(T, T) > 0.0 ? max(dot(-T, N), 0.0) : 0.0, F = dot(T, T) > 0.0 ? 0.02 + 0.98 * pow(1.0 - c, 5.0) : 1.0;
+    col = col * exp(-(ABSORB + 0.1) * t) +
+          vec3(0.020, 0.105, 0.125) * (sunlight() * max(S.y, 0.05) * 0.30 + ambient() * 0.45) * (1.0 - exp(-0.3 * t));
     if (F < 1.0) {
       T.y = abs(T.y);
       col = mix(skyR(T) + sunlight() * smoothstep(0.995, 0.9995, dot(T, S)) * 4.0, col, F);
     }
     float foam = inWin(p) ? smoothstep(0.2, 0.8, bil(pc.g.F[pc.f], p).x) : 0.0;
-    col = mix(col, (sunlight() * 0.12 + ambient() * 0.2), foam * 0.7);
-    o = vec4(finish(col, P), 1.0);
-    return;
-  }
-  // Half way over to the view from afar. Asked for here, while the formulas still hold the land and the sea at p: refraction
-  // moves on to another place, and they would have to work out this one again
-  vec3 farCol = vec3(0.0);
-  float farIce = -1.0;
-  if (farK > 0.0) {
-    vec3 at;
-    float cold = coldUp;
-    iceClear = -1.0;
-    farCol = planetFar(p, at);
-    farIce = iceClear;
-    iceClear = 0.0;
-    coldUp = cold;
+    return vec4(mix(col, sunlight() * 0.12 + ambient() * 0.2, foam * 0.7), 1.0);
   }
 
   // the water's edge: a rounded front on a wavy line just before the depth reaches zero. rs: metres in from that line
@@ -224,36 +234,40 @@ void main() {
     F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 5.0 * rough);
     // refraction: follow the bent view ray to the sand (a few fixed-point steps on the height field)
     T = refract(-V, N, 1.0 / 1.333);
-    for (int i = 0; i < (inWin(p) ? 3 : 1); i++) {
+    [[dont_unroll]] for (int i = 0; i < (inWin(p) ? 3 : 1); i++) {
       t = clamp((P.y - sb.x) / max(-T.y, 0.15), 0.0, 8.0);
       pb = p + T.xz * t;
-      sb = sandAt(pb);
+      sb = groundNear(p, s, pb);
     }
   }
-  // dry ground in the window: its height is simulated, the formula only says what grows there
-  eFine = farK > 0.0 || inside > 0.0 || !inWin(p) || edgeOf(p) < 2.0 || s.x < PL.sea + 5.0 || LUNA;
-  if (inside >= 1.0) lookAt(pb, vec4(sb.xyz, 1.0), V);
-  else lookAt(p, s, V);
-  vec3 dryCol = vec3(0.0), col;
-  if (inside < 1.0)
-    dryCol = sandLit(p, vec4(s.xyz, h > 0.0005 ? 1.0 : s.w), 0.0, V) *
-             (1.0 - 0.55 * near * exp(min(rs, 0.0) / 0.015) * step(0.0002, h));
-  col = dryCol;
+  Body bd;
+  int id;
+  float k;
+  vec3 x;
+  bool hit = inside > 0.0 && h > 0.02 && bodyInWay(P, T, t, bd, id, k, x);
+  if (hit) t = k;
+  sb.w = 1.0;
+
+  // the ground: the dry one, and the one under the water. What is fine about it is asked for once and serves both
+  bool sunk = inside >= 1.0;
+  lookAt(sunk ? pb : p, sunk ? sb : s, V);
+  vec3 dryCol = vec3(0.0), wetCol = vec3(0.0);
+  int last = inside > 0.0 && !hit ? 1 : 0;
+  [[dont_unroll]] for (int i = sunk ? 1 : 0; i <= last; i++) {
+    vec3 c = sandLit(i == 0 ? p : pb, i == 0 ? vec4(s.xyz, h > 0.0005 ? 1.0 : s.w) : sb, i == 0 ? 0.0 : max(P.y - sb.x, 0.0), V);
+    if (i == 0) dryCol = c;
+    else wetCol = c;
+  }
+  dryCol *= 1.0 - 0.55 * near * exp(min(rs, 0.0) / 0.015) * step(0.0002, h);
+  vec3 col = dryCol;
 
   if (inside > 0.0) {
     // silt: sand stirred up by fast shallow water
-    sb.w = 1.0;
     vec3 sunC = sunlight(), amb = ambient();
     float silt = smoothstep(0.5, 2.0, w.w) * smoothstep(0.7, 0.05, h);
     vec3 scat = vec3(0.008, 0.044, 0.060) * (sunC * max(S.y, 0.0) * 0.30 + amb * 0.45) +
                 vec3(0.10, 0.075, 0.045) * silt * (sunC * max(S.y, 0.0) + amb) * 0.35;
-    Body bd;
-    int id;
-    float k;
-    vec3 x;
-    bool hit = h > 0.02 && bodyInWay(P, T, t, bd, id, k, x);
-    if (hit) t = k;
-    vec3 under = (hit ? bodyBelow(bd, id, x, P + T * k, max(-T.y * k, 0.001)) : sandLit(pb, sb, max(P.y - sb.x, 0.0), V)) *
+    vec3 under = (hit ? bodyBelow(bd, id, x, P + T * k, max(-T.y * k, 0.001)) : wetCol) *
                      exp(-vec3(0.46, 0.105, 0.075) * t - silt * t * 3.0) +
                  scat * (1.0 - exp(-(1.1 + silt * 4.0) * t));
     // light through thin crests
@@ -326,12 +340,45 @@ void main() {
     }
     col = mix(dryCol, col, inside);
   }
-  if (farK > 0.0) col = mix(col, farCol, farK);
-  if (farIce >= 0.0) iceClear = farIce;
+  at = P;
   // how wet the sand is, for what it mirrors (upscale.comp)
-  o = vec4(finish(col, P), inside > 0.5     ? 0.8
-                           : iceClear > 0.0 ? 1.0 - 0.07 * iceClear
-                           : s.w <= 0.80 || length(s.yz) >= 0.25
-                               ? 1.0
-                               : 1.0 - 0.07 * smoothstep(0.80, 1.0, s.w) * smoothstep(0.25, 0.05, length(s.yz)) * wetSand(p));
+  return vec4(col, inside > 0.5     ? 0.8
+                   : iceClear > 0.0 ? 1.0 - 0.07 * iceClear
+                   : s.w <= 0.80 || length(s.yz) >= 0.25
+                       ? 1.0
+                       : 1.0 - 0.07 * smoothstep(0.80, 1.0, s.w) * smoothstep(0.25, 0.05, length(s.yz)) * wetSand(p));
+}
+
+void main() {
+  vec2 p = vP, ax = dFdx(vR), ay = dFdy(vR);
+  px = max(sqrt(abs(ax.x * ay.y - ax.y * ay.x)), 0.35 * max(length(ax), length(ay)));
+  pxLong = max(length(ax), length(ay));
+  px *= pc.g.jit.z;
+  pxLong *= pc.g.jit.z;
+  footG = max(px, DX);
+  // from high up too: grains and pebbles are smaller than a pixel there
+  float farK = smoothstep(100.0, 190.0, length(vR) / pc.g.opt[4].x);
+  if (!inWin(p)) farK = max(farK, smoothstep(0.07, 0.13, px / pc.g.opt[4].x));
+  if (isUnder()) farK = 0.0;
+  vec4 s, w;
+  landFor(p, farK, s, w);
+
+  // the view from afar, while the formulas still hold the land and the sea at p
+  vec3 farCol = vec3(0.0), farAt;
+  float farIce = -1.0;
+  if (farK > 0.0) {
+    float cold = coldUp;
+    iceClear = -1.0;
+    farCol = planetFar(p, farAt);
+    farIce = iceClear;
+    iceClear = 0.0;
+    coldUp = cold;
+  }
+  if (farK >= 1.0) o = vec4(farCol, 1.0);
+  else {
+    o = nearLand(p, s, w, ax, ay, farAt);
+    if (farK > 0.0) o.rgb = mix(o.rgb, farCol, farK);
+    if (farIce >= 0.0 && o.a > 0.9) o.a = farIce > 0.0 ? 1.0 - 0.07 * farIce : 1.0;
+  }
+  o.rgb = finish(o.rgb, farAt);
 }

@@ -40,7 +40,7 @@ struct Globals {
   VkDeviceAddress SKC, RK, DRW;  // sky with clouds, faces of the rocks, draw commands
   VkDeviceAddress UIV, FONT;  // panels
   VkDeviceAddress M[2], BSH, TILE, BIN;  // kinds of ground, shadows of bodies, tiles awake, what is in buckets
-  VkDeviceAddress TREE, TPX, TSH, INST, TDR;  // plants
+  VkDeviceAddress TSH, INST, TDR;  // plants
   VkDeviceAddress PLN, WOOD, OUTP, INP;  // planet, its trees, tiles on their way to the program and back
   VkDeviceAddress CLD, FX;  // clouds, effects of the picture
 
@@ -57,6 +57,7 @@ struct Globals {
   VkDeviceAddress SHD;  // the ground's shadow
   float gone[4];
   VkDeviceAddress GRS, FIR;  // grass, fire
+  float boom[4], lens[4];  // light of a blast, depth of field
 };
 
-static_assert(sizeof(Globals) == 2512);
+static_assert(sizeof(Globals) == 2528);

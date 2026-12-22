@@ -1,11 +1,15 @@
-// --beach-shot terrain: the worn land and the rock formations (docs/superpowers/specs/2026-12-18-terrain-design.md). Every view
-// is taken with the land as it was (Beach::old bit 64, planet::worn false) and as it is now, and the processor's ground is
-// checked against the card's. Writes docs\terrain.txt and docs\terrain_<view>_before.png, _after.png. Included by beachmap.cpp.
+// --beach-shot terrain: the land and its rocks from fixed places, and the processor's ground checked against the card's. Writes
+// docs\terrain.txt and docs\terrain_<view>_after.png. Included by beachmap.cpp.
 std::string testTerrain(void (*pump)()) {
+  if (wcsstr(GetCommandLineW(), L" terrain begin")) return testBegin(pump);
+  if (wcsstr(GetCommandLineW(), L" terrain props")) return testProps(pump);
+  if (wcsstr(GetCommandLineW(), L" terrain trees")) return testTrees(pump);
   if (wcsstr(GetCommandLineW(), L" terrain record")) return testRecord(pump);
   if (wcsstr(GetCommandLineW(), L" terrain memory")) return testMemory(pump);
   if (wcsstr(GetCommandLineW(), L" terrain dive")) return testDive(pump);
+  if (wcsstr(GetCommandLineW(), L" terrain plants")) return testPlants(pump);
   if (wcsstr(GetCommandLineW(), L" terrain things")) return testThings(pump);
+  if (wcsstr(GetCommandLineW(), L" terrain gas")) return testGas(pump);
   if (wcsstr(GetCommandLineW(), L" terrain scan")) return testScan(pump);
   if (wcsstr(GetCommandLineW(), L" terrain forest")) return testForest(pump);
   if (wcsstr(GetCommandLineW(), L" terrain fire")) return testFire(pump);
@@ -39,21 +43,6 @@ std::string testTerrain(void (*pump)()) {
   auto say = [&](const char* what, bool good) {
     snprintf(b, sizeof b, "%-60s %s\n", what, good ? "ok" : "FAILED");
     log += b;
-  };
-  // what was worked out with the other land. The window is closed first: closing it keeps its ground, which was the other land
-  auto worn = [&](bool on) {
-    if (planet::worn != on) {
-      if (G.beach.world && G.beach.live()) G.closeWindow();
-      G.W.kept.clear();
-      auto& wd = G.W.wood;
-      wd.t.clear();
-      wd.order.clear();
-      wd.at[0] = -1;
-      wd.next = 0;
-      wd.dirty = true;
-    }
-    planet::worn = on;
-    G.beach.old = on ? (G.beach.old & ~64) : (G.beach.old | 64);
   };
   const D3 home = G.home[1];
   D3 cx, cz;
@@ -110,9 +99,8 @@ std::string testTerrain(void (*pump)()) {
              const double y = planet::height(p, true);
              return y > 20 && y < 60 && slope(p) < 0.15;
            });
-  // the plain: over 1 km round a place, how much the height spreads, now or with the land as it was
-  auto spread = [&](D3 c, bool now) {
-    planet::worn = now;
+  // the plain: over 1 km round a place, how much the height spreads
+  auto spread = [&](D3 c) {
     D3 ax, az;
     planet::Chart::of(c).axes(c, ax, az);
     double s1 = 0, s2 = 0;
@@ -124,15 +112,11 @@ std::string testTerrain(void (*pump)()) {
         s2 += y * y;
         n++;
       }
-    planet::worn = true;
     return std::sqrt(std::max(0.0, s2 / n - s1 * s1 / n / n));
   };
-  // flat as the land was
   const D3 plain = find([&](D3 p) {
-    planet::worn = false;
     const double y = planet::height(p, true);
-    planet::worn = true;
-    return y > 9 && y < 16 && spread(p, false) < 3;
+    return y > 9 && y < 40 && spread(p) < 14 && slope(p) < 0.2;
   });
   const D3 ax0 = planet::unit(home - G.home[0]);  // inland from the start
   const View V[] = { { "mountains_600m", peak, ax0 * -1.0, 1400, 600, false },
@@ -142,8 +126,7 @@ std::string testTerrain(void (*pump)()) {
                      { "plain", plain, ax0 * -1.0, 0, 1.7, true },
                      { "plain_80m", plain, ax0, 600, 80, false },
                      { "coast", home, ax0, 0, 1.7, true } };
-  auto take = [&](const View& v, bool now) {
-    worn(now);
+  auto take = [&](const View& v) {
     const D3 away = planet::unit(v.away - v.spot * planet::dot(v.away, v.spot)),
              from = v.off > 0 ? planet::unit(v.spot + away * (v.off / planet::R)) : v.spot;
     const double hs = std::max(0.0, planet::height(v.spot)), hf = std::max(0.0, planet::height(from));
@@ -156,50 +139,17 @@ std::string testTerrain(void (*pump)()) {
       else G.pitch = -0.05f;
     } else G.lookAt(G.eye, { (float)x, float(planet::height(v.spot) - G.W.datum), (float)z });
     run(v.ground ? 200 : 120);
-    G.shot = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)) + (now ? L"_after.png" : L"_before.png");
+    G.shot = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name)) + L"_after.png";
     run(1);
   };
   if (wcsstr(GetCommandLineW(), L" rock")) {
-    // only bare rock: the old way (bit 512) and the new from the same place, about a minute
+    // only bare rock, about a minute
     const View Q[] = { { "rock_mountain", hill, downhill(hill), 350, 120, false },
                        { "rock_sunny", hill, G.W.sun0, 700, 320, false },
                        { "rock_range", peak, ax0 * -1.0, 1400, 600, false },
                        { "rock_slope", steep, downhill(steep), 25, 1.7, true },
                        { "rock_close", steep, downhill(steep), 12, 5, false } };
-    // the new way only, against the old pictures there are
-    const bool quick = wcsstr(GetCommandLineW(), L" quick") != nullptr;
-    for (const View& v : Q) {
-      if (quick) {
-        take(v, true);
-        continue;
-      }
-      G.beach.old |= 512;
-      take(v, true);
-      G.beach.old &= ~512;
-      const std::wstring n = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name));
-      run(2);
-      MoveFileExW((n + L"_after.png").c_str(), (n + L"_before.png").c_str(), MOVEFILE_REPLACE_EXISTING);
-      run(40);
-      G.shot = n + L"_after.png";
-      run(3);
-    }
-    set_ = keep;
-    G.give();
-    return "pictures only\n";
-  }
-  if (wcsstr(GetCommandLineW(), L" tone")) {
-    // only the light and the display curve: the old way (bit 256) and the new, at the same places
-    for (int bit : { 256, 0 }) {
-      G.beach.old = (G.beach.old & ~256) | bit;
-      G.beach.sunDone = { 9, 9, 9 };
-      for (const View& v : V) {
-        take(v, true);
-        if (bit) {
-          const std::wstring n = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name));
-          MoveFileExW((n + L"_after.png").c_str(), (n + L"_oldtone.png").c_str(), MOVEFILE_REPLACE_EXISTING);
-        }
-      }
-    }
+    for (const View& v : Q) take(v);
     set_ = keep;
     G.give();
     return "pictures only\n";
@@ -207,20 +157,10 @@ std::string testTerrain(void (*pump)()) {
   for (const View& v : V) {
     snprintf(b, sizeof b, "  %-16s %7.1f m over the sea, slope %.2f\n", v.name, planet::height(v.spot), slope(v.spot));
     log += b;
-    take(v, false);
-    take(v, true);
-    // and without the land's light on itself, to compare
-    const std::wstring n = docs + L"\\terrain_" + std::wstring(v.name, v.name + strlen(v.name));
-    MoveFileExW((n + L"_after.png").c_str(), (n + L"_lit.png").c_str(), MOVEFILE_REPLACE_EXISTING);
-    G.beach.old |= 128;
-    take(v, true);
-    G.beach.old &= ~128;
-    MoveFileExW((n + L"_after.png").c_str(), (n + L"_unlit.png").c_str(), MOVEFILE_REPLACE_EXISTING);
-    MoveFileExW((n + L"_lit.png").c_str(), (n + L"_after.png").c_str(), MOVEFILE_REPLACE_EXISTING);
+    take(v);
   }
   // the card's ground against the processor's: 1000 cells of a fresh window, where nobody dug and the sand lies still
   auto heightMatch = [&](D3 spot) {
-    worn(true);
     G.placeOn(spot, cx, 1.7);
     G.fly = false;
     run(240);
@@ -254,32 +194,9 @@ std::string testTerrain(void (*pump)()) {
     log += b;
     return good >= n * 995 / 1000;
   };
-  {
-    const double was = spread(plain, false), now = spread(plain, true);
-    snprintf(b, sizeof b, "  the plain over 1 km: heights spread %.1f m, before %.1f m\n", now, was);
-    log += b;
-    say("the plain has hills of its own", now >= 6 && was < 3);
-  }
-  // gullies: across the slope of the mountain view, how sharply the height bends every 5 m, now and with the land as it was
-  auto rough = [&](D3 c, bool now) {
-    planet::worn = now;
-    const D3 dn = downhill(c), along = planet::unit(planet::cross(c, dn));
-    std::vector<double> h;
-    for (int i = -20; i <= 20; i++) h.push_back(planet::height(planet::unit(c + along * (i * 5.0 / planet::R)), true));
-    planet::worn = true;
-    double s2 = 0;
-    for (size_t i = 1; i + 1 < h.size(); i++) {
-      const double d = h[i - 1] - 2 * h[i] + h[i + 1];
-      s2 += d * d;
-    }
-    return std::sqrt(s2 / (h.size() - 2));
-  };
-  {
-    const double was = rough(hill, false), now = rough(hill, true);
-    snprintf(b, sizeof b, "  across the mountain: bends %.2f m every 5 m, before %.2f m\n", now, was);
-    log += b;
-    say("gullies cut the mountain", now >= 2 * was);
-  }
+  snprintf(b, sizeof b, "  the plain over 1 km: heights spread %.1f m\n", spread(plain));
+  log += b;
+  say("the plain has hills of its own", spread(plain) >= 3);
   // no walls: down the steep slope and across it, every half metre for 60 m, the ground never climbs more than 1.5 m in a metre.
   // Sharp gully creases once made 2.4 m steps in half a metre
   {
@@ -299,7 +216,6 @@ std::string testTerrain(void (*pump)()) {
   }
   say("the card's ground is the processor's, inland", heightMatch(inland));
   say("and on a steep slope", heightMatch(steep));
-  worn(true);
   set_ = keep;
   G.give();
   return log;

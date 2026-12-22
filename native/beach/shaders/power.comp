@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 // The powers at work. k = 0: what you point at, near or far, and what a hammer or a growing ray does to it. k = 1: marks in a
 // rock. k = 2: marks in the ground. k = 3: things that were hit too hard come apart. k = 4: tells the program where every body
 // is. k = 5: powers on the ground and the water. k = 6: geysers and volcanoes.
@@ -11,9 +12,10 @@
 #include "broad.glsl"
 #include "fire.glsl"
 #include "icecrack.glsl"
+#include "props.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 
-float ground(vec3 p) { return inWin(p.xz) ? sandAt(p.xz).x : -1e6; }
+float ground(vec3 p) { return inWin(p.xz) ? floorAt(p.xz).x : -1e6; }
 
 bool fly(vec3 p, vec3 v, float amount, float kind) {
   if (amount <= 0.0) return false;
@@ -433,14 +435,14 @@ void pick() {
     for (int i = 0; i < 260 && t < best; i++) {
       vec3 p = o + d * t;
       if (!insidePatch(p.xz, 0.3)) break;
-      float y = sandAt(p.xz).x, w = pc.g.U[pc.u].d[idx(ivec2(floor(p.xz / DX)))].x,
+      float y = floorAt(p.xz).x, w = pc.g.U[pc.u].d[idx(ivec2(floor(p.xz / DX)))].x,
             over = p.y - y - (w > 0.03 && i > 0 && !etching ? w : 0.0);
       if (over < 0.0) {
         float lo = max(0.0, t - max(0.02, 0.35 * abs(over) + 0.06)), hi = t;
         for (int k = 0; k < 9; k++) {
           float m = 0.5 * (lo + hi);
           vec3 q = o + d * m;
-          if (q.y - sandAt(q.xz).x - (w > 0.03 && !etching ? w : 0.0) < 0.0) hi = m;
+          if (q.y - floorAt(q.xz).x - (w > 0.03 && !etching ? w : 0.0) < 0.0) hi = m;
           else lo = m;
         }
         best = hi;
@@ -533,7 +535,7 @@ void pick() {
           if (t.kind < 0) break;
           if (t.kind < 26 || t.kind > 33) continue;
           Broad w = broadOf(t.kind, t.h, t.size);
-          float r = trunkOf(t.kind) * t.size, dd = max(dot(d.xz, d.xz), 1e-5);
+          float r = trunkAt(t), dd = max(dot(d.xz, d.xz), 1e-5);
           vec2 e = o.xz - t.p.xz;
           float b = dot(e, d.xz), h = b * b - dd * (dot(e, e) - r * r);
           if (h > 0.0) {
@@ -558,6 +560,16 @@ void pick() {
           }
         }
   }
+  int stuff = 0;
+  for (int i = 0; i < PL.propN.x; i++) {
+    float s = propHit(propOf(i), o, d, best);
+    if (s >= best) continue;
+    best = s;
+    kind = 7;
+    id = -1;
+    stuff = propPart;
+    palmHit = vec4(0.0);
+  }
   pc.g.ST.d[23] = kind >= 4 ? palmHit : vec4(0.0);
   vec3 hit = o + d * best;
   vec4 was = pc.g.ST.d[18], wasB = pc.g.ST.d[19];
@@ -567,7 +579,9 @@ void pick() {
   pc.g.ST.d[21] = on && kind == 3 && int(wasB.w) == id + 1 ? wasB : vec4(local, 0.0);
   pc.g.ST.d[18] = vec4(hit, float(kind));
   pc.g.ST.d[19] = vec4(local, float(id + 1));
-  pc.g.ST.d[22] = vec4(best, kind == 3 && iceBody(id) ? 1.0 : 0.0, 0, 0);
+  // how far; is it ice; how green the ground is there; what that part of a prop is made of
+  float green = kind == 1 && inWinBy(hit.xz, DX, DX) ? pc.g.M[pc.s].d[idx(ivec2(floor(hit.xz / DX)))].z : 0.0;
+  pc.g.ST.d[22] = vec4(best, kind == 3 && iceBody(id) ? 1.0 : 0.0, green, float(stuff));
   // driftwood that is touched: hit by the axe (z < 0), or thrown
   if (act == 12) {
     int n = int(pc.g.act.y);
@@ -744,8 +758,12 @@ void main() {
   }
   if (pc.k == 2u) {
     vec4 h = pc.g.ST.d[18], w = pc.g.ST.d[20];
-    if (h.w != 1.0 && h.w != 2.0) return;
     bool hot = pc.g.etch.x > 1.5;
+    if (h.w == 7.0 && hot && gl_GlobalInvocationID.xy == uvec2(0)) {  // nothing marks a prop, but it throws sparks
+      vec3 q = hash3(ivec2(tick, 5), 3) - 0.5;
+      fly(h.xyz - 0.03 * pc.g.aim.xyz, vec3(q.x, 0.9 + q.y, q.z) * 3.0, whole(2e-5), 4.4);
+    }
+    if (h.w != 1.0 && h.w != 2.0) return;
     if (gl_GlobalInvocationID.xy == uvec2(0) && hot) {  // sparks, or steam where it goes through water
       wake(h.xz);
       vec3 q = hash3(ivec2(tick, 5), 3) - 0.5;

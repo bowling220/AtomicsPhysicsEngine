@@ -9,6 +9,17 @@ vec4 bil(V4 b, vec2 p) {
              t.y);
 }
 
+// The formulas of the planet are long, and the card has no real function calls: wherever one is asked for, all of it is pasted
+// in, and the driver has to work through every copy. So a shader that asks in many places asks once at its beginning (earthHere)
+// and says so by an empty LAND before it includes this file. What follows then takes the answer that is there
+#ifndef LAND
+#define LAND(p) earthHere(p);
+#endif
+
+// the simulated ground at p, or at the edge of the window next to it: for whoever knows p to be inside. sandAt can do without a
+// window, but has the formulas in it
+vec4 floorAt(vec2 p) { return bil(pc.g.DS, clamp(p, winLo() + DX, winLo() + vec2(LEN, LENZ) - DX)); }
+
 #include "landstore.glsl"
 // the planet's formulas at one place, worked out once however often they are asked for
 // footG: how fine it has to be (m)
@@ -26,21 +37,10 @@ void earthHere(vec2 p) {
   eHere = earthAt(eDl, footG);
 }
 
-// the formula itself, for rock and ice
-void earthFine(vec2 p) {
-  if (eFine) {
-    earthHere(p);
-    return;
-  }
-  eFine = true;
-  eAt = vec2(1e9);
-  earthHere(p);
-}
-
 Sea seaHere(vec2 p) {
   if (p == wAt) return wHere;
   wAt = p;
-  earthHere(p);
+  LAND(p)
   wHere = seaAt(eDl, eHere, footG);
   return wHere;
 }
@@ -48,7 +48,7 @@ Sea seaHere(vec2 p) {
 vec4 sandAt(vec2 p) {  // height, slope x, slope z, wetness
   if (inWin(p)) return bil(pc.g.DS, p);
   {
-    earthHere(p);
+    LAND(p)
     float y = eHere.y;
     vec3 g = eHere.g;
     shelf(y, g);
@@ -168,14 +168,11 @@ vec3 litTab(int at, float mu) {
 // light that has come through thick cloud has lost its colour
 vec3 grey(vec3 c) { return mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))) * vec3(0.95, 1.0, 1.07), 0.85 * pc.g.weather.y); }
 
-#define OLDTONE \
-  ((int(pc.g.res2.z) & 256) != 0)  // the picture before the clouds lit the land and before the softer display curve, to compare
-
 vec3 litAmb(float mu) {
   if (LUNA) return vec3(0.30, 0.33, 0.38) + 1.9 * max(mu, 0.0);
   vec3 a = litTab(SKW * SKH + 2, mu);
   // the table knows a clear sky only: fair-weather clouds hide a fifth of the blue and send down white sunlight instead
-  if (!OLDTONE) a = 0.82 * a + 0.14 * litTab(SKW * SKH + 34, mu) * max(mu, 0.0) * (1.0 - pc.g.weather.y);
+  a = 0.82 * a + 0.14 * litTab(SKW * SKH + 34, mu) * max(mu, 0.0) * (1.0 - pc.g.weather.y);
   // the moon: light of the planet and of the ground round about
   return grey(a) * (1.0 + 0.30 * pc.g.weather.y);
 }
@@ -362,16 +359,11 @@ vec3 film(vec3 c) {
 }
 
 // sunlit ground lights what leans towards it: n, how far a surface faces up; sun, the sunlight on level ground
-vec3 bounceOn(float n, vec3 sun, vec3 amb) {
-  return LUNA || OLDTONE ? vec3(0.0) : vec3(0.22, 0.20, 0.14) * (0.5 - 0.5 * n) * (sun + amb);
-}
+vec3 bounceOn(float n, vec3 sun, vec3 amb) { return LUNA ? vec3(0.0) : vec3(0.22, 0.20, 0.14) * (0.5 - 0.5 * n) * (sun + amb); }
 
 vec3 display(vec3 c, vec2 at) {
   c *= abs(pc.g.sea.w) * pc.g.SKY.d[SKW * SKH].w;
-  if (OLDTONE) {
-    c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
-    c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
-  } else c = film(c);
+  c = film(c);
   // the last term hides colour steps
   vec4 q = pc.g.opt[7];
   c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, q.y) * vec3(1.0 + 0.13 * q.z, 1.0 + 0.02 * q.z, 1.0 - 0.16 * q.z);

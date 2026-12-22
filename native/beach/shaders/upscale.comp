@@ -17,6 +17,9 @@ layout(set = 0, binding = 5, rgba8) uniform writeonly image2D plain;
 // and where each point was, in its pixels
 layout(set = 0, binding = 6, rg16f) uniform writeonly image2D motion;
 
+// how much of the scene smoke, dust and fire hide (gas.glsl)
+layout(set = 0, binding = 7) uniform sampler2D veil;
+
 // rnd: rounded up or down by chance, so that small parts count
 float packed(float have, float beyond, float rnd) {
   return min(floor(have * 3.0 + rnd), 60.0) + 0.02 + 0.96 * clamp(beyond, 0.0, 1.0);
@@ -74,6 +77,80 @@ float vn(vec2 p) {
              mix(hash3(c + ivec2(0, 1), 41).x, hash3(c + ivec2(1, 1), 41).x, f.x), f.y);
 }
 
+// ---- depth of field: a lens that is open as wide as pc.g.lens.x (metres) is sharp at one distance only
+const int FOCUS = 1920 * 1088 + 4 * 522240;  // the place in FX behind the clouds: x how far away that is
+
+// k = 2, once a frame: on what you look at. It follows as fast as an eye does
+void refocus() {
+  float sum = 0.0, ws = 0.0;
+  for (int k = 0; k < 25; k++) {
+    vec2 q = vec2(k % 5, k / 5) - 2.0, uv = 0.5 + q * 0.016 * vec2(pc.g.res.y / pc.g.res.x, 1.0);
+    float kind = textureLod(small, corner(uv), 0.0).a, w = exp(-0.35 * dot(q, q));
+    if (kind > 0.2 && kind < 0.65) continue;  // not on what is in your hands
+    sum += w * log(clamp(depthAt(uv), 0.2, 1000.0));
+    ws += w;
+  }
+  float was = pc.g.FX.d[FOCUS].x, now = ws > 0.0 ? exp(sum / ws) : max(was, 1.0),
+        k = was < 0.1 || pc.g.wasP.w < 0.5 ? 1.0 : 1.0 - exp(-6.0 * clamp(pc.g.powN.z, 0.002, 0.1));
+  pc.g.FX.d[FOCUS] = vec4(was < 0.1 ? now : exp(mix(log(was), log(now), k)), 0.0, 0.0, 0.0);
+}
+
+// how wide a point at this distance is spread in the window, as a radius in pixels; below 0 when it is nearer than what is sharp.
+// Things close by blur only half as much as in a camera: that gets in the way of walking
+float spread(float dist) {
+  float r = 0.25 * pc.g.lens.x * pc.g.fy * pc.g.res.w * (1.0 / pc.g.FX.d[FOCUS].x - 1.0 / dist);
+  return clamp(r < 0.0 ? 0.5 * r : r, -0.012 * pc.g.res.w, 0.012 * pc.g.res.w);
+}
+
+// the same for a pixel of the scene; 0 for what is in your hands
+float spreadOf(ivec2 q) {
+  q = clamp(q, ivec2(0), ivec2(pc.g.res.xy) - 1);
+  float z = texelFetch(smallZ, q, 0).x, r = spread(z > 0.0 ? 0.015 / z : 1e6);
+  if (abs(r) < 0.4) return r;
+  float kind = texelFetch(small, q, 0).a;
+  return kind > 0.2 && kind < 0.65 ? 0.0 : r;
+}
+
+vec3 throughLens(ivec2 o, vec3 c) {
+  vec2 full = pc.g.res.zw, toLow = pc.g.res.xy / full, at = (vec2(o) + 0.5) * toLow + pc.g.jit.xy;
+  // smooth over neighbours, because the scene shifts under the window a little every frame
+  vec2 u = at - 0.5, f = fract(u);
+  ivec2 i = ivec2(floor(u));
+  float mine =
+      mix(mix(spreadOf(i), spreadOf(i + ivec2(1, 0)), f.x), mix(spreadOf(i + ivec2(0, 1)), spreadOf(i + ivec2(1, 1)), f.x), f.y);
+  // something nearer and blurred may spread over this point
+  float R = abs(mine), most = 0.006 * full.y;
+  for (int k = 0; k < 5; k++) {
+    float a = float(k) * 1.2566 + 0.3, s = spreadOf(ivec2(floor(at + vec2(cos(a), sin(a)) * most * toLow)));
+    if (s < min(mine, 0.0) - 0.5) R = max(R, -s);
+  }
+  if (R < 0.6) return c;
+  int n = int(clamp(0.9 * R * R, 8.0, 60.0));
+  ivec2 e = ivec2(full) - 1;
+  vec3 sum = c * c;
+  float ws = 1.0;
+  for (int k = 0; k < n; k++) {
+    float r = R * sqrt((float(k) + 0.5) / float(n)), a = float(k) * 2.39996;
+    vec2 d = vec2(cos(a), sin(a)) * r;
+    float s = spreadOf(ivec2(floor(at + d * toLow))), own = abs(s);
+    // what lies behind does not run over a sharp edge before it
+    if (s > mine) own = min(own, abs(mine));
+    vec3 q = imageLoad(after, clamp(o + ivec2(round(d)), ivec2(0), e)).rgb;
+    q *= q;
+    // bright points stay bright, as discs
+    float w = smoothstep(r - 1.2, r + 0.3, own) * (1.0 + 5.0 * pow(dot(q, vec3(0.3, 0.6, 0.1)), 3.0));
+    sum += w * q;
+    ws += w;
+  }
+  return mix(c, sqrt(sum / ws), smoothstep(0.6, 1.5, R));
+}
+
+// a number that is spread evenly over any few neighbours, and over frames
+float evenly(vec2 p) {
+  p += 5.588238 * mod(pc.g.jit.w, 64.0);
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
 void effects(ivec2 o) {
   vec2 low = pc.g.res.xy;
   int W = fxW();
@@ -92,8 +169,9 @@ void effects(ivec2 o) {
     if (dot(N, P) > 0.0) N = -N;
     float R = clamp(0.05 * d, 0.30, 7.0), rp = min(R * pc.g.fy * 0.5 * low.y / d, 0.12 * low.y), sum = 0.0;
     int N_ = int(pc.g.opt[1].w);
+    vec2 even = vec2(evenly(vec2(o)), evenly(vec2(o.yx) + 31.7));
     for (int k = 0; k < N_; k++) {
-      float a = (float(k) + rnd.x) * 2.39996, s = rp * sqrt((float(k) + rnd.y) / float(N_)) + 1.0;
+      float a = (float(k) + even.x * 2.618) * 2.39996, s = rp * sqrt((float(k) + even.y) / float(N_)) + 1.0;
       vec3 v = placeOf(at + ivec2(vec2(cos(a), sin(a)) * s)) - P;
       float q = dot(v, v);
       sum += max(dot(v, N) - 0.012 * d * 0.15 - 0.01, 0.0) / (sqrt(q) + 1e-4) * clamp(1.0 - q / (R * R * 2.0), 0.0, 1.0);
@@ -436,6 +514,9 @@ Fx fxAt(vec2 x) {
     r.rays += w * f.rays;
     r.seen += w * f.seen;
   }
+  float clear = 1.0 - textureLod(veil, corner(x), 0.0).r;
+  r.open = mix(1.0, r.open, clear);
+  r.seen *= clear;
   return r;
 }
 
@@ -514,6 +595,7 @@ void main() {
     return;
   }
   if (pc.k == 2u) {
+    if (gl_GlobalInvocationID.xy == uvec2(0) && pc.g.lens.x > 0.0) refocus();
     effects(ivec2(gl_GlobalInvocationID.xy));
     return;
   }
@@ -535,6 +617,7 @@ void main() {
       float had = unpacked(imageLoad(after, o).a).x;
       if (pc.g.res2.y > 0.5 && had < 5.0) q = alongEdge(o, q, smoothstep(5.0, 3.2, had), e);
     }
+    if (pc.g.lens.x > 0.0) q = throughLens(o, q);
     vec2 y = (vec2(o) + 0.5) / full;
     if (pc.g.opt[9].x > 0.0) {
       vec4 c = cloudFront(y, pc.g.res2.y > 0.5 && pc.g.opt[3].w < 0.5 ? unpacked(imageLoad(after, o).a).y : -1.0);
@@ -656,9 +739,11 @@ void main() {
       y = m1 + d / over;
       h.a *= mix(1.0, 0.45, clamp(over - 1.0, 0.0, 1.0));
     }
+    // gas moves without telling: fewer frames, or it drags itself along
+    float gas = textureLod(veil, corner(at / low), 0.0).r;
     float most = mine    ? 2.5
                  : water ? mix(3.0, 5.0, still)
-                         : mix(5.0, 9.0, still),
+                         : mix(mix(5.0, 9.0, still), 3.5, gas),
           trust = smoothstep(0.5, 2.0, h.a), w = mix(0.5, clamp(ws, 0.03, 1.0), trust);
     have = min(h.a, most);
     col = (y * have + mix(soft, sharp, trust) * w) / (have + w);

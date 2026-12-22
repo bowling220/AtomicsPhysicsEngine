@@ -210,6 +210,8 @@ void Game::control(float dt) {
   if (stride > (low ? 0.47f : 0.72f)) {
     stride = 0;
     sound.stepWet = gr[2] > 0.75f;
+    sound.stepOn = footing();
+    sound.stepLeft = leftFoot;
     sound.step = low ? 0.24f : 0.5f;
     leftFoot = !leftFoot;
     stamp = true;

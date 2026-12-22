@@ -1,6 +1,5 @@
 // What the planet is made of and how its sea moves. Included by common.glsl.
 #define PL pc.g.PLN
-#define WORN ((int(pc.g.res2.z) & 64) == 0)  // the worn land and the formations; planet::worn on the processor
 const int O_HILL = 4, O_FINE = 7, O_BROAD = 11, O_DRAIN = 12, O_TUFT = 13, O_PEBBLE = 14, O_CLOUD = 15, O_RIVER = 21, O_COVE = 22,
           O_RIDGE = 23, O_WARM = 24, O_RAIN = 25, O_CREEK = 26, O_CANYON = 27;
 const uint OSEED[28] = uint[](0x5f3759dfu, 0xfd6ed398u, 0x9ba64d51u, 0x39ddc70au, 0xff049b4eu, 0x27c57884u, 0x417d0da2u,
@@ -426,9 +425,9 @@ Earth earthAt(vec3 dl, float foot) {
         mtn = m;
       }
     }
-    if (WORN) eClime = climeOf(dl);
+    eClime = climeOf(dl);
     vec4 w = eClime;
-    if (WORN && raw > 8.0) {
+    if (raw > 8.0) {
       // hills on the plain, from nothing near the coast: never below it, so no sea inland. planet.h has the same
       float less = 1.0 - 0.72 * w.x - 0.45 * w.y, d, s = rise(8.0, 28.0, raw, d) * less;
       vec4 a = on[4] + vec4(1, 0, 0, 0), b = on[5] + vec4(1, 0, 0, 0), c = on[6] + vec4(1, 0, 0, 0);
@@ -464,7 +463,7 @@ Earth earthAt(vec3 dl, float foot) {
         o.g -= on[6].yzw * (eErg * 24.0 * r * on[6].x / q);
       }
     }
-    if (WORN) {
+    {
       // worn by water: each octave of gullies runs down the land above it, so the finer ones branch off the coarser
       // rounded crests, so the slope turns smoothly and the finer octaves follow it without steps; full depth only on mountains,
       // and more here than there
@@ -549,7 +548,7 @@ Earth earthAt(vec3 dl, float foot) {
       o.g += n.yzw;
     }
   // lakes, rivers and the edge of the sea in the cold land are ice, and ice is ground: planet.h has the same
-  if (WORN && o.y < ICE && raw > -22.0 + 10.0 * on[5].x) {
+  if (o.y < ICE && raw > -22.0 + 10.0 * on[5].x) {
     if (raw <= 0.0) eClime = climeOf(dl);
     if (eClime.w + 0.10 * on[6].x > 0.6) {
       eIce = ICE - o.y;
@@ -579,16 +578,12 @@ float coldUp = -1.0;  // how much lower snow lies in the cold land: -1 asks for 
 float snowHere(float y) {
   if (LUNA) return 0.0;
   float c = coldUp < 0.0 ? PL.clime.w : coldUp;
-  return smoothstep(290.0, 330.0, y + 330.0 * smoothstep(0.35, 0.75, c) * smoothstep(0.0590, 0.0602, y));
+  // white by the time the ground gives way to it (`high` in strataAt), else its edge would be bare sand
+  return smoothstep(290.0, 330.0, y + 330.0 * smoothstep(0.28, 0.44, c) * smoothstep(0.0590, 0.0602, y));
 }
 
-// soil does not stay on steep ground: bare rock from a slope of about 0.42 (23 degrees), all of it by 0.68. Before the land was
-// worn, only high up
-float cragOf(float y, float grade) {
-  return LUNA   ? 0.0
-         : WORN ? smoothstep(0.42, 0.68, grade) * smoothstep(8.0, 22.0, y)
-                : smoothstep(0.55, 0.85, grade) * smoothstep(18.0, 40.0, y);
-}
+// soil does not stay on steep ground: bare rock from a slope of about 0.42 (23 degrees), all of it by 0.68
+float cragOf(float y, float grade) { return LUNA ? 0.0 : smoothstep(0.42, 0.68, grade) * smoothstep(8.0, 22.0, y); }
 
 // what the ground is made of, as sand, mud, gravel and moss. grade: its slope. top: the surface, deep: from half a metre down
 // call it right after earthAt for the same place
@@ -725,8 +720,7 @@ void strataAt(vec3 dl, float foot, Earth e, float grade, out vec3 top, out vec3 
         gravel = land * max(max(0.02 + 0.7 * bare, 0.85 * bar),
                             0.60 * smoothstep(0.50 - w, 0.78 + w, 0.65 * broad + 0.15 * pebble + 0.35 * drain + 0.12 * tuft));
   // scree: stones that fell off the rock above lie on the slope below it
-  if (WORN)
-    gravel = max(gravel, land * 0.9 * smoothstep(0.28, 0.38, grade) * smoothstep(0.62, 0.48, grade) * smoothstep(15.0, 25.0, y));
+  gravel = max(gravel, land * 0.9 * smoothstep(0.28, 0.38, grade) * smoothstep(0.62, 0.48, grade) * smoothstep(15.0, 25.0, y));
   float mud =
       (1.0 - gravel) * land *
       max(0.92 * smoothstep(0.15, 0.75, e.near + 0.25 * tuft),

@@ -64,7 +64,7 @@ std::string testFalls(void (*pump)()) {
     auto view = [&](const wchar_t* name, double u, double v, double up, double tu, double tv, double ty, int frames) {
       const planet::D3 n = at(u, v), t = at(tu, tv);
       G.placeOn(n, t - n, up);
-      G.eye.y = float(std::max(planet::height(n), 0.0) + up);
+      G.eye.y = float(std::max(planet::height(n), 0.0) + up - G.W.datum);
       G.fly = true;
       const double h = planet::height(t);
       (void)h;
