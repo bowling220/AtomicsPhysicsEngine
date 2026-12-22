@@ -7,7 +7,7 @@ struct News {
 };
 
 static constexpr News NEWS[] = {
-  { "Latest update", nullptr },
+  { "Version 1.6", nullptr },
   { "AMD graphics cards",
     "A likely fix for the crash at the start. If the game still stops, it writes saves\\crash.txt: please "
     "send that file with your report on GitHub." },
