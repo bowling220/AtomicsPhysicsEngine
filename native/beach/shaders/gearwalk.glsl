@@ -52,6 +52,13 @@ void main() {
   // thin stems in a wide box: fewer steps, and a stem may be taken for hit from a pixel off
   int steps = !near_ ? 32 : away > 12.0 && !kindThin(kind) ? 48 : kindThin(kind) ? 48 : 72;
   float thin = kindThin(kind) ? 1.1 : 0.5;
+  // the way into a cave is large and often fills the picture: the walk, the shadow and the openness do without its finest
+  // grain (which the normal and the colour still show)
+  bool mouth = false;
+#if FAMILY == 0
+  mouth = kind == LIFE_MOUTH;
+  if (mouth) thin = 1.0, steps = min(steps, 64);
+#endif
   float reach = min(1.0, 2.0 * length(h));  // how far round a place its openness is asked
 
   int phase = WALK, k = 0;
@@ -68,6 +75,7 @@ void main() {
     } else if (phase == SHADOW) q = x + n * (0.003 + px) + S * s;
     else if (phase == OPEN) q = x + n * (0.03 * reach * float(k * k));
     px = pixel * t;
+    if (mouth && (phase == WALK || phase == SHADOW || phase == OPEN)) px = max(px, 0.012);
     float far = kindDist(kind, q, is.seed, is.pose);
     if (phase == WALK) {
       bool close = far < 0.0002 + thin * px;
@@ -99,9 +107,9 @@ void main() {
       }
     } else if (phase == SHADOW) {
       shade = min(shade, 0.5 + 26.0 * far / s);
-      s += clamp(far, 0.012 * reach, 0.8);
+      s += clamp(far, mouth ? 0.11 : 0.012 * reach, 0.8);
       k++;
-      if (k >= 14 || shade <= 0.01 || s > 4.0 * reach) {
+      if (k >= (mouth ? 7 : 14) || shade <= 0.01 || s > 4.0 * reach) {
         shade = clamp(shade, 0.0, 1.0);
         sun *= shade * shade * (3.0 - 2.0 * shade);
         phase = OPEN;
@@ -116,6 +124,19 @@ void main() {
       phase = DONE;  // AGAIN: the part and the place on it are those of x once more
     }
   }
+  // the way into a cave goes into the hill: the ground behind the opening may not be drawn over what is seen through it
+  float shown = t;
+#if FAMILY == 0
+  if (kind == LIFE_MOUTH) {
+    float opening = mouthPortal(c, d, hit ? t : end, is.seed, is.pose);
+    if (hit) shown = opening;
+    else if (opening < end - 0.01) {  // nothing was met in the dark
+      gl_FragDepth = clamp(0.015 / max(opening * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
+      o = vec4(display(vec3(0.0006), gl_FragCoord.xy), 1.0);
+      return;
+    }
+  }
+#endif
   if (!hit) {
     discard;
     return;
@@ -129,7 +150,8 @@ void main() {
     return;
   }
   vec3 P = base + R * (x * is.size);
-  gl_FragDepth = clamp(0.015 / max(t * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
+  if (hit) shown = min(shown, t);
+  gl_FragDepth = clamp(0.015 / max(shown * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
   if (ghost) {
     vec3 tint = is.glow > -1.5 ? vec3(0.10, 0.75, 0.22) : vec3(0.85, 0.10, 0.06);
     o = vec4(display(tint * (0.25 + 0.55 * abs(dot(n, V))), gl_FragCoord.xy), held ? 0.5 : 1.0);

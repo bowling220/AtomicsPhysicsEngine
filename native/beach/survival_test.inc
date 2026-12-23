@@ -541,6 +541,38 @@ std::string testSurvival(void (*pump)()) {
       if (best[Sv::RUIN]) visit(*best[Sv::RUIN], 7, L"s1_ruin");
       if (best[Sv::CAMP]) visit(*best[Sv::CAMP], 6, L"s2_camp");
     }
+    if (wcsstr(GetCommandLineW(), L" mouths")) {
+      // the nearest way into a cave of each of the three forms, from far and near, and what it costs to draw
+      const Sv::Site* of[3] = {};
+      for (int f = 0; f < 6; f++)
+        for (int i = 0; i < Sv::LARGE; i++)
+          for (int j = 0; j < Sv::LARGE; j++) {
+            const Sv::Site& q = s.siteAt(f, i, j);
+            if (q.what != Sv::CAVE) continue;
+            const int k = int(q.parts[0].seed) % 3;
+            if (!of[k] || planet::dot(q.n, G.home[1]) > planet::dot(of[k]->n, G.home[1])) of[k] = &q;
+          }
+      for (int k = 0; k < 3; k++) {
+        if (!of[k]) continue;
+        note("  form %d, the ground falls %.2f there\n", k, std::hypot(of[k]->parts[0].lean[0], of[k]->parts[0].lean[1]));
+        visit(*of[k], 15, (L"m" + std::to_wstring(k) + L"_a").c_str());
+        visit(*of[k], 7.5f, (L"m" + std::to_wstring(k) + L"_b").c_str());
+        Vec3 at;
+        Quat turn;
+        G.poseOf(of[k]->parts[0], at, turn);
+        const Vec3 z = turn.turn({ 0, 0, 1 });
+        G.eye.x = at.x + 4.2f * z.x, G.eye.z = at.z + 4.2f * z.z;
+        G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+        G.lookAt(G.eye, { at.x, at.y + 1.3f, at.z });
+        run(40);
+        pic((L"m" + std::to_wstring(k) + L"_c").c_str());
+        speed("before the mouth");
+        G.beach.only = ~2u;
+        run(10);
+        speed("without things");
+        G.beach.only = ~0u;
+      }
+    }
     if (best[Sv::CAVE] && wcsstr(GetCommandLineW(), L" cave")) {
       const Sv::Site& q = *best[Sv::CAVE];
       visit(q, 7, L"c1_mouth");
@@ -597,6 +629,40 @@ std::string testSurvival(void (*pump)()) {
         pic(L"c4_deeper");
         speed("deeper");
         passes();
+        {
+          // round the things worth seeing: each vein, the hole in the roof, the camp, the water
+          const cave::V c = s.cave_.corner;
+          const Vec3 was = s.caveEye;
+          const float yaw0 = G.yaw, pitch0 = G.pitch;
+          auto stand = [&](cave::V from, cave::V to, const std::wstring& name) {
+            s.caveEye = { from.x + c.x, from.y + c.y + 0.3f, from.z + c.z };
+            G.lookAt(s.caveEye, { to.x + c.x, to.y + c.y, to.z + c.z });
+            s.cave_.adapt = 0, s.cave_.head(), s.cave_.dirty = true;
+            run(30);
+            pic(name);
+          };
+          static const char* const ROCK[cave::ROCKS] = { "",     "",     "",        "",     "coal",
+                                                         "iron", "",     "crystal", "",     "copper" };
+          int n = 0;
+          for (const cave::Cave::Vein& v : s.cave_.veins) {
+            // two metres short of the wall
+            const cave::V d = v.from - v.at;
+            const float l = std::max(cave::length(d), 1e-3f);
+            stand(v.at + d * (std::min(2.2f, l) / l), v.at, L"v" + std::to_wstring(n++) + L"_" + std::wstring(ROCK[v.rock], ROCK[v.rock] + strlen(ROCK[v.rock])));
+          }
+          float ore[cave::ROCKS];
+          s.cave_.ore(ore);
+          note("  lumps in the walls: copper %.1f, coal %.1f, iron %.1f, crystal %.1f\n", ore[cave::COPPER], ore[cave::COAL],
+               ore[cave::IRON], ore[cave::CRYSTAL]);
+          const cave::V sky{ s.cave_.sky[0], s.cave_.veins[1].from.y, s.cave_.sky[1] };
+          stand({ sky.x - 5.0f, sky.y, sky.z + 1.5f }, { sky.x, sky.y + 0.6f, sky.z }, L"c7_hall");
+          speed("the hall");
+          stand({ sky.x - 2.5f, sky.y, sky.z + 1.0f }, { sky.x, sky.y + 6, sky.z }, L"c8_roof");
+          const cave::Prop& camp = s.cave_.camp[0];
+          stand({ camp.x + 2.6f, camp.y + 1.3f, camp.z - 1.8f }, { camp.x, camp.y + 0.2f, camp.z + 0.3f }, L"c9_camp");
+          s.caveEye = was, G.yaw = yaw0, G.pitch = pitch0;
+          run(5);
+        }
         // the pickaxe
         s.hand = Sv::PICK;
         G.pitch = -0.2f;

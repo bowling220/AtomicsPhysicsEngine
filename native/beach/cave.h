@@ -24,7 +24,19 @@ inline float dot(V a, V b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 inline float length(V a) { return std::sqrt(dot(a, a)); }
 
-enum Rock : uint8_t { LIMESTONE, BASALT, DIRT, GRAVEL, COAL, IRON, FLINT, CRYSTAL, MOSSY, ROCKS };
+enum Rock : uint8_t { LIMESTONE, BASALT, DIRT, GRAVEL, COAL, IRON, FLINT, CRYSTAL, MOSSY, COPPER, ROCKS };
+
+// the upper byte of a cell: its rock in the low four bits, and marks: green and rust stains round a vein, grown flowstone, and
+// stone broken by the pickaxe
+enum Mark : uint16_t { GREEN = 0x1000, RUST = 0x2000, FLOW = 0x4000, BROKEN = 0x8000 };
+
+// the litres of rock that give one lump of ore
+constexpr float LUMP = 60;
+
+struct Prop {  // what the Hollow Survey left: where it stands, how it is turned
+  float x, y, z, turn;
+  int what;  // 0 drum, 1 crate, 2 pack, 3 rifle
+};
 
 namespace detail {
 
@@ -112,7 +124,17 @@ struct Cave {
   // corner, mouth and water are in the camera's frame; out is a direction
   V corner{}, mouth{}, out{};
   float mouthR = 0, water = -1e9f;
+  float adapt = 0;  // 1 as you come in from the daylight, falls to 0 as the eyes take to the dark
   uint32_t seed = 0;
+  std::vector<Prop> camp;  // places from the corner
+
+  struct Vein {  // where a body of ore shows, from where it is best seen, and what it is
+    V from, at;
+    int rock;
+  };
+
+  std::vector<Vein> veins;
+  float sky[2] = {};       // the hole in the roof of the hall: x and z from the corner
   int dirtyLo[3]{}, dirtyHi[3]{};
   bool dirty = false;
 
@@ -132,7 +154,7 @@ struct Cave {
     auto at_ = [&](float x, float y, float z, float j) { return V{ x + R.in(-j, j), y + R.in(-0.25f, 0.25f), z + R.in(-j, j) }; };
     const float mz = 24 + R.in(-1.5f, 1.5f), my = 8.6f;
     const V mouth0{ 0, my, mz }, porch{ 6, my - 0.2f, mz + R.in(-1, 1) },
-        hall = at_(17, 7.3f, 21, 1.2f), north = at_(29, 6.4f, 12.5f, 1.2f), pool = at_(34, 5.2f, 29, 1.0f),
+        hall = at_(17.5f, 7.3f, 21, 1.0f), north = at_(29, 6.4f, 12.5f, 1.2f), pool = at_(34, 5.2f, 29, 1.0f),
         south = at_(20.5f, 6.5f, 36, 1.2f);
     std::vector<Way> ways;
     auto room = [&](V c, float w, float h) { ways.push_back({ c, c, w, w, h, h }); };
@@ -151,7 +173,7 @@ struct Cave {
     passage(north, pool, 1.7f, 3.2f);
     passage(pool, south, 1.9f, 3.1f);
     passage(south, hall, 1.5f, 2.8f);
-    room(hall, 6.2f, 6.6f);
+    room(hall, 7.6f, 8.8f);
     room(north, 5.0f, 5.4f);
     room(pool, 7.4f, 7.2f);
     room(south, 4.6f, 4.6f);
@@ -166,9 +188,23 @@ struct Cave {
     pocket(hall, 14, 7.6f, 9);
     pocket(north, 40, 6.6f, 9.5f);
     pocket(south, 9.5f, 7.0f, 39);
-    pocket(pool, 41, 6.0f, 41);
+    // the farthest pocket, through a squeeze
+    const V gem = at_(41.5f, 6.0f, 40.5f, 0.6f), neck = at_(39.0f, 5.9f, 35.5f, 0.4f);
+    passage(pool, neck, 0.9f, 2.4f);
+    ways.push_back({ neck, gem, 0.62f, 0.66f, 2.1f, 2.2f });
+    room(gem, 2.5f, 3.2f);
+    pockets.push_back(gem);
     const float poolR = 4.6f, level = pool.y - 0.40f;
     const V poolAt{ pool.x + 1.2f, level, pool.z + 0.6f };
+    // a stream runs out of the pool into a crack under the far wall
+    const V stream[3] = { { poolAt.x - 2.0f, level, poolAt.z - 1.0f },
+                          { pool.x - 2.2f + R.in(-.5f, .5f), level, pool.z - 4.2f },
+                          { pool.x - 5.0f, level, pool.z - 7.2f + R.in(-.5f, .5f) } };
+    // the daylight comes down a hole in the roof of the hall
+    const V skyAt{ hall.x + 1.8f + R.in(-.5f, .5f), 0, hall.z - 1.2f + R.in(-.5f, .5f) };
+    sky[0] = skyAt.x, sky[1] = skyAt.z;
+    // the old camp, against the wall of the south chamber
+    const V campAt{ south.x - 2.0f, south.y, south.z + 1.6f };
 
     // ---- the floor, one height for every column
     std::vector<float> floor_(size_t(X) * Z), path(size_t(X) * Z);
@@ -199,6 +235,12 @@ struct Cave {
                       16;
         }
     }
+    // the camp stands on level ground
+    for (int z = 0; z < Z; z++)
+      for (int x = 0; x < X; x++) {
+        const float l = std::hypot((x + 0.5f) * CELL - campAt.x, (z + 0.5f) * CELL - campAt.z);
+        if (l < 3) floor_[x + size_t(X) * z] = mixf(floor_[x + size_t(X) * z], campAt.y, smooth(3, 1.6f, l));
+      }
     // the pool's basin, and small ups and downs
     for (int z = 0; z < Z; z++)
       for (int x = 0; x < X; x++) {
@@ -206,6 +248,14 @@ struct Cave {
         const float l = std::hypot(px - poolAt.x, pz - poolAt.z) + 0.6f * noise(px * 0.7f, 0, pz * 0.7f, seed + 3);
         float& f = floor_[x + size_t(X) * z];
         f -= 1.15f * smooth(poolR, poolR * 0.25f, l);
+        float bank = 1e9f;
+        for (int k = 0; k < 2; k++) {
+          const V a = stream[k], d = stream[k + 1] - a;
+          const float t = clampf(((px - a.x) * d.x + (pz - a.z) * d.z) / std::max(d.x * d.x + d.z * d.z, 1e-6f), 0, 1);
+          bank = std::min(bank, std::hypot(px - a.x - d.x * t, pz - a.z - d.z * t));
+        }
+        bank += 0.45f * noise(px * 0.9f, 1.7f, pz * 0.9f, seed + 6);
+        if (bank < 2.2f) f = mixf(f, std::min(f, level - 0.28f), smooth(2.2f, 0.45f, bank));
         f += 0.07f * noise(px * 0.9f, 0.3f, pz * 0.9f, seed + 4) + 0.04f * noise(px * 2.3f, 0.7f, pz * 2.3f, seed + 5);
       }
     auto floorAt = [&](float px, float pz) {
@@ -263,10 +313,18 @@ struct Cave {
           const float floorY = floor_[x + size_t(X) * z];
           if (d > -1.6f && d < 1.8f && py > floorY - 1.5f) {
             // rough walls; limestone lies in beds that stand out by turns
-            d += 0.12f * noise(px * 2.1f, py * 2.4f, pz * 2.1f, seed + 12);
-            const float bed = py * 1.25f + 0.7f * noise(px * 0.33f, py * 0.45f, pz * 0.33f, seed + 10) + 0.05f * px,
-                        w = bed - std::floor(bed);
-            d += 0.20f * (smooth(0.0f, 0.55f, w) - smooth(0.6f, 1.0f, w) - 0.45f);
+            d += 0.10f * noise(px * 2.1f, py * 2.4f, pz * 2.1f, seed + 12);
+            // beds, thick and thin, hard ones standing out and soft ones worn back
+            const float bed = py * 1.25f + 0.7f * noise(px * 0.33f, py * 0.45f, pz * 0.33f, seed + 10) + 0.05f * px +
+                              0.55f * noise(3.3f, py * 0.9f, 1.7f, seed + 17),
+                        w = bed - std::floor(bed), hard = lattice(int(std::floor(bed)), 0, 0, seed + 18);
+            d += (0.10f + 0.34f * (1 - hard)) * (smooth(0.0f, 0.3f, w) - smooth(0.75f, 1.0f, w)) - 0.16f;
+            // and joints that break them into blocks
+            const float u = px * 0.62f + pz * 0.35f + 0.5f * noise(px * 0.5f, py * 0.2f, pz * 0.5f, seed + 19),
+                        v = pz * 0.55f - px * 0.28f + 0.5f * noise(px * 0.5f, py * 0.2f, pz * 0.5f, seed + 32),
+                        j = std::min(std::fabs(u - std::floor(u) - 0.5f), std::fabs(v - std::floor(v) - 0.5f));
+            d += 0.22f * smooth(0.11f, 0.0f, j) *
+                 smooth(-0.2f, 0.4f, noise(px * 0.21f, py * 0.3f, pz * 0.21f, seed + 33));
           }
           d = smin(d, py - floorY, 0.45f);
           // closed, but for the way in
@@ -281,6 +339,13 @@ struct Cave {
           // and always room to walk along the ways
           const float clear = std::min({ 0.75f - path[x + size_t(X) * z], py - floorY, floorY + 2.3f - py });
           if (clear > -1) d = smax(d, clear, 0.3f);
+          // the hole in the roof, up into the day
+          if (py > hall.y + 4) {
+            const float hole = std::min(1.3f - std::hypot(px - skyAt.x, pz - skyAt.z) +
+                                            0.55f * noise(px * 0.9f, py * 0.6f, pz * 0.9f, seed + 34),
+                                        py - hall.y - 4.5f);
+            d = std::max(d, hole);
+          }
           D[x + size_t(X) * (z + size_t(Z) * y)] = d;
         }
     });
@@ -308,6 +373,7 @@ struct Cave {
       if (px < 6 || px > WX - 2.5f || pz < 2.5f || pz > WZ - 2.5f) continue;
       const float fy = floorAt(px, pz), away = pathAt(px, pz);
       if (cellD({ px, fy + 0.6f, pz }) <= 0.1f) continue;
+      if (std::hypot(px - campAt.x, pz - campAt.z) < 2.4f) continue;
       const float cy = ceilOver(px, fy + 0.6f, pz);
       if (cy < 0) continue;
       const float high = cy - fy, kind = R.next();
@@ -343,7 +409,17 @@ struct Cave {
                            r * R.in(0.55f, 0.9f) });
       }
     }
-    auto splat = [&](const Grow& g, float k, float rough, float freq) {
+    // what fell out of the roof lies under the hole
+    for (int n = 0; n < 16; n++) {
+      const float a = R.next() * 6.2832f, rr = R.in(0.2f, 2.3f), px = skyAt.x + std::cos(a) * rr, pz = skyAt.z + std::sin(a) * rr,
+                  r = R.in(0.18f, 0.55f) * (1.2f - rr * 0.3f), fy = floorAt(px, pz);
+      if (pathAt(px, pz) < 1.0f) continue;
+      rubble.push_back({ { px - r * R.in(-.6f, .6f), fy + r * 0.2f, pz - r * R.in(-.6f, .6f) },
+                         { px + r * R.in(-.6f, .6f), fy + r * R.in(0.1f, 0.7f), pz + r * R.in(-.6f, .6f) },
+                         r, r * R.in(0.5f, 0.85f) });
+    }
+    std::vector<uint8_t> flow(D.size(), 0);
+    auto splat = [&](const Grow& g, float k, float rough, float freq, bool grown) {
       const float r = std::max(g.ra, g.rb) + 1.0f;
       const int lo[3] = { std::max(int((std::min(g.a.x, g.b.x) - r) / CELL), 1),
                           std::max(int((std::min(g.a.y, g.b.y) - r) / CELL), 1),
@@ -358,11 +434,12 @@ struct Cave {
             float& d = D[x + size_t(X) * (z + size_t(Z) * y)];
             float s = coneTo(p, g);
             if (s < 0.6f) s += rough * noise(p.x * freq, p.y * freq, p.z * freq, seed + 16);
+            if (grown && s < 0.18f && s < d + 0.06f) flow[x + size_t(X) * (z + size_t(Z) * y)] = 1;
             d = smin(d, s, k);
           }
     };
-    for (const Grow& g : grows) splat(g, 0.22f, 0.05f, 3.5f);
-    for (const Grow& g : rubble) splat(g, 0.06f, 0.13f, 2.6f);
+    for (const Grow& g : grows) splat(g, 0.22f, 0.05f, 3.5f, true);
+    for (const Grow& g : rubble) splat(g, 0.06f, 0.13f, 2.6f, false);
 
     // ---- true distances: from the cells at the surface outwards
     const size_t N = D.size();
@@ -438,7 +515,7 @@ struct Cave {
     }
 
     // ---- what the rock is
-    const V flintAt = pockets[0], ironAt = pockets[1], coalAt = pockets[2], gemAt = pockets[3];
+    const V flintAt = pockets[0];
     auto rockOf = [&](V p, float d) -> int {
       const float fy = floorAt(p.x, p.z), n1 = noise(p.x * 0.8f, p.y * 0.8f, p.z * 0.8f, seed + 20),
                   n2 = noise(p.x * 2.2f, p.y * 2.2f, p.z * 2.2f, seed + 21),
@@ -455,24 +532,11 @@ struct Cave {
         return m;
       }
       if (tomouth + 2.2f * n1 < 8.5f) return MOSSY;
-      // ore: veins that are thin one way and wide the others, thickest round the pockets
       auto rich = [&](V c, float reach) { return smooth(reach, reach * 0.3f, length(p - c)); };
-      const float vein = std::fabs(noise(p.x * 0.55f, p.y * 1.1f, p.z * 0.55f, seed + 24) + 0.25f * n2);
-      const float vein2 = std::fabs(noise(p.x * 0.9f + 7, p.y * 0.7f, p.z * 0.9f, seed + 25) + 0.3f * n2);
-      const float seam = std::fabs(p.y - (coalAt.y + 1.1f + 0.14f * p.x - 0.08f * p.z + 0.4f * n1));
-      if (seam < 0.14f + 0.22f * rich(coalAt, 7) && noise(p.x * 0.3f, 3, p.z * 0.3f, seed + 26) + rich(coalAt, 8) > 0.3f &&
-          tomouth > 14)
-        return COAL;
-      if (vein < 0.02f + 0.15f * rich(ironAt, 6) &&
-          noise(p.x * 0.35f, p.y * 0.35f, p.z * 0.35f, seed + 27) + rich(ironAt, 7) > 0.35f)
-        return IRON;
       if (noise(p.x * 1.6f, p.y * 2.6f, p.z * 1.6f, seed + 28) + 0.2f * rich(flintAt, 6) >
               (rich(flintAt, 6) > 0 ? 0.55f : 0.92f) &&
           !basalt)
         return FLINT;
-      if (vein2 < 0.012f + 0.14f * rich(gemAt, 4.5f) &&
-          noise(p.x * 0.5f, p.y * 0.5f, p.z * 0.5f, seed + 29) + 1.2f * rich(gemAt, 5) > 0.5f)
-        return CRYSTAL;
       return m;
     };
     uint16_t* cells = reinterpret_cast<uint16_t*>(words.data() + HEAD);
@@ -491,32 +555,123 @@ struct Cave {
           if (D[i] >= 0 && !seen[i]) d = -0.05f;
           const int m = std::fabs(d) < 0.55f ? rockOf({ (x + 0.5f) * CELL, (y + 0.5f) * CELL, (z + 0.5f) * CELL }, d)
                                              : deep[x / 2 + X / 2 * (z / 2 + Z / 2 * (y / 2))];
-          cells[i] = uint16_t(code(d) | m << 8);
+          cells[i] = uint16_t(code(d) | m << 8 | (flow[i] && std::fabs(d) < 0.55f ? FLOW : 0));
         }
     });
+
+    veins.clear();
+    // ---- the veins: each a thin body of ore that shows on a wall, with just as much rock in it as it shall give
+    auto vein = [&](V from, V toward, int rock, float lumps, V thin, uint16_t stain) {
+      // the wall that is met going that way
+      V c = from;
+      const V d = toward * (1 / std::max(length(toward), 1e-3f));
+      for (int k = 0; k < 140 && at(c) > 0; k++) c = c + d * 0.1f;
+      veins.push_back({ from, c, rock });
+      thin = thin * (1 / length(thin));
+      struct Spot {
+        float score;
+        uint32_t i;
+      };
+      std::vector<Spot> spots;
+      const float reach = 3.0f;
+      for (int y = std::max(int((c.y - reach) / CELL), 1); y < std::min(int((c.y + reach) / CELL) + 1, Y - 1); y++)
+        for (int z = std::max(int((c.z - reach) / CELL), 1); z < std::min(int((c.z + reach) / CELL) + 1, Z - 1); z++)
+          for (int x = std::max(int((c.x - reach) / CELL), 1); x < std::min(int((c.x + reach) / CELL) + 1, X - 1); x++) {
+            const uint32_t i = uint32_t(x + X * (z + Z * y));
+            const int code_ = cells[i] & 255, has = cells[i] >> 8 & 15;
+            if (std::abs(code_ - 128) > 40 || has == COAL || has == IRON || has == CRYSTAL || has == COPPER) continue;
+            const V p{ (x + 0.5f) * CELL, (y + 0.5f) * CELL, (z + 0.5f) * CELL };
+            if (p.y < floorAt(p.x, p.z) + 0.3f) continue;
+            const V q = p - c;
+            const float off = dot(q, thin) + 0.22f * noise(p.x * 1.1f, p.y * 1.1f, p.z * 1.1f, seed + 40),
+                        along = length(q - thin * dot(q, thin));
+            const float score = std::fabs(off) / 0.22f + along / 1.5f + 0.5f * noise(p.x * 2.3f, p.y * 2.3f, p.z * 2.3f, seed + 41);
+            spots.push_back({ score, i });
+          }
+      std::sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.score < b.score; });
+      float want = lumps * LUMP * 1.06f, most = 0;
+      for (const Spot& o : spots) {
+        const float litres = detail::clampf(0.5f - (int(cells[o.i] & 255) - 128) / 127.f / CELL, 0, 1) * CELL * CELL * CELL * 1000;
+        if (want > 0) {
+          cells[o.i] = uint16_t((cells[o.i] & ~0x0f00) | rock << 8);
+          want -= litres;
+          most = o.score;
+        } else if (stain && o.score < most * 1.7f + 0.6f) cells[o.i] |= stain;
+      }
+    };
+    auto chest = [](V c) { return V{ c.x, c.y + 1.3f, c.z }; };
+    // copper shows first, green on the walls just past the way in
+    vein(chest(porch), { 0.35f, 0.05f, -1 }, COPPER, 3, { 0.55f, 0.8f, 0.2f }, GREEN);
+    vein(chest(hall), { -0.35f, 0.0f, 1 }, COPPER, 5, { 0.7f, 0.7f, 0 }, GREEN);
+    vein(chest(hall), { 0.1f, 0.05f, -1 }, COPPER, 4, { -0.5f, 0.85f, 0.2f }, GREEN);
+    // coal lies flat, in seams
+    vein(chest(north), { 0.3f, -0.05f, -1 }, COAL, 7, { 0.1f, 1, -0.06f }, 0);
+    vein(chest(south), { 0.6f, 0.0f, 0.8f }, COAL, 7, { -0.08f, 1, 0.1f }, 0);
+    // iron deeper in
+    vein(chest(pool), { 1, 0.0f, -0.35f }, IRON, 4, { 0.6f, 0.6f, 0.5f }, RUST);
+    vein(chest(pool), { -0.2f, 0.0f, 1 }, IRON, 3, { -0.7f, 0.7f, 0 }, RUST);
+    vein(chest(pockets[1]), { -1, 0.0f, 0.3f }, IRON, 3, { 0.3f, 0.8f, -0.5f }, RUST);
+    // and crystal in the last pocket
+    vein(chest(pockets[3]), { 0.5f, 0.1f, 1 }, CRYSTAL, 3, { 0.2f, 1, 0.4f }, 0);
+
+    camp.clear();
+    auto put = [&](float dx, float dz, float turn, int what) {
+      camp.push_back({ campAt.x + dx, floorAt(campAt.x + dx, campAt.z + dz), campAt.z + dz, turn, what });
+    };
+    put(-0.5f, 0.55f, 0.4f, 0);
+    put(0.55f, 0.75f, 1.9f, 1);
+    put(-0.9f, -0.45f, 2.6f, 2);
+    put(0.6f, -0.35f, 0.9f, 3);
 
     local_[0] = { 0.0f, floorAt(0.5f, mz) + 1.3f, mz };
     out = { -1, 0, 0 };
     mouthR = 2.0f;
     water_ = level;
-    pool_[0] = poolAt.x, pool_[1] = poolAt.z, pool_[2] = poolR + 1.2f;
+    pool_[0] = poolAt.x, pool_[1] = poolAt.z, pool_[2] = 11.0f;  // (water shows only where the floor lies lower)
     place(corner);
   }
 
-  // header: [0..2] corner, [3] seed, [4..6] mouth, [7] its radius, [8..10] the way out, [11] water, [12..14] the pool: x and z
-  // from the corner, how far it reaches
+  // header: [0..2] corner, [3] how far the eyes have yet to take to the dark, [4..6] mouth, [7] its radius, [8..10] the way out,
+  // [11] water, [12..14] the pool: x and z from the corner, how far it reaches, [15] the hole in the roof: x and z from the
+  // corner in quarter metres, x + 256 z
   void place(V corner_) {
     corner = corner_;
     mouth = corner + local_[0];
     water = water_ < -1e8f ? -1e9f : corner.y + water_;
-    const float head[HEAD] = { corner.x, corner.y, corner.z, float(seed % 4096u),
-                               mouth.x,  mouth.y,  mouth.z,  mouthR,
-                               out.x,    out.y,    out.z,    water,
-                               pool_[0], pool_[1], pool_[2], 0 };
-    std::memcpy(words.data(), head, sizeof head);
+    head();
     dirtyLo[0] = dirtyLo[1] = dirtyLo[2] = 0;
     dirtyHi[0] = X, dirtyHi[1] = Y, dirtyHi[2] = Z;
     dirty = true;
+  }
+
+  // the eyes: only the header changes
+  void adapted(float a) {
+    if (a == adapt) return;
+    adapt = a;
+    head();
+    if (!dirty) {
+      dirtyLo[0] = dirtyLo[1] = dirtyLo[2] = 0;
+      dirtyHi[0] = dirtyHi[1] = dirtyHi[2] = 0;
+    }
+    dirty = true;
+  }
+
+  void head() {
+    const float h[HEAD] = { corner.x, corner.y, corner.z, adapt,
+                            mouth.x,  mouth.y,  mouth.z,  mouthR,
+                            out.x,    out.y,    out.z,    water,
+                            pool_[0], pool_[1], pool_[2], float(int(sky[0] * 4) + 256 * int(sky[1] * 4)) };
+    std::memcpy(words.data(), h, sizeof h);
+  }
+
+  // the lumps of ore the walls still hold
+  void ore(float out_[ROCKS]) const {
+    for (int i = 0; i < ROCKS; i++) out_[i] = 0;
+    const uint16_t* cells = reinterpret_cast<const uint16_t*>(words.data() + HEAD);
+    for (size_t i = 0; i < size_t(X) * Y * Z; i++) {
+      const float rock = detail::clampf(0.5f - (int(cells[i] & 255) - 128) / 127.f / CELL, 0, 1);
+      if (rock > 0) out_[std::min(cells[i] >> 8 & 15, int(ROCKS) - 1)] += rock * CELL * CELL * CELL * 1000 / LUMP;
+    }
   }
 
   // ---- asking it
@@ -552,7 +707,7 @@ struct Cave {
     if (at(p) > 0) p = p - normal(p) * (at(p) + 0.1f);  // from the air: what the nearest wall is made of
     const int x = std::clamp(int(p.x / CELL), 0, X - 1), y = std::clamp(int(p.y / CELL), 0, Y - 1),
               z = std::clamp(int(p.z / CELL), 0, Z - 1);
-    return std::min(int(cell(x, y, z) >> 8), int(ROCKS) - 1);
+    return std::min(int(cell(x, y, z) >> 8 & 15), int(ROCKS) - 1);
   }
 
   bool ray(V from, V dir, float most, float& t, V& n) const {
@@ -729,8 +884,9 @@ private:
           if (now <= was) continue;
           auto air = [](int b) { return clampf(0.5f + (b - 128) / 127.f / CELL, 0, 1); };
           const float out_ = air(now) - air(was);
-          if (out_ > 0) got[std::min(cells[i] >> 8, int(ROCKS) - 1)] += out_ * CELL * CELL * CELL * 1000, any = true;
-          cells[i] = uint16_t((cells[i] & 0xff00) | now);
+          if (out_ > 0) got[std::min(cells[i] >> 8 & 15, int(ROCKS) - 1)] += out_ * CELL * CELL * CELL * 1000, any = true;
+          // what the pickaxe has touched is fresh stone: no growth on it any more
+          cells[i] = uint16_t((cells[i] & 0xff00 & ~FLOW) | now | (out_ > 0 ? BROKEN : 0));
           const int at_[3] = { x, y, z };
           for (int a = 0; a < 3; a++) clo[a] = std::min(clo[a], at_[a]), chi[a] = std::max(chi[a], at_[a] + 1);
         }
