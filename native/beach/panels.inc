@@ -2,8 +2,14 @@
 // Part of struct Game (game.h).
 
 void Game::panels() {
-  const int W = ctx.box.width, H = ctx.box.height;
-  ui.begin(W, H);
+  if (const float s = UI::scaleFor(ctx.box.width, ctx.box.height, set_[Settings::UISIZE]); s != ui.scale && !ui.mDown) {
+    ui.scale = s;
+    HDC dc = GetDC(hwnd);
+    beach.letters(ui.raster(dc));
+    ReleaseDC(hwnd, dc);
+  }
+  ui.begin(ctx.box.width, ctx.box.height);
+  const int W = ui.wide(), H = ui.tall();
   if (plain) return;
   if (set_.on(Settings::SHOWFPS) || menuOpen) {
     char t[64];

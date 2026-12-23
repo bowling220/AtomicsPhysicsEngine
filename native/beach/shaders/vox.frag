@@ -131,6 +131,7 @@ vec3 lightOn(Cube l, vec3 V, float sun, float open, vec3 up) {
   vec3 S = pc.g.sun, sunC = sunlight(), amb = ambient();
   float ns = dot(l.N, S);
   // light that goes into snow and ice comes out again beside the shadow's edge
+  packSeen(l.N, sun, 0.0);
   float lit = max(ns, 0.0) * sun, soft = l.deep * sun * 0.10 * smoothstep(-0.5, 0.4, ns);
   vec3 col = l.alb / PI * (sunC * (lit + soft) + amb * (0.62 + 0.38 * dot(l.N, up)) * open);
   // the snow all round lights what faces sideways and down

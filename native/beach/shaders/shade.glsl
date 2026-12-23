@@ -72,6 +72,10 @@ vec3 fireLit(vec3 P, vec3 N) {
           f = 0.80 + 0.28 * vnoise(vec2(t, float(k))) + 0.14 * vnoise(vec2(t * 2.7, 9.0));
     sum += vec3(2.5, 0.78, 0.14) * raised(L.w, 0.55) * f * (0.22 + 0.78 * max(dot(N, d) / sqrt(r2), 0.0)) / r2;
   }
+#ifdef PACK
+  packFire = sum.x / (sum.x + 1.5);
+  return vec3(0.0);
+#endif
   return sum;
 }
 
@@ -454,6 +458,9 @@ vec3 ripplesAt(vec2 p, float e) {
 void lightAt(vec2 p, float depth, out vec3 sunC, out vec3 amb) {
   sunC = sunlight();
   amb = ambient();
+#ifdef PACK
+  return;  // the pack has water of its own
+#endif
   if (depth < 0.004) return;
   vec3 R = refract(-pc.g.sun, vec3(0, 1, 0), 0.75);
   sunC *= exp(-ABSORB * 0.95 * depth / max(-R.y, 0.3)) * focusAt(p, depth);
@@ -581,7 +588,42 @@ bool haveLook = false;
 
 // everything fine about the ground at p that does not depend on the light: call it once for a pixel, then sandLit for the same
 // place. Both take the land at p as it was last asked for (landFor in surface.frag)
+// does the shadow of the land, of its own shape or of the trees lie on this ground? Only a yes has to be right
+bool darkGround(vec2 p) {
+  float v = woodShade(p) * landLight(p).x;
+  if (v > 0.015 && px < 0.12 && pc.g.opt[1].x > 0.0 && inWinBy(p, DX, DX)) {
+    ivec2 i = ivec2(floor(p / DX - 0.5));
+    U1 b = pc.g.SHD;
+    v *= max(max(uintBitsToFloat(b.d[idx(i)]), uintBitsToFloat(b.d[idx(i + ivec2(1, 0))])),
+             max(uintBitsToFloat(b.d[idx(i + ivec2(0, 1))]), uintBitsToFloat(b.d[idx(i + ivec2(1, 1))])));
+  }
+  return v <= 0.015;
+}
+
+// How much of the ground at p is bare rock. Also when nothing else of it can show: then nobody need ask how sand or earth would
+// look there. oneGround: false where a pixel shows two places, the dry ground and the one under the water
+vec3 cragWas = vec3(1e9, 1e9, 0.0);
+bool oneGround = false;
+
+float cragHere(vec2 p, float y) {
+  if (p == cragWas.xy) return cragWas.z;
+  float up = y - PL.sea, r = 0.0;
+  if (!LUNA && up > 8.0 && PL.alt < 4000.0) {
+    // too gentle a slope for rock wherever the noise puts the edge
+    float grade = length(chartSlope(eHere.mg));
+    r = grade < 0.29 ? 0.0 : cragOf(up, grade + 0.25 * (vnoise(p * 0.35) - 0.5));
+    if (inWin(p)) r *= smoothstep(0.05, 0.01, y - bil(pc.g.M[pc.s], p).w);
+  }
+  cragWas = vec3(p, r);
+  return r;
+}
+
 void lookAt(vec2 p, vec4 s, vec3 V) {
+  if (oneGround && snowHere(s.x - PL.sea) <= 0.0 && cragHere(p, s.x) >= 1.0) {
+    look = Look(SANDC, vec3(0, 1, 0), 1.0, 1.0, 0.0, 0.0);
+    haveLook = true;
+    return;
+  }
   float up0 = s.x - PL.sea, wet = max(s.w, mix(0.80, 0.40, smoothstep(2.0, 6.0, up0)) * pc.g.weather.z * (1.0 - snowHere(up0))),
         grain = clamp(1.5 - px * 260.0, 0.0, 1.0), fine = clamp(1.5 - px * 60.0, 0.0, 1.0),
         dry = 1.0 - smoothstep(0.05, 0.45, wet), open = 1.0, between = 1.0, gloss = 0.0, glint = 0.0;
@@ -632,6 +674,7 @@ void lookAt(vec2 p, vec4 s, vec3 V) {
   // leaves that hide all the ground: no need to know what lies under them
   if (earth > 0.015 || px < 0.012 && snow < 0.5 && !LUNA) {
     gritSun = S;
+    gritDark = oneGround && darkGround(p);
     leafFall = 0.0;
     if (!LUNA && up_ > 5.0 && PL.alt < 4000.0) { leafFall = 0.92 * smoothstep(0.04, 0.16, woodsHere(up_)) * (1.0 - eClime.x); }
     float much = leafFall * (made.x + 0.10 * made.z);
@@ -711,9 +754,7 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {  // s: from sandAt(); depth:
     }
   }
   if (!LUNA && up_ > 8.0 && PL.alt < 4000.0) {
-    // too gentle a slope for rock wherever the noise puts the edge
-    float grade = length(chartSlope(eHere.mg)), r = grade < 0.29 ? 0.0 : cragOf(up_, grade + 0.25 * (vnoise(p * 0.35) - 0.5));
-    if (inWin(p)) r *= smoothstep(0.05, 0.01, s.x - bil(pc.g.M[pc.s], p).w);
+    float r = cragHere(p, s.x);
     if (r > 0.0) {
       float lie = snow * smoothstep(0.35, 0.75, N.y + 0.5 * (vnoise(p * 1.1) - 0.5));
       vec3 was = alb, n0 = N;
@@ -818,6 +859,7 @@ vec3 sandLit(vec2 p, vec4 s, float depth, vec3 V) {  // s: from sandAt(); depth:
     }
     open *= o;
   }
+  packSeen(N, seenSun, 0.0);
   // less sky in a valley
   vec3 sunC, amb;
   lightAt(p, depth, sunC, amb);
@@ -867,6 +909,7 @@ vec3 plainGround(vec2 p, vec4 s) {
   alb = mix(alb, alb * alb * vec3(0.95, 0.92, 0.86) + alb * 0.10, smoothstep(0.1, 0.8, s.w));
   float sun = max(dot(N, pc.g.sun), 0.0);
   if (sun > 0.0) sun *= sunVisibleOn(p, s.x, -1, true);
+  packLit(N, sun);
   return alb / PI * (sunlight() * sun + ambient() * (0.55 + 0.45 * N.y) * landLight(p).y);
 }
 
@@ -910,6 +953,7 @@ vec3 binLit(Body b, int id, vec3 x, vec3 y, vec3 P, vec3 V, vec3 N, mat3 R, vec3
   vec3 sunC = sunlight() * inside, amb = ambient() * mix(1.0, 0.30, deep);
   float sun = max(dot(N, S), 0.0);
   if (sun > 0.0 && inside > 0.0) sun *= sunVisible(P.xz + N.xz * 0.02, P.y + 0.01, id);
+  packLit(N, sun);
   if (depth > 0.0) {
     sunC *= exp(-ABSORB * depth);
     amb *= exp(-0.35 * depth);
@@ -1299,6 +1343,7 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
   vec4 s = sandAt(P.xz);
   float low = clamp((P.y - s.x) / (0.6 * b.r.y) * 0.6 + 0.4, 0.35, 1.0), sun = max(dot(N, S), 0.0);
   if (sun > 0.0) sun *= sunVisible(P.xz + N.xz * 0.04, P.y + 0.02, id);
+  packLit(N, sun);
   vec3 sunC, amb;
   lightAt(P.xz, depth, sunC, amb);
   vec3 bounce = vec3(0.42, 0.33, 0.22) * (sunlight() * max(S.y, 0.0) + ambient()) * 0.25 * exp(-0.35 * depth);
@@ -1320,6 +1365,11 @@ vec3 bodyLit(Body b, int id, vec3 x, vec3 P, vec3 V, float depth) {
 
 // the last steps for every pixel of the world: haze, or the water between it and you, then the display curve
 vec3 finish(vec3 col, vec3 P) {
+#ifdef PACK
+  packWay = vec4(packN, packSun);
+  packWet = vec4(packDeep, packKind, packFire, 1.0);
+  return raised(clamp(col, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));
+#endif
   vec3 D = P - pc.g.cam;
   float dist = length(D);
   D /= max(dist, 1e-4);

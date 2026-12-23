@@ -154,6 +154,7 @@ vec4 smallLit() {
   float sun = 0.0, through = 0.0;
   if (S.y > 0.01) {
     float v = lit.x * (0.35 + 0.65 * vO) * (near_ < 45.0 ? treeShadeAt(vP, 0.10) : treeShade1(vP, 0.2)), d = dot(N, S);
+    packSeen(normalize(N + vec3(0.0, 1.5, 0.0)), v, 0.0);
     sun = v * max(d, 0.0);
     through = v * thin * max(-d, 0.0);
   }

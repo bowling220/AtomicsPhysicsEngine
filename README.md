@@ -44,7 +44,7 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
   ![The planet in the moon's sky](docs/images/moon_planet.jpg)
   ![A beach ball and tools on the moon](docs/images/moon_ball.jpg)
 
-- **Forty powers.** Black hole, tornado, volcano, flood, earthquake, meteors, a nuke, zero gravity, frozen time. Tab lists them all, Y uses the one you have.
+- **43 powers.** Black hole, tornado, volcano, flood, earthquake, meteors, a nuke, zero gravity, frozen time. Tab lists them all, Y uses the one you have.
 
   ![A black hole over the sand](docs/images/power_blackhole.jpg)
   ![A volcano on the beach](docs/images/power_volcano.jpg)
@@ -67,19 +67,51 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
 
 ## Play it
 
-Download the zip from the [Releases](../../releases) page, unzip it anywhere and run `Play.bat`.
+1. Download the zip from the [Releases](../../releases) page.
+2. Unzip the whole folder.
+3. Run `Play.bat`.
+
+There is nothing to set up: the game picks the graphics and the quality for your PC.
+
+If Windows shows a blue window "Windows protected your PC", click **More info**, then **Run anyway**. It appears because the game is not signed with a paid certificate.
 
 You need:
 - Windows 10 or 11, 64 bit
-- A graphics card with Vulkan 1.3 (most NVIDIA, AMD and Intel cards from the last few years)
+- A graphics card with Vulkan 1.3, DirectX 12 or OpenGL 4.6 (most NVIDIA, AMD and Intel cards from the last few years)
 - The game looks at your graphics card, processor and memory when it starts, times a few seconds of real frames and picks the quality level that holds 60 frames a second. Change a quality setting yourself and it leaves them alone; the checkbox is on the Picture page of the Esc menu
 - A processor with AVX
 
-The main menu shows places of the world. Its Settings page changes the picture, physics, weather and controls before you play, and What's new lists the latest changes.
+The main menu starts Sandbox or Survival. Settings changes the picture, physics, weather and controls; point at a setting to read what it does. Reset all settings, on the Picture page, puts everything back.
 
 ![The main menu](docs/images/menu.jpg)
+![The settings](docs/images/menu_settings.jpg)
+
+### Vulkan, DirectX 12 or OpenGL
+
+The game runs on any of them. It chooses by itself: Vulkan on most cards, DirectX 12 on AMD cards, and after a crash the next one. To choose yourself, open Settings in the main menu, Picture page, Graphics; or start `Play DirectX 12.bat` or `Play OpenGL.bat`. The picture is the same. DirectX 12 is about a fifth slower and OpenGL, meant as the last way out, takes about twice as long for a frame; both have neither DLSS nor shader packs. The first start with each takes some minutes, while the graphics driver prepares the shaders.
 
 If the graphics driver gives up, the game writes what the card was doing to `saves/crash.txt`. Please attach that file to an [issue](../../issues). As long as it is there, the game starts in a slower, more careful way, and after a second crash with simpler shaders and without trees; delete it to go back. A new version starts afresh by itself.
+
+### Shader packs, step by step
+
+Packs made for Iris or OptiFine (Minecraft shaders) can light the planet.
+
+1. Download a pack, for example from [modrinth.com/shaders](https://modrinth.com/shaders). It comes as a `.zip` file. Do not unzip it.
+2. Start the game and click **Shader packs** in the main menu.
+3. Click **Open packs folder** and put the `.zip` into it. Or drag the `.zip` onto the main menu.
+4. The pack shows up in the list by itself. Click it.
+5. Start the game. The first start with a pack takes longer, because the graphics driver prepares its shaders.
+
+![The shader pack page](docs/images/menu_packs.jpg)
+
+To go back, click **None** at the top of the list. In the game the same page is under Esc, Shader packs. If the pack has quality levels, choose one below the list; a lower one gives more frames.
+
+If it does not work:
+- **The page says that packs need Vulkan.** Click **Use Vulkan** on that page and start the game again. DirectX 12 and OpenGL cannot run packs.
+- **The pack is not in the list.** The folder is `shaderpacks`, next to `Play.bat`. A pack is a `.zip`, or a folder, with a folder called `shaders` inside.
+- **The game says that the pack failed.** It goes on with its own light. Not every pack works. Tried and working: Complementary Reimagined r5.10.1, Complementary Unbound r5.10.1, SEUS PTGI HRR Test 2.1.
+
+Packs are not part of this project and keep their authors' terms.
 
 ## Keys
 
@@ -96,28 +128,32 @@ If the graphics driver gives up, the game writes what the card was doing to `sav
 | Right mouse (empty hands) | Place it |
 | Y or middle mouse | Use the power you have |
 | O / I | Next / last power |
-| Tab | List of all powers |
+| Tab | List of all powers; in Survival: make things |
+| E | Pick up a thing |
 | L | Laser eyes |
 | J | Blow up the moon, or the planet when you are on the moon |
 | H | Blast |
 | Space | Jump. Again in the air: take off |
-| F | Fly or land |
+| F | Fly or land (Sandbox) |
 | Space / Ctrl (flying) | Up / down |
 | Q / E (in space) | Roll |
 | K | Next kind of weather |
 | Shift | Faster |
 | U | Picture quality |
-| F9 | Record a film: the game slows down, the film is smooth at the best quality (needs [ffmpeg](https://ffmpeg.org)); choose size and folder in Esc, Record |
-| Esc | Settings: graphics from Potato to Max, upscaling, view distance, and a Showcase page with ready-made scenes |
+| F9 | Record a film: the game slows down, the film is smooth at the best quality (needs [ffmpeg](https://ffmpeg.org): run `winget install ffmpeg`, or put `ffmpeg.exe` next to the game); choose size and folder in Esc, Record |
+| Esc | Menu: Powers, Showcase with ready-made scenes, Worlds, Record, and all settings |
 | M | Main menu |
 | Delete | Editor |
+
+Only in Survival: 1 to 9 or the mouse wheel take a tool, Q empties your hands, E takes what you look at, F eats.
 
 ## Build it yourself
 
 1. Install Visual Studio 2022 (or its Build Tools) with the C++ desktop workload.
 2. Install the [Vulkan SDK](https://vulkan.lunarg.com/).
 3. NVIDIA DLSS: the NVIDIA files are not in this repository. Download the [DLSS SDK](https://github.com/NVIDIA/DLSS) and copy the files from its `include` folder, `nvsdk_ngx_s.lib` from `lib/Windows_x86_64/x64` and `nvngx_dlss.dll` from `lib/Windows_x86_64/rel` into `native/dlss`.
-4. Run `native/build.bat`. The program is written to `native/bin/AtomicsVoxelEngine.exe`.
+4. Install [Python 3](https://www.python.org/): the build translates the shaders for DirectX 12 and OpenGL with it (`tools/dx12/translate.py`, `tools/opengl/translate.py`). This takes some minutes the first time.
+5. Run `native/build.bat`. The program is written to `native/bin/AtomicsVoxelEngine.exe`.
 
 How the engine works, file by file, is in [docs/DIRECTION.md](docs/DIRECTION.md).
 

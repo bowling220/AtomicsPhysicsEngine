@@ -220,6 +220,23 @@ std::string testClimes(void (*pump)()) {
       run(40);
       const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 40;
       note("  %.1f ms a frame, %.0f fps\n", ms, 1000 / ms);
+      // the parts of the drawing, each timed on its own
+      G.beach.profile = true;
+      run(60);
+      const size_t m = G.beach.names.size();
+      double before = 0;
+      for (size_t i = 0; i < m; i++) before += ctx.ms[i];
+      note("  gpu ms, one after the other: before %.1f, bodies %.2f, plants %.2f, land and water %.2f, sky %.2f, the rest %.2f, "
+           "scene of %u x %u\n",
+           before, ctx.ms[m], ctx.ms[m + 1], ctx.ms[m + 2], ctx.ms[m + 3], ctx.ms[m + 4], ctx.low.width, ctx.low.height);
+      std::map<std::string, double> most;
+      for (size_t i = 0; i < m; i++) most[ctx.called[G.beach.names[i]]] += ctx.ms[i];
+      log += "   ";
+      for (const auto& [n, t] : most)
+        if (t > 0.25) note(" %s %.2f", n.c_str(), t);
+      log += "\n";
+      G.beach.profile = false;
+      run(4);
     }
     if (!strcmp(v.name, "cold") || !strcmp(v.name, "icelake")) {
       // what snow and ice do: on foot, then a blast

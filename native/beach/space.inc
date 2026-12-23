@@ -148,7 +148,8 @@ void Game::travel(int b) {
   }
   // the place to begin with: where the sun stands well, a wide view from a hillside
   const float a = sunAngle, t = 0.45f;
-  const D3 sun = planet::unit(home[0] * (-std::cos(a) * std::cos(t)) + home[1] * std::sin(a) + home[2] * (std::cos(a) * std::sin(t)));
+  const D3 sun =
+      planet::unit(home[0] * (-std::cos(a) * std::cos(t)) + home[1] * std::sin(a) + home[2] * (std::cos(a) * std::sin(t)));
   D3 best = home[1], look = home[0];
   if (b >= 2) {
     double score = -1e9;
@@ -187,22 +188,31 @@ void Game::travel(int b) {
 }
 
 void Game::travelPage() {
-  static constexpr const char* WHAT[planet::BODIES] = {
-    "The planet: sea, forests, deserts, mountains", "The moon: dust, craters, a sixth of the weight",
-    "Rime: a world of cubes, ice and snow, pines, floating land", "Ember: a world of cubes, lava, ash, volcanoes, basalt"
-  };
-  ui.label("Four worlds hang in the same sky. You can fly to each (F, then up and out), or go at once:");
-  ui.cy += 4;
+  static constexpr const char* WHAT[planet::BODIES] = { "Sea, forests, deserts, mountains",
+                                                        "Dust, craters, a sixth of the weight",
+                                                        "A world of cubes: ice and snow, pines, floating land",
+                                                        "A world of cubes: lava, ash, volcanoes, basalt" };
+  ui.words("Four worlds hang in the same sky. Fly to one yourself (F, then up and out), or go at once:");
+  ui.cy += 8;
   for (int b = 0; b < planet::BODIES; b++) {
     char n[24];
     snprintf(n, sizeof n, "%c%s", toupper(planet::NAME[b][0]), planet::NAME[b] + 1);
-    if (ui.button(n, b == planet::body, 130)) {
+    const float x = (float)ui.cx, y = (float)ui.cy, w = (float)ui.cw, h = 74;
+    const bool here = ui.over(x, y, w, h), now = b == planet::body;
+    static constexpr UI::Col SKIN[planet::BODIES] = {
+      { 0.30f, 0.62f, 0.72f }, { 0.72f, 0.71f, 0.68f }, { 0.76f, 0.90f, 0.96f }, { 0.92f, 0.42f, 0.22f }
+    };
+    ui.round(x, y, w, h, here ? UI::RAISED : UI::SHELF, 0.92f, UI::LARGE);
+    ui.edge(x, y, w, h, now || here ? UI::ACCENT : UI::LINE, 0.9f, UI::LARGE);
+    ui.ball(x + 38, y + h / 2, UI::LARGE, SKIN[b]);
+    ui.text(x + 74, y + 14, n, UI::WHITE, 1, 1.1f);
+    ui.text(x + 74, y + 41, WHAT[b], UI::SOFT);
+    if (now) ui.text(x + w - ui.textW("You are here") - 18, y + 15, "You are here", UI::ACCENT);
+    ui.cy += (int)h + 10;
+    if (here && ui.mPressed && !now) {
       setMenu(false);
       travel(b);
       return;
     }
-    ui.newline();
-    ui.label(WHAT[b]);
-    ui.cy += 4;
   }
 }

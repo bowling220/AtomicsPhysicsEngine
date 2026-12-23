@@ -18,6 +18,7 @@ vec3 globe(vec3 d, out float t) {
   float foot = t * 2.0 / (pc.g.fy * pc.g.res.y) / max(-dot(d, up), 0.15), mu = dot(up, pc.g.day.xyz);
   voxBall(PL.falls.w, PL.cx * up.x + PL.cn * up.y + PL.cz * up.z, vec3(0.0), foot, alb, N, glow);
   N = vec3(dot(N, PL.cx), dot(N, PL.cn), dot(N, PL.cz));
+  packSeen(N, 1.0, 0.0);
   return alb / PI * (litSun(mu) * max(dot(N, pc.g.day.xyz), 0.0) + litAmb(mu)) + glow;
 }
 

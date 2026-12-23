@@ -20,8 +20,8 @@ void Game::setEdit(bool on) {
     POINT p;
     GetCursorPos(&p);
     ScreenToClient(hwnd, &p);
-    ui.mx = p.x - ctx.boxX;
-    ui.my = p.y - ctx.boxY;
+    ui.px = p.x - ctx.boxX;
+    ui.py = p.y - ctx.boxY;
     wasFly = fly;
     fly = true;
   } else {
@@ -45,7 +45,7 @@ void Game::pull(float dt) {
 
 // what the mouse does outside the panels
 void Game::editWorld() {
-  const float x = 2.f * ui.mx / std::max(1u, ctx.box.width) - 1, y = 1 - 2.f * ui.my / std::max(1u, ctx.box.height),
+  const float x = 2.f * ui.px / std::max(1u, ctx.box.width) - 1, y = 1 - 2.f * ui.py / std::max(1u, ctx.box.height),
               tanV = tan_(), asp = (float)ctx.box.width / std::max(1u, ctx.box.height);
   Vec3 d = fwd(), r{ -std::cos(yaw), 0, std::sin(yaw) }, u{ r.y * d.z - r.z * d.y, r.z * d.x - r.x * d.z, r.x * d.y - r.y * d.x };
   float a[3] = { d.x + r.x * x * tanV * asp + u.x * y * tanV, d.y + r.y * x * tanV * asp + u.y * y * tanV,
@@ -63,16 +63,16 @@ void Game::editWorld() {
     if (ui.mPressed && !ui.wantsMouse && !in.turn && grab == 0) {
       blobRotate = in.key[VK_SHIFT];
       blobDrag = !blobRotate;
-      blobMouseX = ui.mx;
-      blobMouseY = ui.my;
+      blobMouseX = ui.px;
+      blobMouseY = ui.py;
       if (blobDrag) order(13);
     }
-    if (blobRotate && grab == 0 && (ui.mx != blobMouseX || ui.my != blobMouseY)) {
+    if (blobRotate && grab == 0 && (ui.px != blobMouseX || ui.py != blobMouseY)) {
       const float k = 4.5f / std::max(1u, ctx.box.height);
-      blobRoll = std::clamp((ui.mx - blobMouseX) * k, -0.8f, 0.8f);
-      blobPitch = std::clamp((ui.my - blobMouseY) * k, -0.8f, 0.8f);
-      blobMouseX = ui.mx;
-      blobMouseY = ui.my;
+      blobRoll = std::clamp((ui.px - blobMouseX) * k, -0.8f, 0.8f);
+      blobPitch = std::clamp((ui.py - blobMouseY) * k, -0.8f, 0.8f);
+      blobMouseX = ui.px;
+      blobMouseY = ui.py;
       order(14);
     }
     if (ui.wheel && !ui.wantsMouse) morphWheel((float)ui.wheel);

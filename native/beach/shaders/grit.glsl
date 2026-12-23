@@ -16,6 +16,7 @@ const mat3 GRIT_TURN = mat3(0.7384, 0.5230, -0.4258, -0.6157, 0.7822, -0.1068, 0
 // pieces ask the ground at their own middle how high it is and what it is made of; on a body they use the values of this pixel
 bool gritInGround = true;
 vec3 gritMade, gritSun = vec3(0.0, 1.0, 0.0);
+bool gritDark = false;  // no sun comes here: nobody asks what the pieces shade
 
 uvec3 gritHash(ivec3 c, uint seed) { return pcg(uvec3(c + 500000) + uvec3(seed, seed * 3u, seed * 7u)); }
 
@@ -358,7 +359,7 @@ void soilLook(vec3 P, vec3 V, vec3 N0, vec3 m, float wet, inout vec3 alb, inout 
       } else if (fill > 0.3) open *= mix(1.0, 0.45, seen[2] * min(1.0, m.y * 1.5 + 0.4 * m.x));
       Q = P - V * (g.t < 1e8 ? g.t : 0.0) + N * 0.0012;
       toSun = true;
-      if (S.y < 0.03 || dot(N, S) <= 0.0 || fill < 0.02 && g.t > 1e8) break;
+      if (gritDark || S.y < 0.03 || dot(N, S) <= 0.0 || fill < 0.02 && g.t > 1e8) break;
     }
     if (seen[k] <= 0.0) continue;
     vec4 q4 = gritShare(k, m);

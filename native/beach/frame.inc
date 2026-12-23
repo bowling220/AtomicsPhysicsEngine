@@ -1,14 +1,79 @@
 // One frame: the numbers for the card, the sums, the picture and the sound. Part of struct Game (game.h).
 
+// The shader pack that is chosen, from its file to its first picture. It is made ready beside the game, which goes on looking as
+// it does until then; and wherever a pack knows nothing of the place (a cave, under water, high above the planet), it looks so too
+void Game::packPart(Globals& g) {
+  auto& want = shaderpack::choice;
+  static int turn = 0;
+  static std::vector<std::unique_ptr<pack::Running>> old;
+  if (testing && want.folder.empty())
+    if (const wchar_t* f = _wgetenv(L"ATOMICS_PACK")) {
+      const std::filesystem::path p = f;
+      want.folder = p.parent_path();
+      want.name = want.utf8(p.filename());
+      if (const char* q = getenv("ATOMICS_PACK_PROFILE")) want.profile = q;
+      want.turn++;
+    }
+  if (want.turn != turn) {
+    turn = want.turn;
+    if (beach.pack) old.push_back(std::move(beach.pack));
+    if (!want.name.empty() && realVulkan()) {
+      beach.pack = std::make_unique<pack::Running>(ctx, want.path(), want.profile);
+      beach.makePackPipelines(ctx);
+      want.news = "It is being made ready.";
+    }
+  }
+  // one that is still being made cannot be broken off
+  std::erase_if(old, [](auto& p) { return p->state != 0; });
+  beach.packed = false;
+  pack::Running* p = beach.pack.get();
+  while (testing && p && (p->state == 0 || (p->state == 1 && !beach.packBuilder->finished()))) Sleep(20);
+  if (p) beach.packBuilder->take();
+  if (!p || p->state == 0) return;
+  if (p->state == 2) {
+    if (want.news != p->why) {
+      want.news = p->why;
+      if (testing) printf("PACK: %s\n", p->why.c_str());
+      static std::string said;
+      said = ("The shader pack does not work: " + p->why).substr(0, 180);
+      tell(said.c_str(), 14);
+    }
+    return;
+  }
+  if (want.profiles.empty()) want.profiles = p->pack.profiles;
+  if (!beach.packBuilder->finished()) return;
+  want.news = "It lights the land, the sky and the water.";
+  const planet::D3 n = under();
+  const double up = eye.y + W.datum;
+  const bool wet = beach.live() && !planet::voxel() && beach.liveFrames > 4 && eye.y < beach.stateAt(1)[1];
+  beach.packAt.height = up;
+  beach.packAt.cold = planet::body == 2 || (planet::body == 0 && planet::clime(n).cold > 0.5);
+  beach.packed = !wet && !inSpace && !dive.on && !(surv && surv->inCave) && planet::body != 1 && up < 3000;
+  if (!beach.packed) return;
+  // what it does itself, or does not know: our mirrors, contact shade, rays, mist and clouds
+  g.opt[1][2] = g.opt[2][0] = g.opt[2][2] = g.opt[3][0] = g.opt[9][0] = 0;
+}
+
 void Game::picturePart(Globals& g, double dt) {
   const double gpu = ctx.gpuMs();
-  const bool nv = set_[Settings::UPSCALER] > 2.5f, had = ctx.useDlss;
-  if (planet::wild && !cine) {
+  packPart(g);
+  const bool nv = set_[Settings::UPSCALER] > 2.5f && !beach.packed, had = ctx.useDlss;
+  // its pictures are made for one size
+  if (beach.packed) ctx.choose(std::min(1.f, set_[Settings::SCALE]));
+  else if (planet::wild && !cine) {
     wildPicture.most = Settings::soft ? std::min(set_[Settings::SCALE], 0.77f) : std::min(1.f, set_[Settings::SCALE]);
     wildPicture.least = std::min(0.55f, wildPicture.most);
     wildPicture.target = std::max(66.f, std::min(picture.target, 90.f));
     static const bool still = testing && !wcsstr(GetCommandLineW(), L" auto");  // measurements want the same number of pixels
     ctx.choose(still ? wildPicture.most : wildPicture.size(dt, gpu), nv, true);
+  } else if (!cine && !testing && set_.on(Settings::AUTOPICK) && !scan.on && scan.level == 0) {
+    // a card that is too weak even for the lowest level: fewer pixels, until it keeps up
+    static Picture weak;
+    weak.mode = 0;
+    weak.most = set_[Settings::SCALE];
+    weak.least = 0.25f;
+    weak.target = 62;
+    ctx.choose(weak.size(dt, gpu), nv, true);
   } else ctx.choose(cine ? 1.f : picture.size(dt, gpu), nv, picture.mode == 0);
   if (ctx.useDlss != had) hadFrame = false;
   ctx.frameMs = float(dt * 1000);
@@ -28,7 +93,8 @@ void Game::picturePart(Globals& g, double dt) {
   g.jit[1] = halton(n, 3) - 0.5f;
   g.jit[2] = 0.8f * lw / W / set_[Settings::GROUND];
   g.jit[3] = float(shiftNo % 64);
-  if (set_[Settings::UPSCALER] > 0.5f && !nv) g.jit[0] = g.jit[1] = g.jit[3] = 0;
+  if (beach.packed && g.opt[3][3] < 1) g.opt[3][3] = 1;
+  if ((set_[Settings::UPSCALER] > 0.5f || beach.packed) && !nv) g.jit[0] = g.jit[1] = g.jit[3] = 0;
   g.res[0] = lw;
   g.res[1] = lh;
   g.res[2] = W;

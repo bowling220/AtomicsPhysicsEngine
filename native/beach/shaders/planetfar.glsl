@@ -6,6 +6,7 @@ vec3 moonFar(vec2 p, out vec3 at) {
   at = placeAt(p, eHere.y + PL.sea);
   vec3 N = toEye(normalize(up - g));
   float mu = dot(U, S);
+  packLit(N, max(dot(N, S), 0.0));
   return moonColour(0.5 * eF[0] + 0.5 * eF[1] + 0.4 * eF[2]) / PI *
          (litSun(mu + 0.02) * max(dot(N, S), 0.0) *
               dustShine(dot(N, S), dot(N, normalize(pc.g.cam - at)), dot(S, normalize(pc.g.cam - at))) +
@@ -59,6 +60,11 @@ vec3 seaFar(vec3 up, vec2 p, Sea s, float h, vec3 alb, vec3 S, float mu, vec3 su
         down = 1.0 / max(sqrt(1.0 - (1.0 - nv * nv) * 0.5625), 0.3), t = h * down;
   vec3 scat = vec3(0.008, 0.044, 0.060) * (sunC * max(mu, 0.0) * 0.30 + amb * 0.45),
        under = alb / PI * (sunC * max(mu, 0.0) * 0.9 + amb) * exp(-ABSORB * (t + h)) + scat * (1.0 - exp(-1.1 * t));
+#ifdef PACK
+  packSeen(U, 1.0, 0.0);
+  packDeep = max(t, 0.05);
+  return alb;
+#endif
   vec3 R = reflect(-V, W), lowSky = amb / PI * mix(vec3(1.0), vec3(0.75, 0.95, 1.25), 0.5), mirror;
   float ru = dot(R, U);
   R = normalize(R + U * max(0.0, 0.03 - ru) * 2.0);
@@ -180,6 +186,7 @@ vec3 planetFar(vec2 p, out vec3 at) {
   lit.y *= rockOpen;
   if (crag > 0.0) lit.y *= mix(1.0, skySide(N, S), crag);
   float sun = max(dot(N, S), 0.0) * mix(1.0, rockOpen, 0.5) * smoothstep(-0.02, 0.06, mu) * woodShade(p) * lit.x;
+  packLit(N, sun);
   vec3 land =
       alb / PI *
       (sunC * sun + amb * (0.55 + 0.45 * dot(N, toEye(up))) * lit.y + bounceOn(dot(N, toEye(up)), sunC * max(mu, 0.0), amb));

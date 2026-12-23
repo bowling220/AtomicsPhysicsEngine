@@ -6,7 +6,7 @@
 #pragma once
 
 struct Scan {
-  static constexpr float GOAL = 60;  // where one stands when it is timed, the beach as a rule
+  static constexpr float GOAL = 70;  // where one stands when it is timed: some to spare, so that heavier places still hold 60
   // what a frame costs the card at each level against the lowest: "terrain scan" measures it
   static constexpr float COST[Settings::LEVELS] = { 1.00f, 1.55f, 2.65f, 3.30f, 5.30f, 10.4f };
   // own: a card of its own, not a part of the processor. Memory in GB

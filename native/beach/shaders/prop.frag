@@ -161,6 +161,7 @@ void main() {
   vec3 P = base + propOut(is, x), N = propOut(is, n), H = normalize(pc.g.sun - D), R = reflect(D, N);
   cloudy = cloudLight(P);
   vec2 lit = landLight(P.xz);
+  packLit(N, sun * lit.x);
   vec3 sunC = sunlight() * sun * lit.x, amb = ambient() * lit.y,
        ground = flatColour(vec3(0.2, 0.0, 0.5)) * (sunlight() * max(pc.g.sun.y, 0.0) * 0.5 * lit.x + amb) * 0.5 *
                 max(0.0, 0.5 - 0.5 * N.y);

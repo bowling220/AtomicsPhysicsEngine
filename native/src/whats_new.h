@@ -7,6 +7,19 @@ struct News {
 };
 
 static constexpr News NEWS[] = {
+  { "Version 1.8", nullptr },
+  { "New menus",
+    "A new start menu, and the settings and the Esc menu made anew: larger letters that grow with the window, and a line that "
+    "says what each setting does." },
+  { "DirectX 12 and OpenGL",
+    "The game can now run on either of them as well as on Vulkan. Choose under Settings, Picture: Graphics. Left on "
+    "Automatic, it takes DirectX 12 on AMD cards, and changes over by itself after a crash." },
+  { "Shader packs",
+    "Packs for Iris and OptiFine light the planet. The new page Shader packs shows how in three steps. With Vulkan only." },
+  { "Starts on more PCs",
+    "If the graphics do not start, the game starts again by itself with another kind. The window fits small screens, and the "
+    "quality is chosen with more to spare." },
+  { "Better water", "Breakers and foam run on smoothly from the water near you into the sea beyond." },
   { "Version 1.7", nullptr },
   { "Survival", "A second game on a small, dense planet: gather, craft, hunt, fish, build a house and mine in caves." },
   { "Carving", "A knife takes the wood off a stick stroke by stroke, until it is a spear or a bow." },

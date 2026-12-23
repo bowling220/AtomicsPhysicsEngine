@@ -1339,9 +1339,9 @@ void Game::craftPage() {
   Sv& s = *surv;
   std::string all;
   for (int i = 0; i < Sv::KNIFE; i++)
-    if (s.have[i]) all += (all.empty() ? "" : "   ") + std::string(Sv::NAME[i]) + " " + std::to_string(s.have[i]);
-  ui.label(all.empty() ? "You carry nothing yet." : all.c_str(), 0.95f, 0.93f, 0.82f);
-  ui.cy += 6;
+    if (s.have[i]) all += (all.empty() ? "You carry " : ", ") + std::to_string(s.have[i]) + " " + Sv::NAME[i];
+  ui.words(all.empty() ? "You carry nothing yet. Look for flint, sticks and fibre." : all.c_str(), UI::WHITE);
+  ui.cy += 8;
   for (int i = 0; i < Sv::RECIPES; i++) {
     const Sv::Recipe& r = Sv::BOOK[i];
     static constexpr const char* BIG[] = { "Campfire", "Floor", "Wall", "Wall with a door", "Roof" };
@@ -1350,20 +1350,24 @@ void Game::craftPage() {
     if (r.n > 1) snprintf(t, sizeof t, "%s x%d", name, r.n);
     else snprintf(t, sizeof t, "%s", name);
     const bool can = s.can(r);
-    const int y = ui.cy;
-    if (ui.button(t, can, 150)) {
+    const float x = (float)ui.cx, y = (float)ui.cy, w = (float)ui.cw, h = 40, line = y + (h - ui.lineH + 3) / 2;
+    const bool here = ui.over(x, y, w, h);
+    ui.round(x, y, w, h, here && can ? UI::RAISED : UI::SHELF, can ? 0.95f : 0.45f);
+    if (can) ui.edge(x, y, w, h, UI::ACCENT, here ? 1.f : 0.55f);
+    ui.text(x + 16, line, t, can ? UI::WHITE : UI::SOFT);
+    std::string need;
+    for (const Sv::Need& q : r.of)
+      if (q.n) need += (need.empty() ? "" : ", ") + std::to_string(q.n) + " " + Sv::NAME[q.item];
+    if (r.carved) need += ", carved with the knife";
+    ui.text(x + 190, line, need.c_str(), can ? UI::ACCENT : UI::SOFT);
+    if (here) ui.tip = std::string(r.what) + (can ? "" : ". You need: " + need);
+    ui.cy += 45;
+    if (here && can && ui.mPressed) {
       setMenu(false);
       craft(i);
       return;
     }
-    std::string need;
-    for (const Sv::Need& q : r.of)
-      if (q.n) need += (need.empty() ? "" : ", ") + std::to_string(q.n) + " " + Sv::NAME[q.item];
-    if (r.carved) need += " (knife)";
-    ui.text(ui.cx0() + 160.f, y + 4.f, need.c_str(), can ? 0.90f : 0.60f, can ? 0.94f : 0.60f, can ? 0.86f : 0.60f);
-    ui.text(ui.cx0() + 350.f, y + 4.f, r.what, 0.60f, 0.66f, 0.70f);
-    ui.newline();
   }
   ui.cy += 4;
-  ui.label("1-9 or wheel: take a tool   Q: empty hands   E: take   F: eat   Tab: this page");
+  ui.words("1-9 or the wheel: take a tool. Q: empty hands. E: take. F: eat. Tab: this page.");
 }

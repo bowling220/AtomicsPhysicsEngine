@@ -508,6 +508,7 @@ struct Game {
 
   // menu.inc
   void menu(int W, int H);
+  bool recordPage(bool& changed);
   void showcase();
 
   float saidFilm = 0;  // seconds the news of a finished film stays
@@ -716,6 +717,7 @@ struct Game {
   void cameraTurned(float turn, float x0, float z0);
 
   // frame.inc
+  void packPart(Globals& g);
   void picturePart(Globals& g, double dt);
   Vec3 planetSun(Vec3 s) const;
   void hear();

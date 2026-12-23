@@ -21,8 +21,8 @@ void Game::stretchOrb(float) {
       POINT q;
       GetCursorPos(&q);
       ScreenToClient(hwnd, &q);
-      ui.mx = q.x - ctx.boxX;
-      ui.my = q.y - ctx.boxY;
+      ui.px = q.x - ctx.boxX;
+      ui.py = q.y - ctx.boxY;
       if (!strand) {
         orbBase = std::cbrt(std::max(0.01f, beach.stateAt(12)[0]) * 0.001f / 4.19f);
         const float z = 0.85f + 2 * orbBase;
@@ -37,7 +37,7 @@ void Game::stretchOrb(float) {
   if (!ui.mDown) endHeld = false;
   auto under = [&](float z) {
     const float t = tan_(), w = (float)std::max(1u, ctx.box.width), h = (float)std::max(1u, ctx.box.height);
-    return Vec3{ (2 * ui.mx / w - 1) * t * w / h * z, (1 - 2 * ui.my / h) * t * z, z };
+    return Vec3{ (2 * ui.px / w - 1) * t * w / h * z, (1 - 2 * ui.py / h) * t * z, z };
   };
   if (ui.mPressed) {
     const Vec3 C = add(endA, add(endB, endA, -1), 0.5f), ax = add(endB, endA, -1);

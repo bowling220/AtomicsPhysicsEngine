@@ -104,9 +104,10 @@ float wetSand(vec2 p) {
 // are simulated, and the land only says what grows there: a table knows that (landstore.glsl). The formula itself is needed at
 // the edge, near the sea, and for rock and ice
 void landFor(vec2 p, float farK, out vec4 s, out vec4 w) {
-  bool in_ = inWin(p), edge = !in_ || edgeOf(p) < 2.0;
+  bool in_ = inWin(p);
   s = vec4(0.0);
   if (in_) s = sandAt(p);
+  bool edge = !in_ || edgeOf(p) < (s.x < SEA() + 1.0 ? SEAM : 2.0);
   float up = s.x - PL.sea;
   bool cold = PL.clime.w >= 0.2 && up < 5.0, all_ = edge || farK > 0.0 || LUNA || cold, ask = all_ || up > 2.4;
   eFine = all_;
@@ -148,6 +149,9 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
   vec3 P = placeAt(p, s.x + h), V = normalize(pc.g.cam - P), S = pc.g.sun;
   float dist = length(pc.g.cam - P);
   cloudy = cloudLight(P);
+#ifdef PACK
+  packDeep = 0.0;
+#endif
   // under water: the sea floor, drawn on its own, or the surface from below, in which the whole sky is squeezed into a disc
   // overhead with a mirror of the floor outside it
   if (isUnder() && (pc.k == 1u || h > 0.02)) {
@@ -258,6 +262,7 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
 
   // the ground: the dry one, and the one under the water. What is fine about it is asked for once and serves both
   bool sunk = inside >= 1.0;
+  oneGround = sunk || inside <= 0.0 || hit;
   lookAt(sunk ? pb : p, sunk ? sb : s, V);
   vec3 dryCol = vec3(0.0), wetCol = vec3(0.0);
   int last = inside > 0.0 && !hit ? 1 : 0;
@@ -278,11 +283,19 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
     vec3 under = (hit ? bodyBelow(bd, id, x, P + T * k, max(-T.y * k, 0.001)) : wetCol) *
                      exp(-vec3(0.46, 0.105, 0.075) * t - silt * t * 3.0) +
                  scat * (1.0 - exp(-(1.1 + silt * 4.0) * t));
+#ifdef PACK
+    under = hit ? bodyBelow(bd, id, x, P + T * k, 0.0) : wetCol;
+    F = 0.0;
+    float packFoam = 0.0;
+#endif
     // light through thin crests
     under += vec3(0.03, 0.17, 0.16) * sunC * 0.06 * raised(max(dot(-V, normalize(vec3(S.x, 0.15, S.z))), 0.0), 3.0) *
              smoothstep(0.05, 0.35, s.x + h - SEA()) * smoothstep(0.15, 0.5, length(w.yz) + 0.2);
     // the face of a breaker: light that has come through it, not the sand behind
     float steep = smoothstep(0.45, 1.4, length(w.yz)) * smoothstep(0.03, 0.12, h);
+#ifdef PACK
+    steep = 0.0;
+#endif
     under = mix(under, vec3(0.030, 0.190, 0.165) * (sunC * (0.09 + 0.10 * max(dot(-V, S), 0.0)) + amb * 0.40), 0.65 * steep);
     vec3 R = reflect(-V, N);
     R.y = abs(R.y);
@@ -345,7 +358,13 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
                 (sunC * max((dot(Nf, S) + 0.35) / 1.35, 0.0) * (1.0 - sh) + amb * (0.45 + 0.55 * Nf.y) * (1.0 - 0.4 * sh));
       fc += vec3(0.80, 0.83, 0.82) / PI * steep * gap * (sunC * 0.26 + amb * 0.22);
       col = mix(col, fc, foam * 0.94);
+#ifdef PACK
+      packFoam = foam;
+#endif
     }
+#ifdef PACK  // foam lies on the water: there the pack's water is thin
+    packDeep = inside > 0.5 ? max(t * (1.0 - 0.97 * packFoam), 0.004) : 0.0;
+#endif
     col = mix(dryCol, col, inside);
   }
   at = P;

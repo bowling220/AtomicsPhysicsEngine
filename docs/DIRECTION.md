@@ -4,7 +4,7 @@ A whole planet, drawn and simulated by its own Vulkan engine, near photo realism
 
 ## Where things are
 
-- `native/src`: the window and the start menu (`main.cpp`), OpenGL for it (`glload`), the menu itself (`start_menu.h`), what its What's new page says (`whats_new.h`: add a block for every version), the pictures behind it (`menu_shots.h`), the widgets both menus use (`ui.h`).
+- `native/src`: the window and the start menu (`main.cpp`), OpenGL for it (`glload`), the menu itself (`start_menu.h`), what its What's new page says (`whats_new.h`: add a block for every version), the pictures behind it (`menu_shots.h`), the title made of sand (`title_sand.h`), the widgets both menus use (`ui.h`), the shader pack page (`shader_pack.h`), where the game may write (`data_dir.h`).
 - `native/beach`: the engine. `game.h` is `struct Game`, everything known while the game runs; its large functions are in one file per topic (`frame.inc`, `moving.inc`, `hands.inc`, `space.inc`, `weather.inc`, `clouds.inc`, `shows.inc`, `menu.inc`, `panels.inc`, `editor.inc`, `charts.inc`, `dive.inc`); `beachmap.cpp` starts it, runs it and includes them all as one translation unit; `beach.h` buffers and passes; `vk.h` Vulkan; `planet.h` the land in double precision for the processor; `powers.inc` the powers; `settings.h`, `recorder.h`, `sound.h` and `synth.h` (every sound, as formulas), `dive.h` (the dive to the Planck length), `dlss.h`; `shaders/` everything the card does. Files named `*_test.inc` are the checks.
 - There is no folder of assets. The game loads no model, picture or recording; everything is made in code.
 - The maps before the planet (Day at the Beach, Mossbrook, the procedural world, the sandbox, the range and the village) and the OpenGL engine were deleted on 2026-12-20. Git has them up to 910f768.
@@ -225,6 +225,22 @@ What holds the code back, most important first: the land's formulas exist twice,
 - Going back to the start menu keeps the planet; Continue is quick. Before, each return made a second planet and lost the first one's memory.
 - `--shot` pictures the menu and its pages (`docs/native_menu*.png`); `--beach-shot menu` checks the way back into the planet.
 
+## The menus of 1.8 (2026-12-23)
+
+- **Units, not dots.** Everything in `ui.h` is laid out in units; `scale` turns them into dots of the screen and follows the window, the Windows display scaling and the setting Menu size. `ui.mx`, `ui.my` are the mouse in units, `ui.px`, `ui.py` in dots: a click in the world needs the second. When the scale changes, the letters are drawn anew (`letters`, `raster`).
+- **One page, one rail.** `pageBegin`, `tab` and `pageEnd` make the frame of the start menu's pages and of the Esc menu. What a setting does stands in `beach/settings_about.inc`, in the order of the settings, and is shown at the bottom of the page.
+- **The colours** are sand, sea foam and deep water, at the top of `ui.h`. Sand marks what is chosen, or the one thing to press.
+- **The pictures of the two games** in the start menu are `native/menu/sandbox.jpg` and `survival.jpg`, 900 x 600, cut from the game's own pictures.
+- `--shot` photographs every page of the start menu, `--beach-shot menu pages` those of the Esc menu.
+
+## Starting on any PC (2026-12-23)
+
+- **When a graphics API fails** the game starts itself again with the next one (`startAnew` in `beachmap.cpp`), twice at most: the Vulkan functions are bound for good, so the same process cannot change over. Too little memory on the card (VkResult -2) is not the API's fault: the quality goes down to Potato instead.
+- **A folder that cannot be written to** (Program Files): saves, shader cache and packs go to `%LOCALAPPDATA%\AtomicsPhysicsEngine` (`data_dir.h`).
+- **Automatic quality** aims at 70 frames a second where one stands, so that heavier places hold 60. At Potato the 3D scale may fall further by itself.
+- **Beside the program** there must be `shaderc_shared.dll`, `nvngx_dlss.dll` and Microsoft's `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`; `build.bat` puts them there.
+- Windows 10 and 11, 64 bit. Tried on Windows 10 only.
+
 ## The card that hangs, Survival and the voxel planets (2026-12-23)
 
 - **What the crash report of an RTX 5060 Ti said** (driver 621, release 1.6, VkResult -4): only addresses of kind 4, which are places in a shader. On the RTX 3050 a wild address gives kinds 6 and 1, and an endless loop gives kind 4 alone. So a shader hung, and no memory was misused; Windows gives the card up after two seconds. The same is likely, not proven, for the AMD reports.
@@ -235,3 +251,24 @@ What holds the code back, most important first: the land's formulas exist twice,
 - **Survival** (`survival.h`, `survival.inc`, `survival_play.inc`, `cave.h`): the same engine and shaders on a planet of 3 km radius; `Game::mode()` swaps the planet's numbers and the saves. Its things are distance functions drawn in boxes (`gear.vert`, `gear.frag`, `life.glsl`, `carve.glsl`), handed over every frame in `GEAR`. Inside a cave (`cave.frag`) nothing of the world outside is simulated or drawn. It never goes past the High preset and lowers its own render scale to hold about 66 frames a second.
 - **Rime and Ember** (`vox*.glsl`, `vox.frag`, `voxfar.frag`): columns of voxels at eight levels of size, walked by a ray.
 - Tests: `--beach-shot terrain survival` with `land`, `play`, `quick`, `carve`, `fish`, `sites`, `cave`, `cost`, `owner`; `--beach-shot terrain worlds` with `walk`, `fly`, `space`; `--beach-shot menu modes`.
+
+## Vulkan, DirectX 12 and OpenGL
+
+- The game speaks Vulkan everywhere. `native/beach/dx12.cpp` answers the same calls with DirectX 12: `vulkan-1.dll` is loaded late, and the hook at the end of that file hands out its own functions while `dx12::on` is set. A Vulkan function that the game begins to use has to be added there, else the program says so and stops.
+- `tools/dx12/translate.py` turns the shaders into DXIL (shader model 6.0) when the game is built and packs them into the program. HLSL has no buffer addresses: an address becomes a place in a table of buffers, `vkGetBufferDeviceAddress` returns that place. A new kind of block reached through `pc.g` needs a table of its own there and in `makeRoot`. The table checks every access, so a read past the end of a buffer gives 0, where Vulkan on some cards loses the device.
+- Specialisation constant 0 (cells of the near field) is always 768 with DirectX 12; constant 1 (eye under water) is a second copy of the shaders listed in `UNDER`.
+- `native/src/graphics_api.h` chooses. `saves/graphics.txt` holds the player's choice, what Automatic has come to, and the start under way: if that is still there at the next start, the last one died, and Automatic takes the other API. `--dx12` and `--vulkan` on the command line go before all of it, in tests too.
+- `Globals` and `Planet` are constant buffers with DirectX 12 (`constant()` in the translator); all other blocks are byte buffers. `tools/dx12/bounds.py` makes shaders that count accesses past the end of a buffer. Compiled pipelines are kept in `native/bin/shaders12.cache`.
+- OpenGL works the same way: `native/beach/gl.cpp` with `opengl::on`, and `tools/opengl/translate.py`, which uses the first step of the DirectX one and ends in SPIR-V for OpenGL 4.6. There an address is a place in one big buffer (the heap), so a shader needs only a few bindings; blocks that the processor writes have bindings of their own (`opengl::Places`). A new one of those needs a line in both files. `Globals` and `Planet` are uniform blocks, laid out anew by the table `gl_layout.inc`.
+- The OpenGL shaders are compiled with `-O0` on purpose: with everything inlined, NVIDIA's compiler refuses `surface.frag` ("too many instructions"). The compiled programs are kept in `native/bin/shadersgl.cache`.
+- Measured on an RTX 3050 over fields: the same picture in 13.6 ms with Vulkan, 16.0 with DirectX 12, 26 with OpenGL. NVIDIA's OpenGL compiler makes `surface.frag` three times as slow (17.5 ms instead of 5.8), with as many pixels shaded. Tried without gain: marking buffers read-only, constant arrays in a uniform block, a lighter spirv-opt, GLSL instead of SPIR-V (slower still), everything inlined (refused).
+
+## Shader packs
+
+- `native/beach/pack/` runs packs made for Iris and OptiFine. The engine draws its world without light into the pack's buffers (`shaders/pack.glsl`, the `PACK` variants of the drawing shaders), then the pack's own passes light it. `translate.h` turns the pack's GLSL into Vulkan's, `run.h` makes the pictures and passes, `src/shader_pack.h` holds the choice and the folder.
+- `sqrt`, `pow`, `acos` and the like are made safe for numbers a little out of range: SEUS turned its filters into NaN grain without that.
+- `ATOMICS_PACK=<zip>` and `ATOMICS_PACK_PROFILE` choose one in tests. No pack, and no changed copy of one, belongs in this repository.
+
+## Tried and dropped
+
+- Occlusion culling of trees and land with a depth pyramid of the last frame: 0 to 2 % on an RTX 3050, not worth its passes. What Sodium and Distant Horizons are known for (draws made up by the card, culling by view and by hills, rings of detail) the engine already has.

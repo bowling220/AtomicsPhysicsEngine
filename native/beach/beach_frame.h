@@ -5,6 +5,7 @@
 
 inline void Beach::record(VkCommandBuffer v, Globals g, double dt) {
   builder->take();
+  if (packBuilder) packBuilder->take();
   Now now{ g, dt, slot() };
   names.clear();
   bringWindow(now);
@@ -41,6 +42,13 @@ inline void Beach::record(VkCommandBuffer v, Globals g, double dt) {
   // the copies
   viewing = true;
   prepareDrawing(v, now);
+  if (packed) {
+    drawPacked(v, now);
+    vkCmdEndRendering(v);
+    vk->stamp(v);
+    finish(v, now);
+    return;
+  }
   vk->beginDraw(v);
   if (inside.on) drawInside(v);
   else if (inCave) drawCave(v);
@@ -211,8 +219,15 @@ inline void Beach::setAddresses(Globals& g) const {
 
 // the first frame: buffers that have to start empty, and what the program loaded
 inline void Beach::loadOnce(VkCommandBuffer c) {
-  if (loaded) return;
+  if (loaded) {
+    if (!newLetters) return;
+    newLetters = false;
+    vk::copy(c, fontStage, FONT);
+    vk::barrier(c, { vk::TRANSFER, vk::COPY_WRITE }, { vk::ALL_STAGES, vk::SHADER_READ });
+    return;
+  }
   loaded = true;
+  newLetters = false;
   // Vulkan does not say what is in new memory. NVIDIA hands it out empty, but nothing here may count on that
   for (const vk::Buffer* x : gpuOnly()) vk::clear(c, *x);
   vk::copy(c, fontStage, FONT);
@@ -545,10 +560,17 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
     use(rainDraw);
     vkCmdDraw(c, 6, (uint32_t)g.drift[3], 0, 0);
   }
-  // sparks, dust, smoke and fire: they end softly where the scene behind them begins
   vk->passed(c);
-  vk->passing(c, "drawing gas and sparks");
   vk->beginOver(c);
+  drawOver(c, now);
+}
+
+// sparks, dust, smoke and fire: they end softly where the scene behind them begins
+inline void Beach::drawOver(VkCommandBuffer c, const Now& now) {
+  const Globals& g = now.g;
+  const bool under = !planet::voxel() && live() && liveFrames > 4 && g.cam.y < stateAt(1)[1];
+  auto use = [&](const VkPipeline* p) { vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p[under] ? p[under] : p[0]); };
+  vk->passing(c, "drawing gas and sparks");
   if (live()) {
     use(partDraw);
     constants(c, push(0));
@@ -568,6 +590,48 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
     vkCmdDraw(c, 6, (uint32_t)g.powN[1], 0, 0);
   }
   vk->passed(c);
+}
+
+// the same world for a shader pack: first what it is and how it lies, then the pack's own passes make the light, the sky and the
+// water of it
+inline void Beach::drawPacked(VkCommandBuffer c, const Now& now) {
+  auto use = [&](VkPipeline p) { vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p); };
+  vk->passing(c, "drawing for the shader pack");
+  pack->begin(c);
+  constants(c, push(0));
+  if (live()) {
+    use(packDraw.body);
+    vkCmdDrawIndirect(c, DRW.b, 0, ROCKS, 16);
+  }
+  if (profile) vk->stamp(c);
+  if (treesNear())
+    for (VkPipeline p : { packDraw.treeCover, packDraw.tree }) {
+      use(p);
+      vkCmdBindIndexBuffer(c, TDR.b, 4096, VK_INDEX_TYPE_UINT32);
+      vkCmdDrawIndexedIndirect(c, TDR.b, 0, 120, 20);
+    }
+  if (pg.propN[0]) {
+    use(packDraw.prop);
+    vkCmdDraw(c, 36, pg.propN[0], 0, 0);
+  }
+  drawGear(c, packDraw.gear);
+  if (profile) vk->stamp(c);
+  if (planet::voxel()) {
+    use(pg.alt > 5200 ? packDraw.voxFar : packDraw.vox);
+    vkCmdDraw(c, 3, 1, 0, 0);
+  } else {
+    const uint32_t rings_ = ringCount(), close = std::min(closeRings(), rings_);
+    use(packDraw.surface);
+    if (close) vkCmdDraw(c, 2 * (SEG + 1), close, 0, 0);
+    use(packDraw.surfFar);
+    if (close < rings_) vkCmdDraw(c, 2 * (SEG + 1), rings_ - close, 0, close);
+  }
+  if (profile) vk->stamp(c);
+  vk->passed(c);
+  pack->run(c, now.g, now.dt, packAt.height, packAt.cold);
+  if (profile) vk->stamp(c);
+  vk->beginOver(c, false);
+  drawOver(c, now);
 }
 
 inline void Beach::drawInside(VkCommandBuffer c) {
@@ -602,9 +666,10 @@ inline void Beach::bringCave(VkCommandBuffer c) {
 }
 
 // what stands, lies, flies and what you hold. The things in your hands come last and are never inside a wall (gear.vert)
-inline void Beach::drawGear(VkCommandBuffer c) {
-  if (!things || !gearDraw || !(only & 2)) return;
-  vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, gearDraw);
+inline void Beach::drawGear(VkCommandBuffer c, VkPipeline p) {
+  if (!p) p = gearDraw;
+  if (!things || !p || !(only & 2)) return;
+  vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
   if (things > thingsHeld) vkCmdDraw(c, 36, things - thingsHeld, 0, thingsHeld);
   if (thingsHeld) {
     constants(c, push(1));

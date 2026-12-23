@@ -228,6 +228,17 @@ std::string testMenu(void (*pump)()) {
       run(3);
       pic(L"page" + std::to_wstring(menuPage));
     }
+    if (wcsstr(GetCommandLineW(), L" pages")) {  // these only, and one of the survival game
+      G.setMenu(false);
+      G.mode(true);
+      run(60);
+      menuPage = S::POWERPAGE;
+      G.setMenu(true);
+      run(5);
+      pic(L"survival");
+      G.setMenu(false);
+      return log;
+    }
     in.hit[VK_ESCAPE] = true;
     run(1);
     log += !menuOpen && !wantMenu ? "Esc closes it ok\n" : "Esc closes it FAILED\n";
@@ -361,8 +372,8 @@ std::string testMenu(void (*pump)()) {
   run(40);
   int got = 0;
   for (int k = 0; k < 60 && !got; k++) {
-    ui.mx = int(ctx.size.width * (0.25 + 0.5 * (k % 10) / 10));
-    ui.my = int(ctx.size.height * (0.5 + 0.06 * (k / 10)));
+    ui.px = int(ctx.size.width * (0.25 + 0.5 * (k % 10) / 10));
+    ui.py = int(ctx.size.height * (0.5 + 0.06 * (k / 10)));
     ui.mDown = ui.mPressed = true;
     run(1);
     if (G.cloudHeld >= 0) got = k + 1;
@@ -374,8 +385,8 @@ std::string testMenu(void (*pump)()) {
   if (got) {
     pic(L"drag0");
     for (int k = 0; k < 40; k++) {
-      ui.mx += 6;
-      ui.my += 3;
+      ui.px += 6;
+      ui.py += 3;
       run(1);
     }
     run(20);
@@ -751,8 +762,8 @@ std::string testForce(void (*pump)()) {
     G.setEdit(true);
     G.place = Game::PULL;
     G.brush = 0.6f;
-    ui.mx = ctx.size.width / 2;
-    ui.my = ctx.size.height * 6 / 10;
+    ui.px = ctx.size.width / 2;
+    ui.py = ctx.size.height * 6 / 10;
     run(5);
     const float* hit = G.beach.stateAt(0);
     const float h0 = hit[1];
@@ -760,20 +771,20 @@ std::string testForce(void (*pump)()) {
     run(2);
     const bool took = G.pulling;
     for (int i = 0; i < 60; i++) {
-      ui.my -= 4;
+      ui.py -= 4;
       run(1);
     }
     run(20);
     const float up = G.beach.stateAt(0)[1] - h0;
     pic(L"pull_up");
     for (int i = 0; i < 60; i++) {
-      ui.mx += 5;
+      ui.px += 5;
       run(1);
     }
     run(20);
     pic(L"pull_side");
     for (int i = 0; i < 70; i++) {
-      ui.my += 6;
+      ui.py += 6;
       run(1);
     }
     run(20);
@@ -809,16 +820,16 @@ std::string testForce(void (*pump)()) {
     say("Alt frees the mouse", in.loose);
     auto toPix = [&](Vec3 e) {
       const float t = G.tan_(), a = (float)ctx.size.width / ctx.size.height;
-      ui.mx = int((e.x / (t * a * e.z) + 1) * 0.5f * ctx.size.width);
-      ui.my = int((1 - e.y / (t * e.z)) * 0.5f * ctx.size.height);
+      ui.px = int((e.x / (t * a * e.z) + 1) * 0.5f * ctx.size.width);
+      ui.py = int((1 - e.y / (t * e.z)) * 0.5f * ctx.size.height);
     };
     Vec3 c{ G.orbBase * 0.5f, -0.16f, G.endA.z };
     toPix(c);
     ui.mDown = ui.mPressed = true;
     run(2);
     for (int i = 0; i < 40; i++) {
-      ui.mx += 8;
-      ui.my -= 3;
+      ui.px += 8;
+      ui.py -= 3;
       run(1);
       if (i == 12) pic(L"orb_1");
     }
@@ -833,8 +844,8 @@ std::string testForce(void (*pump)()) {
     ui.mDown = ui.mPressed = true;
     run(2);
     for (int i = 0; i < 50; i++) {
-      ui.mx -= 9;
-      ui.my += 1;
+      ui.px -= 9;
+      ui.py += 1;
       run(1);
     }
     run(30);

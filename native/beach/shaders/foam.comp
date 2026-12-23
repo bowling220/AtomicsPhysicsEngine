@@ -61,6 +61,8 @@ void main() {
           div = (beside(c + X, top, u).x - beside(c - X, top, u).x + beside(c + Z, top, u).y - beside(c - Z, top, u).y) /
                 (2.0 * DX);
     float make = 7.0 * smoothstep(1.0, 4.5, -div) + 0.10 * smoothstep(0.14, 0.02, h) * smoothstep(0.5, 1.6, length(u));
+    // where the window's water is pulled towards the formula's it is squeezed too, but nothing breaks there
+    make *= smoothstep(1.0, 6.0, edgeOf((vec2(c) + 0.5) * DX));
     r.a += (1.0 - r.a) * (1.0 - exp(-make * pc.dt));
     r.a *= exp(-pc.dt / mix(2.6, 3.6, smoothstep(0.3, 0.03, h)));
     r.d += u.xyxy * pc.dt;
@@ -74,7 +76,7 @@ void main() {
   // at the edge of the window: what is drawn outside it
   {
     vec2 p = (vec2(c) + 0.5) * DX;
-    float k = 1.0 - edgeOf(p) / 2.0;
+    float k = 1.0 - edgeOf(p) / 5.0;
     if (k > 0.0) {
       vec3 dl = chartStep(p);
       Earth e = earthAt(dl, 4.0);

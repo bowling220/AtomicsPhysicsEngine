@@ -850,23 +850,19 @@ void Game::powerNumbers(Globals& g, float dt) {
 
 // ---- the page of the Esc menu (Tab opens it), and what the screen says about powers
 void Game::powerPage() {
-  const int bw = 100;
-  auto row = [&] {
-    ui.cx = ui.cx0();
-    ui.cy += ui.lineH + 8;
-  };
+  const int names = 96, bw = std::max(104, (ui.cw - names) / 4 - 8), step = ui.lineH + 18;
   const char* group = "";
   for (int i = 0; i < POWERS; i++) {
     if (strcmp(group, POWER[i].group)) {
-      if (i) row();
+      if (i) ui.cy += step + 6;
       group = POWER[i].group;
-      ui.cx = ui.cx0();
-      ui.text((float)ui.cx, ui.cy + 4.f, group, 0.62f, 0.78f, 0.84f);
-      ui.cx = ui.cx0() + 84;
-    } else if (ui.cx + bw > ui.cx0() + ui.cw) {
-      row();
-      ui.cx = ui.cx0() + 84;
+      ui.text((float)ui.cx0(), ui.cy + 6.f, group, UI::ACCENT);
+      ui.cx = ui.cx0() + names;
+    } else if (ui.cx + bw > ui.cx0() + ui.cw + 8) {
+      ui.cy += step;
+      ui.cx = ui.cx0() + names;
     }
+    if (ui.over((float)ui.cx, (float)ui.cy, (float)bw, ui.lineH + 11.f)) ui.tip = POWER[i].what;
     if (ui.button(POWER[i].name, i == power, bw)) {
       power = i;
       picked = 6;
@@ -874,11 +870,11 @@ void Game::powerPage() {
       return;
     }
   }
-  row();
-  ui.cy += 4;
-  ui.label(POWER[power].what);
-  ui.label("Click one to take it. Y or the middle mouse button uses it. O and I: next and last.");
-  ui.label("L: laser eyes   J: blow up what is in the sky   Tab: this list");
+  ui.cx = ui.cx0();
+  ui.cy += step + 8;
+  ui.words(
+      "Click one to take it. Y or the middle mouse button uses it, O and I go to the next and the last, Tab opens this list. "
+      "L: laser eyes. J: blow up what is in the sky.");
 }
 
 void Game::powerPanels(int w, int h) {

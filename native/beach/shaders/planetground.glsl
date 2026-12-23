@@ -945,7 +945,7 @@ Sea seaAt(vec3 dl, Earth land, float foot) {
   }
   if (open < 1.0) {
     // near a coast the crests follow the depth: the phase is the time a wave needs from here to the beach
-    float sq = sqrt(dd / G), n = planetNoise(O_BROAD, dl).x + 0.35 * planetNoise(O_FINE, dl).x, gl = length(slope);
+    float sq = sqrt(dd / G), fine = planetNoise(O_FINE, dl).x, n = planetNoise(O_BROAD, dl).x + 0.35 * fine, gl = length(slope);
     vec2 up = gl > 1e-4 ? slope / gl : vec2(0.0);
     float A0 = (1.0 - open) * w * min(1.0, 1.15 * max(d, 0.0)), tau = 20.0 * sq;
     float sets = 0.92 + 0.24 * sin(0.135 * (pc.t + tau) + 2.0 * n), big = 0.0;
@@ -965,7 +965,8 @@ Sea seaAt(vec3 dl, Earth land, float foot) {
       o.v += a * sqrt(G / dd) * up;
     }
     float surf = smoothstep(1.7, 0.8, d) * smoothstep(-0.02, 0.10, d);
-    o.foam = surf * smoothstep(0.02, 0.22, big * sets * w) + 0.55 * smoothstep(0.34, 0.08, d) * smoothstep(-0.04, 0.03, d);
+    // a breaker does not foam alike along all of its crest
+    o.foam = surf * smoothstep(0.06, 0.26, big * sets * w) * (0.30 + 0.70 * smoothstep(-0.30, 0.25, fine)) + 0.55 * smoothstep(0.34, 0.08, d) * smoothstep(-0.04, 0.03, d);
   }
   // white caps
   float blow = smoothstep(8.0, 20.0, pc.g.wind.z);

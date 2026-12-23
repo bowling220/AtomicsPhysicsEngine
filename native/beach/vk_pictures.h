@@ -144,7 +144,7 @@ private:
                             FROM = VK_IMAGE_USAGE_TRANSFER_SRC_BIT, TO = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     VkExtent2D scene = size;
     if (big != 1) scene = { uint32_t(size.width * big + 2), uint32_t(size.height * big + 2) };
-    resolved = picture(COLOR, scene, DRAW | FROM | SAMPLE, CA);
+    resolved = picture(COLOR, scene, DRAW | FROM | TO | SAMPLE, CA);
     veil = picture(VEIL, scene, DRAW | SAMPLE, CA);
     depthOne = picture(DEPTH, scene, DEPTHS | SAMPLE, DA);
     for (auto& x : hist) x = picture(VK_FORMAT_R16G16B16A16_SFLOAT, size, TO | SAMPLE | STORE, CA);

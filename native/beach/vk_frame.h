@@ -50,7 +50,8 @@ struct Context : Pictures {
     openDevice(hi, hw, validate);
     loadMade();
     takeQueues();
-    startDlss();
+    if (!realVulkan()) dlss.why = "it needs Vulkan";
+    else startDlss();
     startFlight();
     makeLayouts();
     makeFrames();
@@ -111,9 +112,9 @@ struct Context : Pictures {
   }
 
   // from here on only what one can see through, with the depth of everything else to read (Look::over)
-  void beginOver(VkCommandBuffer c) {
+  void beginOver(VkCommandBuffer c, bool open = true) {  // open: the scene is still being drawn
     const VkPipelineStageFlags2 FS = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    vkCmdEndRendering(c);
+    if (open) vkCmdEndRendering(c);
     barrier(c, depthOne.i, { DEPTH_TARGET, EARLY_DEPTH | LATE_DEPTH, DEPTH_WRITE }, { SAMPLED, FS, SHADER_READ },
             VK_IMAGE_ASPECT_DEPTH_BIT);
     barrier(c, resolved.i, { COLOUR_TARGET, COLOUR_OUT, COLOUR_WRITE },
@@ -230,6 +231,30 @@ struct Context : Pictures {
     return v;
   }
 
+  static VkRenderingAttachmentInfo attachment(VkImageView v, VkImageLayout l, VkAttachmentLoadOp load) {
+    VkRenderingAttachmentInfo a{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
+    a.imageView = v;
+    a.imageLayout = l;
+    a.loadOp = load;
+    a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    return a;
+  }
+
+  static void beginRendering(VkCommandBuffer c, VkExtent2D area, const VkRenderingAttachmentInfo& colour,
+                             const VkRenderingAttachmentInfo* depth = nullptr, uint32_t colours = 1) {
+    VkRenderingInfo r{ VK_STRUCTURE_TYPE_RENDERING_INFO };
+    r.renderArea.extent = area;
+    r.layerCount = 1;
+    r.colorAttachmentCount = colours;  // that many from `colour` on
+    r.pColorAttachments = &colour;
+    r.pDepthAttachment = depth;
+    vkCmdBeginRendering(c, &r);
+    const VkViewport v{ 0, 0, (float)area.width, (float)area.height, 0, 1 };
+    const VkRect2D s{ {}, area };
+    vkCmdSetViewport(c, 0, 1, &v);
+    vkCmdSetScissor(c, 0, 1, &s);
+  }
+
 private:
   bool depthRead = false;  // beginOver was called in this frame
 
@@ -296,30 +321,6 @@ private:
     f.n = 0;
     if (f.simStampPool) vkResetQueryPool(dev, f.simStampPool, 0, STAMPS);
     f.ns = 0;
-  }
-
-  static VkRenderingAttachmentInfo attachment(VkImageView v, VkImageLayout l, VkAttachmentLoadOp load) {
-    VkRenderingAttachmentInfo a{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
-    a.imageView = v;
-    a.imageLayout = l;
-    a.loadOp = load;
-    a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    return a;
-  }
-
-  static void beginRendering(VkCommandBuffer c, VkExtent2D area, const VkRenderingAttachmentInfo& colour,
-                             const VkRenderingAttachmentInfo* depth = nullptr, uint32_t colours = 1) {
-    VkRenderingInfo r{ VK_STRUCTURE_TYPE_RENDERING_INFO };
-    r.renderArea.extent = area;
-    r.layerCount = 1;
-    r.colorAttachmentCount = colours;  // that many from `colour` on
-    r.pColorAttachments = &colour;
-    r.pDepthAttachment = depth;
-    vkCmdBeginRendering(c, &r);
-    const VkViewport v{ 0, 0, (float)area.width, (float)area.height, 0, 1 };
-    const VkRect2D s{ {}, area };
-    vkCmdSetViewport(c, 0, 1, &v);
-    vkCmdSetScissor(c, 0, 1, &s);
   }
 
   // makes `to` of the pictures plain, depthOne and motion. False: it cannot, so the engine's own upscaler has to

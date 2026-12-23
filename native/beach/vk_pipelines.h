@@ -25,11 +25,13 @@ struct Look {
   bool two = false;  // the vertex shader says where two pixels share a colour
   bool flat = false;  // straight onto the finished picture, without depth
   bool over = false;  // over the finished scene, whose depth the shader reads itself (beginOver)
+  bool pack = false;  // for a shader pack: colour without light, which way it faces, water before it (shaders/pack.glsl)
   int twice = 0;  // 1 lays down only depth, 2 colours only what lies at exactly that depth
 };
 
 struct Pipelines : Memory {
-  static constexpr VkFormat COLOR = VK_FORMAT_R8G8B8A8_UNORM, DEPTH = VK_FORMAT_D32_SFLOAT, VEIL = VK_FORMAT_R8_UNORM;
+  static constexpr VkFormat COLOR = VK_FORMAT_R8G8B8A8_UNORM, DEPTH = VK_FORMAT_D32_SFLOAT, VEIL = VK_FORMAT_R8_UNORM,
+                            WAY = VK_FORMAT_R16G16B16A16_SFLOAT;
 
   int32_t width = 768;  // constant 0 in every shader: cells along a side
 
@@ -93,10 +95,7 @@ struct Pipelines : Memory {
   std::mutex saving;
 
   static std::wstring madeFile() {
-    wchar_t p[MAX_PATH];
-    GetModuleFileNameW(nullptr, p, MAX_PATH);
-    std::wstring s = p;
-    return s.substr(0, s.find_last_of(L'\\') + 1) + L"shaders.cache";
+    return DataDir::get().cache + (dx12::on ? L"shaders12.cache" : opengl::on ? L"shadersgl.cache" : L"shaders.cache");
   }
 
   void loadMade() {
@@ -185,8 +184,8 @@ struct Pipelines : Memory {
       ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
     }
     VkPipelineColorBlendStateCreateInfo cb{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
-    const VkPipelineColorBlendAttachmentState both[2] = { ba, ba };
-    cb.attachmentCount = look.over ? 2 : 1;
+    const VkPipelineColorBlendAttachmentState both[3] = { ba, ba, ba };
+    cb.attachmentCount = look.pack ? 3 : look.over ? 2 : 1;
     cb.pAttachments = both;
     VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
     VkPipelineDynamicStateCreateInfo dy{ VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
@@ -194,7 +193,7 @@ struct Pipelines : Memory {
     dy.pDynamicStates = dyn;
 
     VkPipelineRenderingCreateInfo rc{ VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
-    const VkFormat into[2] = { COLOR, VEIL };
+    const VkFormat into[3] = { COLOR, look.pack ? WAY : VEIL, WAY };
     rc.colorAttachmentCount = cb.attachmentCount;
     rc.pColorAttachmentFormats = into;
     rc.depthAttachmentFormat = look.flat || look.over ? VK_FORMAT_UNDEFINED : DEPTH;
@@ -224,7 +223,6 @@ struct Pipelines : Memory {
     return p;
   }
 
-private:
   VkShaderModule module(Code code) {
     VkShaderModuleCreateInfo c{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
     c.codeSize = code.size_bytes();
@@ -242,6 +240,7 @@ private:
     return m;
   }
 
+private:
   static VkPipelineShaderStageCreateInfo stage(VkShaderStageFlagBits s, VkShaderModule m, const VkSpecializationInfo& constants) {
     return { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, s, m, "main", &constants };
   }

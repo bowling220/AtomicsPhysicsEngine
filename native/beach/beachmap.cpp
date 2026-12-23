@@ -34,8 +34,14 @@
 #include <unordered_map>
 #include <vector>
 #define VK_USE_PLATFORM_WIN32_KHR
+#include "../src/data_dir.h"
 #include <vulkan/vulkan.h>
 #include "beachmap.h"
+#include "dx12.h"
+#include "gl.h"
+#include "../src/graphics_api.h"
+#include "../src/shader_pack.h"
+#include "pack/pack.h"
 #include <functional>
 #include <deque>
 #pragma comment(lib, "user32.lib")
@@ -128,16 +134,50 @@ static void scanPc(const std::wstring& saves) {
   scan.begin(l);
 }
 
+// after a graphics API failed: the functions of Vulkan are bound for good, so the next one needs a new process. Twice at most
+static void startAnew() {
+  const std::wstring c = GetCommandLineW();
+  if (c.find(L"--again2") != std::wstring::npos) return;
+  wchar_t exe[MAX_PATH];
+  GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  std::wstring line = L"\"" + std::wstring(exe) + (c.find(L"--again") != std::wstring::npos ? L"\" --again2" : L"\" --again");
+  STARTUPINFOW s{ sizeof s };
+  PROCESS_INFORMATION p{};
+  if (CreateProcessW(exe, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &s, &p)) ExitProcess(0);
+}
+
 static bool startContext(HWND engineWindow, const std::wstring& docsDir, bool test, std::string& err) {
   parent = engineWindow;
   docs = docsDir;
   testing = test;
   wantMenu = false;
   if (!started) {
-    if (!LoadLibraryW(L"vulkan-1.dll")) {
-      err = "This game needs Vulkan: install a current graphics driver.";
-      return false;
+    // Vulkan, DirectX 12 or OpenGL. Tests take Vulkan unless they are told otherwise, and leave no note
+    auto& api = graphics::choice;
+    if (!test) {
+      api.load(docsDir + L"\\..\\saves");
+      if (shaderpack::choice.file.empty()) shaderpack::choice.load(docsDir + L"\\..\\saves");
     }
+    static const dx12::Name NAMES[] = {
+#include "shader_names.inc"
+      {}
+    };
+    dx12::names = NAMES;
+    dx12::planetAt = offsetof(Globals, PLN);
+    opengl::at = { offsetof(Globals, PLN),  offsetof(Globals, UIV),  offsetof(Globals, ST),
+                   offsetof(Globals, GEAR), offsetof(Globals, OUTP), offsetof(Globals, INP) };
+    const int with = api.decide(graphics::fromCommandLine());
+    dx12::on = with == graphics::DX12;
+    opengl::on = with == graphics::OPENGL;
+    if (realVulkan() && !LoadLibraryW(L"vulkan-1.dll")) {
+      if (api.want == graphics::VULKAN) {
+        err = "There is no Vulkan on this PC. Settings, Picture: choose DirectX 12 or OpenGL, or install a current graphics driver.";
+        return false;
+      }
+      api.found = api.now = graphics::DX12;
+      dx12::on = true;
+    }
+    api.begin(api.now);
     HINSTANCE hi = GetModuleHandleW(nullptr);
     static bool reg = false;
     if (!reg) {
@@ -160,7 +200,9 @@ static bool startContext(HWND engineWindow, const std::wstring& docsDir, bool te
     try {
       ctx.init(hi, hwnd, getenv("ATOMICS_CHECK") != nullptr, false);
     } catch (const std::exception& e) {
-      err = std::string("Vulkan could not start: ") + e.what();
+      err = std::string(graphics::NAME[api.now]) + " could not start: " + e.what();
+      api.failed(api.now);
+      if (!test && !api.want) startAnew();
       DestroyWindow(hwnd);
       hwnd = nullptr;
       return false;
@@ -179,6 +221,7 @@ static bool startContext(HWND engineWindow, const std::wstring& docsDir, bool te
       if (picture.mode) set_.v[Settings::SCALE] = Picture::SIZE[picture.mode];
       set_.load(saves + L"\\settings.txt");
       scanPc(saves);
+      if (!api.news.empty()) scan.say(api.news, 14);
     }
   }
   return true;
@@ -209,6 +252,7 @@ void closing() { quit = true; }
 
 void end() {
   if (started) ctx.saveMade();
+  graphics::choice.good();
   fflush(nullptr);
   TerminateProcess(GetCurrentProcess(), 0);
 }
@@ -275,7 +319,8 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool chang
       CreateDirectoryW(saves.c_str(), nullptr);
       if (!test)
         g->W.load(saves + L"\\planet_5_5f3759df.bin" /* the number goes up when the land changes its shape: what was dug in the old land does not fit the new one */);
-      if (!test) g->beach.cells = Settings::cellsFor(set_[Settings::AREA]);
+      if (!test)
+        g->beach.cells = dx12::on ? 768 : Settings::cellsFor(set_[Settings::AREA]); /* the other shaders are made for 768 */
       else if (wcsstr(GetCommandLineW(), L" tour") &&
                (!wcsstr(GetCommandLineW(), L" draft") || wcsstr(GetCommandLineW(), L" wide")))
         g->beach.cells = 1536; /* the widest piece of ground there is */
@@ -284,12 +329,19 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool chang
       g->beach.allAtOnce = test && !wcsstr(GetCommandLineW(), L" begin");
       g->beach.init(ctx); /* the tests keep 768 */
       HDC dc = GetDC(hwnd);
+      ui.scale = UI::scaleFor(ctx.box.width, ctx.box.height, set_[Settings::UISIZE]);
       g->beach.letters(ui.raster(dc));
       ReleaseDC(hwnd, dc);
       g->beach.makePlants();
       made = g;
     } catch (const std::exception& e) {
       err = std::string("The planet could not start: ") + e.what();
+      auto& api = graphics::choice;
+      if (err.find("VkResult -2") != std::string::npos && !test) {  // too little memory on the card: it is not the API's fault
+        set_.preset(0);
+        set_.save();
+      } else api.failed(api.now);
+      if (!test && !api.want) startAnew();
       return false;
     }
   }
@@ -302,6 +354,7 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool chang
 static void fitQuality(double dt) {
   // the window is of another size now
   const uint64_t px = (uint64_t)ctx.size.width * ctx.size.height;
+  if (!px) return;  // minimised
   if (!scan.on && set_.on(Settings::AUTOPICK) && scan.level >= 0 && (px > scan.area * 1.25 || px < scan.area * 0.75))
     scan.begin(scan.level);
   if (const int l = scan.tick(dt, ctx.gpuMs(), px); l >= 0) {
@@ -470,6 +523,9 @@ bool frame() {
   game->frame(dt);
   n++;
   if (!testing && !menuOpen && !game->cine && game->beach.builder->finished()) fitQuality(dt);
+  // it runs: all shaders are there, and the card has drawn with them for a while
+  static int held = 0;
+  if (game->beach.builder->finished() && ++held == 600) graphics::choice.good();
   if (const float cap = framesWanted(); cap > 0) {
     const double till = t + 1.0 / cap;
     while (true) {
@@ -482,8 +538,8 @@ bool frame() {
   if (t - shown > 0.5) {
     char b[160];
     game->fps = n / (t - shown);
-    snprintf(b, sizeof b, "AtomicsVoxelEngine - %s   %.0f fps   simulation %.1f ms   drawing %.1f ms", "The Planet",
-             n / (t - shown), ctx.ms[1], ctx.ms[3]);
+    snprintf(b, sizeof b, "AtomicsVoxelEngine - %s   %.0f fps   simulation %.1f ms   drawing %.1f ms",
+             graphics::NAME[graphics::choice.now], n / (t - shown), ctx.ms[1], ctx.ms[3]);
     SetWindowTextA(parent, b);
     shown = t;
     n = 0;
@@ -501,6 +557,7 @@ bool frame() {
 #include "things_test.inc"
 #include "gas_test.inc"
 #include "sea_test.inc"
+#include "cove_test.inc"
 #include "plants_test.inc"
 #include "dive_test.inc"
 #include "menu_test.inc"

@@ -1,5 +1,11 @@
 // Reading the world for drawing: inside the window from the simulation, outside it from the formulas.
 #include "common.glsl"
+#ifdef PACK
+#include "pack.glsl"
+#else
+#define packSeen(N, sun, kind)
+#define packLit(N, sun)
+#endif
 
 vec4 bil(V4 b, vec2 p) {
   vec2 q = p / DX - 0.5;
@@ -56,9 +62,13 @@ vec4 sandAt(vec2 p) {  // height, slope x, slope z, wetness
   }
 }
 
+// Near its edge the window's sea turns into the formula's, over this many metres. Both follow the same swell, but the one breaks
+// where it likes: a short way from one to the other shows as a cut through every breaker
+const float SEAM = 6.0;
+
 vec4 waterAt(vec2 p, float b) {  // depth, surface slope x, slope z, speed
   {
-    float in_ = inWin(p) ? clamp(edgeOf(p) / 1.5, 0.0, 1.0) : 0.0;
+    float in_ = inWin(p) ? smoothstep(0.0, b < SEA() + 1.0 ? SEAM : 1.5, edgeOf(p)) : 0.0;
     vec4 o = vec4(0.0);
     if (in_ < 1.0) {
       Sea s = seaHere(p);
@@ -90,16 +100,28 @@ vec3 dome(V4 T, int W, int H, vec3 d) {  // a table over the sky: direction roun
 vec3 skyAt(vec3 d) { return dome(pc.g.SKY, SKW, SKH, d); }
 
 // with clouds, from a table made once a frame: for reflections
+#ifdef PACK
+vec3 skyR(vec3 d) { return vec3(0.35); }
+#else
 vec3 skyR(vec3 d) { return dome(pc.g.SKC, SCW, SCH, d); }
+#endif
 
 // without lightning, for what is kept over several frames
 vec3 ambient0() { return pc.g.SKY.d[SKW * SKH].rgb; }
 
+#ifdef PACK
+vec3 ambient() { return vec3(PI); }
+#else
 vec3 ambient() { return ambient0() + vec3(0.80, 0.95, 1.30) * 0.8 * pc.g.weather.w + vec3(1.0, 0.82, 0.62) * pc.g.gone.z; }
+#endif
 
 float cloudy = 1.0;  // what the clouds let through of it at the place being drawn
 
+#ifdef PACK
+vec3 sunlight() { return vec3(0.0); }
+#else
 vec3 sunlight() { return pc.g.SKY.d[SKW * SKH + 1].rgb * cloudy; }
+#endif
 
 // ---- the planet's air: a thin shell, worked out along each ray. The same sums make the sky, the haze over a far coast and the
 // blue rim seen from space, so one always runs into the other.
