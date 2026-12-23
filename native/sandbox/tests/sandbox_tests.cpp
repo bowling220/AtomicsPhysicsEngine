@@ -1,4 +1,4 @@
-// Standalone console tests for the headless sandbox module (PR 1 and PR 2).
+// Standalone console tests for the headless sandbox module (PR 1, PR 2 and PR 3).
 // No engine, GPU, window or file access. Exit code 0 means all checks passed.
 #include <cmath>
 #include <cstdio>
@@ -6,8 +6,10 @@
 #include "adapter.h"
 #include "edit_store.h"
 #include "interaction.h"
+#include "inventory.h"
 #include "material.h"
 #include "raycast.h"
+#include "recipes.h"
 
 namespace {
 
@@ -61,6 +63,14 @@ sandbox::PlanetAnchor offsetGround(const sandbox::WorldAdapter& world, const san
   sandbox::PlanetAnchor a = world.anchorAt(chart, local.x + dx, local.z + dz, 0);
   a.height = world.groundHeight(a);
   return a;
+}
+
+uint32_t itemCount(const std::vector<sandbox::RecipeItem>& items, sandbox::Material material) {
+  uint32_t total = 0;
+  for (const sandbox::RecipeItem& item : items) {
+    if (item.material == material) total += item.count;
+  }
+  return total;
 }
 
 struct Probe {
@@ -389,6 +399,220 @@ void testPlaceAndHarvest() {
   check(store.bulkCount() == 0, "harvest removes the placed record from the store");
 }
 
+void testInventoryStacks() {
+  using namespace sandbox;
+  Inventory inv;
+  check(inv.slotCount() == InventorySlots && InventorySlots == 36, "inventory has 36 slots");
+  check(inv.selected() == 0, "first hotbar slot is selected by default");
+  bool allEmpty = true;
+  for (int i = 0; i < inv.slotCount(); i++) allEmpty = allEmpty && inv.stack(i).empty();
+  check(allEmpty, "new inventory is empty");
+
+  check(inv.add(Material::Sand, 10) == 0, "add sand with no leftover");
+  check(inv.stack(0).material == Material::Sand && inv.stack(0).count == 10, "sand goes into the first slot");
+  check(inv.add(Material::Sand, 50) == 0 && inv.stack(0).count == 60, "sand merges into the existing stack");
+  check(inv.add(Material::Sand, 10) == 0, "add sand past the stack limit");
+  check(inv.stack(0).count == MaxStack && inv.stack(1).material == Material::Sand && inv.stack(1).count == 6,
+        "stack stops at the limit and the rest starts a new stack");
+  check(inv.count(Material::Sand) == 70, "count sums all sand stacks");
+  check(inv.add(Material::Dirt, 3) == 0 && inv.stack(2).material == Material::Dirt && inv.stack(2).count == 3,
+        "a new material does not merge with sand");
+  check(inv.add(Material::None, 5) == 5, "none material is not added");
+  check(inv.add(Material::Sand, 0) == 0 && inv.count(Material::Sand) == 70, "zero count adds nothing");
+
+  Inventory limit;
+  check(limit.add(Material::Gravel, MaxStack * 2 + 2) == 0, "add more than two stacks");
+  check(limit.stack(0).count == MaxStack && limit.stack(1).count == MaxStack && limit.stack(2).count == 2,
+        "stacks fill up to the limit in order");
+  Inventory full;
+  const uint32_t cap = static_cast<uint32_t>(MaxStack) * static_cast<uint32_t>(InventorySlots);
+  check(full.add(Material::Dirt, cap + 5) == 5, "extra items are returned when the inventory is full");
+  check(full.count(Material::Dirt) == cap, "full inventory keeps exactly the capacity");
+  check(full.add(Material::Sand, 1) == 1, "no room for another material in a full inventory");
+
+  Inventory split;
+  split.add(Material::Dirt, 30);
+  check(split.split(0, 10) == 1, "split puts the new stack in the first empty slot");
+  check(split.stack(0).count == 20 && split.stack(1).material == Material::Dirt && split.stack(1).count == 10,
+        "split keeps part in the first stack and puts the rest in the new stack");
+  check(split.split(0, 0) == -1, "split with zero count is rejected");
+  check(split.split(0, 20) == -1, "split of the whole stack is rejected");
+  check(split.split(0, 25) == -1, "split above the stack count is rejected");
+  check(split.split(3, 1) == -1, "split from an empty slot is rejected");
+  check(split.split(-1, 1) == -1, "split from a bad slot is rejected");
+  check(split.split(0, 5) == 2, "second split uses the next empty slot");
+  check(split.count(Material::Dirt) == 30, "split keeps the total count");
+  Inventory splitFull;
+  splitFull.add(Material::Dirt, cap);
+  check(splitFull.split(0, 1) == -1, "split fails when there is no empty slot");
+
+  Inventory rem;
+  rem.add(Material::Gravel, 80);
+  check(rem.stack(0).count == MaxStack && rem.stack(1).count == 16, "gravel fills two stacks");
+  check(!rem.remove(Material::Gravel, 81) && rem.count(Material::Gravel) == 80 && rem.stack(0).count == MaxStack,
+        "remove of more than held is rejected and changes nothing");
+  check(!rem.remove(Material::Sand, 1) && rem.count(Material::Sand) == 0, "remove of another material is rejected");
+  check(rem.remove(Material::Gravel, 20) && rem.stack(0).count == 44 && rem.stack(1).count == 16,
+        "remove takes items from the first stack first");
+  check(rem.remove(Material::Gravel, 44) && rem.stack(0).empty() && rem.stack(1).count == 16,
+        "remove empties a stack when it takes all items");
+  check(rem.remove(Material::Gravel, 16) && rem.count(Material::Gravel) == 0, "remove takes items from later stacks");
+  check(!rem.remove(Material::None, 1), "remove of none material is rejected");
+}
+
+void testHotbarSelection() {
+  using namespace sandbox;
+  Inventory inv;
+  check(inv.selected() == 0 && inv.selectedStack().empty(), "hotbar starts on an empty slot 0");
+  check(inv.hotbarStack(HotbarSlots - 1).empty() && inv.hotbarStack(HotbarSlots).empty(), "hotbar has 9 slots");
+
+  inv.add(Material::Sand, MaxStack);           // slot 0
+  inv.add(Material::Dirt, MaxStack);           // slot 1
+  inv.add(Material::Gravel, MaxStack);         // slot 2
+  inv.add(Material::StoneShard, MaxStack);     // slot 3
+  inv.add(Material::Water, MaxStack);          // slot 4
+  inv.add(Material::Wood, MaxStack);           // slot 5
+  inv.add(Material::Sand, 1);                  // slot 6
+  inv.add(Material::Dirt, 1);                  // slot 7
+  inv.add(Material::Gravel, 1);                // slot 8
+  inv.add(Material::StoneShard, 1);            // slot 9
+
+  check(inv.select(0) && inv.selectedStack().material == Material::Sand, "selected stack follows slot 0");
+  check(inv.select(4) && inv.selected() == 4 && inv.selectedStack().material == Material::Water,
+        "selecting a hotbar slot shows its stack");
+  check(inv.select(8) && inv.selectedStack().material == Material::Gravel && inv.selectedStack().count == 1,
+        "last hotbar slot 8 can be selected");
+  check(!inv.select(HotbarSlots) && inv.selected() == 8, "slot 9 is outside the hotbar and changes nothing");
+  check(!inv.select(-1) && inv.selected() == 8, "negative hotbar index changes nothing");
+  check(inv.hotbarStack(HotbarSlots).empty(), "hotbarStack rejects a slot outside the hotbar");
+  check(inv.stack(InventorySlots).empty(), "stack rejects a slot outside the inventory");
+}
+
+void testRecipes() {
+  using namespace sandbox;
+  const Material mats[] = { Material::Sand, Material::Dirt, Material::Gravel, Material::StoneShard, Material::Water,
+                            Material::Wood };
+
+  RecipeBook book;
+  std::string err;
+  check(book.loadFromFile("recipes.txt", &err), "recipes.txt loads");
+  if (book.all().empty()) {
+    std::printf("recipe load error: %s\n", err.c_str());
+    return;
+  }
+  check(book.find("gravel_from_stone") != nullptr, "gravel_from_stone is in recipes.txt");
+  check(book.find("sand_from_gravel") != nullptr, "sand_from_gravel is in recipes.txt");
+  check(book.find("dirt_mix") != nullptr, "dirt_mix is in recipes.txt");
+  check(book.all().size() >= 3, "recipes.txt has the planned recipes");
+
+  bool allValid = true;
+  for (const Recipe& r : book.all()) {
+    if (r.id.empty() || r.inputs.empty() || r.outputs.empty()) allValid = false;
+    for (const RecipeItem& it : r.inputs) {
+      if (it.material == Material::None || it.count == 0) allValid = false;
+    }
+    for (const RecipeItem& it : r.outputs) {
+      if (it.material == Material::None || it.count == 0) allValid = false;
+    }
+  }
+  check(allValid, "every recipe has valid inputs and outputs");
+
+  // Every recipe in recipes.txt crafts from stocked inputs, consumes them and adds the outputs.
+  for (const Recipe& r : book.all()) {
+    Inventory inv;
+    bool stocked = true;
+    for (const RecipeItem& it : r.inputs) {
+      if (inv.add(it.material, it.count * 3) != 0) stocked = false;
+    }
+    check(stocked, "stock the inputs for a recipe");
+    uint32_t before[6] = {};
+    for (int i = 0; i < 6; i++) before[i] = inv.count(mats[i]);
+    const CraftResult cr = book.craft(r.id, inv);
+    check(cr.ok && cr.error == CraftError::None, "recipe crafts from stocked inputs");
+    bool countsOk = true;
+    for (int i = 0; i < 6; i++) {
+      const uint32_t expect = before[i] - itemCount(r.inputs, mats[i]) + itemCount(r.outputs, mats[i]);
+      if (inv.count(mats[i]) != expect) countsOk = false;
+    }
+    check(countsOk, "craft consumes the inputs and adds the outputs");
+  }
+
+  // Every recipe with exact input counts leaves nothing of the inputs and adds the outputs.
+  for (const Recipe& r : book.all()) {
+    Inventory inv;
+    for (const RecipeItem& it : r.inputs) inv.add(it.material, it.count);
+    check(book.canCraft(r.id, inv), "canCraft is true with exact inputs");
+    const CraftResult cr = book.craft(r.id, inv);
+    check(cr.ok, "recipe crafts with exact inputs");
+    bool consumed = true, made = true;
+    for (const RecipeItem& it : r.inputs) {
+      if (inv.count(it.material) != itemCount(r.outputs, it.material)) consumed = false;
+    }
+    for (const RecipeItem& it : r.outputs) {
+      if (inv.count(it.material) < it.count) made = false;
+    }
+    check(consumed, "exact inputs are consumed");
+    check(made, "outputs are added");
+  }
+
+  {
+    Inventory inv;
+    inv.add(Material::Dirt, 5);
+    const CraftResult cr = book.craft("gravel_from_stone", inv);
+    check(!cr.ok && cr.error == CraftError::MissingInputs, "craft without inputs fails cleanly");
+    check(inv.count(Material::Dirt) == 5 && inv.count(Material::Gravel) == 0 && inv.count(Material::StoneShard) == 0,
+          "failed craft changes nothing");
+    check(!book.canCraft("gravel_from_stone", inv), "canCraft is false without inputs");
+  }
+
+  {
+    Inventory inv;
+    const uint32_t fill = static_cast<uint32_t>((InventorySlots - 2) * MaxStack);
+    check(inv.add(Material::Sand, MaxStack) == 0 && inv.add(Material::Gravel, MaxStack) == 0 &&
+              inv.add(Material::Water, fill) == 0,
+          "inventory for the full-output check is ready");
+    check(book.canCraft("dirt_mix", inv), "canCraft is true when the inputs exist but there is no room");
+    const CraftResult cr = book.craft("dirt_mix", inv);
+    check(!cr.ok && cr.error == CraftError::OutputFull, "craft fails cleanly when outputs do not fit");
+    check(inv.count(Material::Sand) == MaxStack && inv.count(Material::Gravel) == MaxStack &&
+              inv.count(Material::Dirt) == 0 && inv.count(Material::Water) == fill,
+          "craft with no room changes nothing");
+  }
+
+  {
+    Inventory inv;
+    inv.add(Material::Sand, 7);
+    const CraftResult cr = book.craft("no_such_recipe", inv);
+    check(!cr.ok && cr.error == CraftError::UnknownRecipe, "unknown recipe fails cleanly");
+    check(inv.count(Material::Sand) == 7 && inv.count(Material::Dirt) == 0, "unknown recipe changes nothing");
+    check(!book.canCraft("no_such_recipe", inv), "unknown recipe cannot be crafted");
+    check(!book.craft("", inv).ok, "empty recipe id fails cleanly");
+    check(book.find("no_such_recipe") == nullptr, "unknown recipe is not found");
+  }
+
+  {
+    RecipeBook small;
+    check(small.loadFromText("# comment\r\n  mix :  1 sand + 2 dirt -> 3 gravel  # tail\r\n", &err) &&
+              small.all().size() == 1 && small.all()[0].id == "mix" && small.all()[0].inputs.size() == 2 &&
+              small.all()[0].outputs.size() == 1 && small.all()[0].outputs[0].material == Material::Gravel &&
+              small.all()[0].outputs[0].count == 3,
+          "parser handles comments, CRLF and extra spaces");
+    check(!small.loadFromText("broken: 1 sand 2 gravel", &err) && !err.empty(), "parser rejects a line without '->'");
+    check(!small.loadFromText("broken 1 sand -> 2 gravel", &err) && !err.empty(),
+          "parser rejects a line without ':'");
+    check(!small.loadFromText("bad: 1 mud -> 2 gravel", &err) && !err.empty(), "parser rejects an unknown material");
+    check(!small.loadFromText("bad: 0 sand -> 2 gravel", &err) && !err.empty(), "parser rejects a zero count");
+    check(!small.loadFromText("bad: 1 sand -> 0 gravel", &err) && !err.empty(), "parser rejects a zero output count");
+    check(!small.loadFromText("bad: -> 2 gravel", &err) && !err.empty(), "parser rejects missing inputs");
+    check(!small.loadFromText("bad: 1 sand ->", &err) && !err.empty(), "parser rejects missing outputs");
+    check(!small.loadFromText("mix: 1 sand -> 2 gravel\nmix: 1 dirt -> 2 sand\n", &err) && !err.empty(),
+          "parser rejects a duplicate recipe id");
+    check(!small.loadFromText("# only comments\n", &err) && !err.empty(), "parser rejects a text with no recipes");
+    check(small.all().size() == 1 && small.all()[0].id == "mix", "failed load keeps the old recipes");
+    check(!small.loadFromFile("no_such_recipes_file.txt", &err) && !err.empty(), "missing recipe file fails cleanly");
+  }
+}
+
 void testBulkStore() {
   using namespace sandbox;
   AnalyticAdapter world(0);
@@ -570,6 +794,9 @@ int main() {
   testRaycastNormalAndAdjacent();
   testHarvestGround();
   testPlaceAndHarvest();
+  testInventoryStacks();
+  testHotbarSelection();
+  testRecipes();
   testBulkStore();
   testLogStore();
   std::printf("sandbox tests: %d checks, %d failures\n", checks, failures);
