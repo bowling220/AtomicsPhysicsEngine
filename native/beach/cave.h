@@ -24,7 +24,7 @@ inline float dot(V a, V b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 inline float length(V a) { return std::sqrt(dot(a, a)); }
 
-enum Rock : uint8_t { LIMESTONE, BASALT, DIRT, GRAVEL, COAL, IRON, FLINT, CRYSTAL, MOSSY, ROCKS };
+enum Rock : uint8_t { LIMESTONE, BASALT, DIRT, GRAVEL, COAL, IRON, FLINT, CRYSTAL, MOSSY, COPPER, ROCKS };
 
 namespace detail {
 
