@@ -15,7 +15,7 @@ int mouthForm(float seed) { return int(seed) % 3; }
 
 // half the width of the opening, its height, how high and how broad the rock stands
 vec4 mouthSize(int form) {
-  return form == 0 ? vec4(2.6, 2.1, 3.7, 4.4) : form == 1 ? vec4(2.0, 3.3, 4.9, 4.4) : vec4(1.9, 2.0, 2.3, 4.2);
+  return form == 0 ? vec4(2.6, 2.1, 3.7, 4.4) : form == 1 ? vec4(2.0, 3.3, 4.9, 4.4) : vec4(1.9, 2.8, 2.7, 4.2);
 }
 
 // the floor of the passage
@@ -24,7 +24,7 @@ float mouthFloor(float z, int form, float slope) {
   // steps: the first at the ground in front, each a hand and a half lower than the last
   float top = 0.06 - slope * 3.8, u = (3.8 - z) * 1.5;
   if (u <= 0.0) return top;
-  return max(top - 0.40 * (floor(u) + min(fract(u) * 3.0, 1.0)), -2.5);
+  return max(top - 0.22 * (floor(u) + min(fract(u) * 3.0, 1.0)), -1.7);
 }
 
 // the air of the passage: under 0 inside it
@@ -64,8 +64,8 @@ float mouthRoots(vec3 p, vec4 S, float seed) {
   float border = min(p.x - cell * EVERY, (cell + 1.0) * EVERY - p.x) + 0.07;
   if (r.x < 0.4 || abs((cell + 0.5) * EVERY) > S.x * 0.95) return border;
   float len = 0.25 + 1.25 * r.y * r.y, down = top - p.y;
-  float x = (cell + 0.5) * EVERY + 0.07 * sin(down * 6.0 + r.z * 6.28), z = 0.92 + 0.10 * r.z + 0.09 * sin(down * 4.3 + r.y * 9.0);
-  float thick = (0.006 + 0.016 * r.z) * (1.0 - 0.7 * clamp(down / len, 0.0, 1.0));
+  float x = (cell + 0.5) * EVERY + 0.07 * sin(down * 6.0 + r.z * 6.28) + 0.04 * sin(down * 17.0 + r.x * 6.28), z = 0.92 + 0.10 * r.z + 0.09 * sin(down * 4.3 + r.y * 9.0);
+  float thick = (0.004 + 0.011 * r.z) * (1.0 - 0.7 * clamp(down / len, 0.0, 1.0));
   float d = length(vec3(p.x - x, max(max(-down, down - len), 0.0), p.z - z)) - thick;
   return min(d * 0.8, border);
 }
@@ -83,6 +83,12 @@ void lifeMouth(vec3 p, float seed, float pose) {
   d = mouthSmin(d, lifeEgg(vec3(abs(p.x), p.y, p.z) - vec3(ow + 1.28, 0.05 * H, -0.5 - 0.6 * r1.x),
                            vec3(1.72, H * (0.53 + 0.23 * r1.y), 1.95)), 0.5);
   d = mouthSmin(d, lifeEgg(p - vec3(1.8 * (r0.z - 0.5), 0.72 * H, -1.8), vec3(0.62 * W, 0.36 * H, 1.8)), 0.4);
+  // round the hollow the rock comes forward on both sides, lower the farther out: the rim of the pit
+  if (form == 2) {
+    float out_ = clamp(p.z / 3.8, 0.0, 1.0);
+    vec3 rim = vec3(abs(p.x) - (ow + 0.75), p.y - g, p.z - 1.7);
+    d = mouthSmin(d, boxTo(rim, vec3(0.55 + 0.25 * r1.y, mix(1.35, 0.35, out_) + 0.2 * (r1.z - 0.5), 2.0), 0.3), 0.3);
+  }
   // the lip: a slab that juts over the opening
   float jut = form == 0 ? 1.65 : form == 1 ? 1.25 : 1.15;
   d = mouthSmin(d, boxTo(p - vec3(0.3 * (r0.x - 0.5), oh + 0.62 + 0.10 * (r0.y - 0.5) * p.x, -0.45),
@@ -116,7 +122,7 @@ void lifeMouth(vec3 p, float seed, float pose) {
     d = mouthSmin(d, max((p.y - g - high) * 0.7, fall - 6.0), 0.18);
   } else d = min(d, bank);
   // below the ground, where the passage runs
-  float front = form == 2 ? 4.2 : 0.5, lid = form == 2 ? -0.03 : 0.05;
+  float front = form == 2 ? 3.6 : 0.5, lid = form == 2 ? -0.10 : 0.05;
   d = min(d, max(max(abs(p.x) - (ow + 1.0), p.y - (min(g, 0.0) + lid)), max(p.z - front, -5.6 - p.z)));
   // ---- what has broken off and lies before it: three blocks to a side
   if (p.y < g + 1.5 && p.z > -1.0 && abs(p.x) > ow * 0.72 - 0.7) {

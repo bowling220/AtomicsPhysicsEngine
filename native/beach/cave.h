@@ -320,10 +320,10 @@ struct Cave {
                         w = bed - std::floor(bed), hard = lattice(int(std::floor(bed)), 0, 0, seed + 18);
             d += (0.10f + 0.34f * (1 - hard)) * (smooth(0.0f, 0.3f, w) - smooth(0.75f, 1.0f, w)) - 0.16f;
             // and joints that break them into blocks
-            const float u = px * 0.62f + pz * 0.35f + 0.5f * noise(px * 0.5f, py * 0.2f, pz * 0.5f, seed + 19),
-                        v = pz * 0.55f - px * 0.28f + 0.5f * noise(px * 0.5f, py * 0.2f, pz * 0.5f, seed + 32),
+            const float u = px * 0.62f + pz * 0.35f + 0.2f * noise(px * 0.5f, py * 0.2f, pz * 0.5f, seed + 19),
+                        v = pz * 0.55f - px * 0.28f + 0.2f * noise(px * 0.5f, py * 0.2f, pz * 0.5f, seed + 32),
                         j = std::min(std::fabs(u - std::floor(u) - 0.5f), std::fabs(v - std::floor(v) - 0.5f));
-            d += 0.22f * smooth(0.11f, 0.0f, j) *
+            d += 0.15f * smooth(0.11f, 0.0f, j) *
                  smooth(-0.2f, 0.4f, noise(px * 0.21f, py * 0.3f, pz * 0.21f, seed + 33));
           }
           d = smin(d, py - floorY, 0.45f);
