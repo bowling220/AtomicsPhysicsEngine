@@ -177,7 +177,9 @@ void main() {
   if (!cave) {
     float rim = raised(1.0 - max(dot(N, E), 0.0), 5.0);
     vec3 B = reflect(D, N);
-    col += (F + (1.0 - F) * rim) * smooth_ * open * skyR(vec3(B.x, abs(B.y), B.z)) * 0.7;
-  }
+    // metal mirrors the dark earth below as well as the sky above: without that it looks like paint
+    vec3 seen = mix(skyR(vec3(B.x, abs(B.y), B.z)), amb * vec3(0.30, 0.25, 0.16), g.metal * smoothstep(0.15, -0.35, B.y));
+    col += (F + (1.0 - F) * rim) * smooth_ * open * seen * 0.7;
+  } else col += F * g.metal * smooth_ * open * lamps * 0.5;  // underground the lamps are all there is to mirror
   o = vec4(cave ? display(col, gl_FragCoord.xy) : finish(col, P), held ? 0.5 : 1.0);
 }

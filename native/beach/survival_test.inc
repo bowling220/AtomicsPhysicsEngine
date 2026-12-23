@@ -97,6 +97,57 @@ std::string testSurvival(void (*pump)()) {
     G.gallery.clear();
     return log;
   }
+  // tools: each in the hand, at rest, drawn back and at the hit: docs\survival_t<item>_<a|b|c>.png
+  if (wcsstr(GetCommandLineW(), L" tools")) {
+    Survival& s = *G.surv;
+    G.placeOn(G.home[1], G.home[0], 1.7);
+    G.pitch = -0.12f;
+    run(40);
+    for (int i = 0; i < Survival::ITEMS; i++)
+      if (Survival::held(i)) s.have[i] = 1;
+    s.have[Survival::ARROW] = 5;
+    for (int i = 0; i < Survival::ITEMS; i++) {
+      if (!Survival::held(i)) continue;
+      s.hand = i;
+      run(30);
+      pic(L"t" + std::to_wstring(i) + L"_a");
+      if (i == Survival::TORCH || i == Survival::ROD || i == Survival::BOW || i == Survival::LANTERN) continue;
+      for (int k = 0; k < 2; k++) {
+        s.struck = true;
+        s.swing = k ? 0.56f : 0.71f;
+        pic(L"t" + std::to_wstring(i) + wchar_t(L'b' + k));
+      }
+      s.swing = 0;
+    }
+    return log;
+  }
+  // closeup KIND:pose:glow:far:up ...: a thing side on and three quarters, its height `up` in the middle of the picture:
+  // docs\survival_l<kind>_<a|b>.png
+  if (const wchar_t* w = wcsstr(GetCommandLineW(), L" closeup")) {
+    G.surv->hand = -1;
+    G.fly = true;
+    G.vel = {};
+    const Vec3 eye0 = G.add(G.eye, { 0, 0.4f, 0 });
+    std::wistringstream words(w + 8);
+    for (std::wstring one; words >> one;) {
+      int kind = 0;
+      float pose = 0, glow = 0, far_ = 1, up = 0;
+      if (swscanf(one.c_str(), L"%d:%f:%f:%f:%f", &kind, &pose, &glow, &far_, &up) < 1) break;
+      G.eye = eye0;
+      G.pitch = -0.45f;
+      const Vec3 f = G.fwd();
+      Vec3 p = G.add(eye0, f, far_);
+      p.y -= up;
+      for (int v = 0; v < 2; v++) {
+        const float a = std::atan2(-f.x, -f.z) + (v ? 0.7f : 1.5708f);
+        G.gallery = { { p, upright({ 0, 1, 0 }, { std::sin(a), 0, std::cos(a) }), kind, 7, pose, glow } };
+        run(v ? 6 : 25);
+        pic(L"l" + std::to_wstring(kind) + L"_" + wchar_t(L'a' + v));
+      }
+    }
+    G.gallery.clear();
+    return log;
+  }
   if (wcsstr(GetCommandLineW(), L" land")) {
     // the processor's ground against the card's, in the window
     const auto S = ctx.read(G.beach.S[G.beach.s]);
