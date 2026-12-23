@@ -327,7 +327,7 @@ void Game::flyThings(float dt) {
         if (c.does == B::SITS) c.t = 0;
       break;
     }
-    if (o.stuck) continue;
+    if (o.stuck || beastShot(o, from, tip)) continue;
     for (Sv::Fish& f : s.fish)
       if (!f.dead && !s.inCave && toLine(f.p, from, tip) < 0.22f) {
         f.dead = true;
@@ -540,6 +540,9 @@ void Game::strike() {
   int what;
   const float reach = s.hand == Sv::SPEAR ? 2.9f : 2.2f;
   // game you can reach
+  if (hitBeast(e, d, reach, s.hand == Sv::SPEAR ? 40.f : s.hand == Sv::SWORD || s.hand == Sv::IRON_SPEAR ? 70.f : s.hand >= Sv::CLUB ? 30.f
+                                                           : s.hand == Sv::AXE ? 26.f : 16.f))
+    return;
   for (Sv::Bird& b : s.birds)
     if (!s.inCave && b.does != Sv::Bird::LIES && b.does != Sv::Bird::FALLS && toLine(b.p, e, add(e, d, reach)) < 0.28f) {
       b.does = Sv::Bird::FALLS;
@@ -661,6 +664,7 @@ bool Game::reachFor(bool doIt, std::string& words) {
       }
       return true;
     }
+  if (beastReach(doIt, words)) return true;
   for (size_t i = 0; i < s.fish.size(); i++)
     if (s.fish[i].dead && looksTo(s.fish[i].p, 0.7f)) {
       words = "E  take the fish";
@@ -818,6 +822,7 @@ void Game::survive(float dt, const Input& mine) {
     prepareCave();
     flyBirds(dt);
     swimFish(dt);
+    beastsOn(dt);
   }
   flyThings(dt);
   const Vec3 e = s.inCave ? s.caveEye : eye;
@@ -1246,6 +1251,7 @@ void Game::stage(Globals& g) {
       put_(add(o.p, { 0, -0.5f * o.f->size * (1 - in_), 0 }), o.q, k, o.f->size, o.f->seed, k == Sv::S_FIRE ? 1.f : 0.f);
     }
   }
+  beastStage(put_);
   for (const Shown& o : gallery) put_(o.p, o.q, o.kind, 1, o.seed, o.pose, o.glow);
   ghostOn = ghostOn && s.building >= 0;
   // near ones first, so that the card need not walk through what they hide. What you hold stays in front
