@@ -655,17 +655,17 @@ void metalOre(vec3 p, int which, float seed) {
     return;
   }
   if (which == 2) {  // coal breaks into bright flat steps
-    d += 0.014 * (abs(n3(q * vec3(22.0, 46.0, 22.0) + seed) - 0.5) - 0.12) + 0.004 * (n3(q * 75.0) - 0.5);
+    d += 0.016 * (abs(n3(q * 30.0 + seed) - 0.5) - 0.12) + 0.004 * (n3(q * 80.0) - 0.5);
     metalAdd(d * 0.55, MF_COAL, p);
     return;
   }
   d += 0.020 * (n3(q * 26.0 + seed) - 0.5) + 0.008 * (n3(q * 70.0) - 0.5);
   if (which == 0) {
     metalAdd(d * 0.7, MF_ROCK, p);
-    float where_ = 0.7 * n3(q * 19.0 + seed + 3.0) + 0.3 * n3(q * 55.0);
+    float where_ = 0.55 * n3(q * 24.0 + seed + 3.0) + 0.45 * n3(q * 75.0);
     // the green crust in little grapes, in patches over part of it
     float crust = d - 0.0015 - 0.0050 * n3(q * 120.0);
-    metalAdd(max(crust, (0.55 - where_) * 0.09) * 0.55, MF_MALACHITE, p);
+    metalAdd(max(crust, (0.60 - where_) * 0.07) * 0.55, MF_MALACHITE, p);
     // wires and knobs of native copper
     float nat = d - 0.0022 - 0.004 * n3(q * 90.0);
     metalAdd(max(nat, (0.67 - n3(q * 27.0 + seed + 11.0)) * 0.10) * 0.6, MF_NATIVE, p);
@@ -707,7 +707,7 @@ void metalCharcoal(vec3 p, float seed) {
     q.xz = turned(q.xz, a);
     float d = max(length(q.yz) - r, abs(q.x) - len);
     // cracked across and along, the ends broken
-    d += 0.0030 * max(1.0 - abs(fract(q.x * 55.0 + 2.0 * n3(q * 40.0)) - 0.5) / 0.14, 0.0);
+    d += 0.0025 * max(1.0 - abs(fract(q.x * 55.0 + 2.0 * n3(q * 40.0)) - 0.5) / 0.09, 0.0);
     d += 0.0050 * (n3(q * vec3(30.0, 110.0, 110.0) + seed) - 0.5);
     metalAdd(d * 0.6, MF_CHARCOAL, vec3(q.x, q.y, len - abs(q.x)));
   }
@@ -1012,7 +1012,7 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     depth = 0.0010 * (1.0 - 0.75 * bit);
   } else if (made == MF_COPPER || made == MF_NATIVE) {
     g.metal = 1.0;
-    g.alb = mix(vec3(0.23, 0.066, 0.032), vec3(0.43, 0.150, 0.068), smoothstep(0.25, 0.75, cloud));
+    g.alb = mix(vec3(0.165, 0.048, 0.027), vec3(0.330, 0.112, 0.055), smoothstep(0.25, 0.75, cloud));
     // dull brown where no hand or blow has rubbed it
     float tarnish = smoothstep(0.38, 0.68, 0.55 * n3(w * 21.0) + 0.45 * blot);
     g.alb = mix(g.alb, vec3(0.070, 0.030, 0.021), 0.85 * tarnish);
@@ -1147,41 +1147,43 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     f = vec3(70.0);
     depth = 0.0045;
   } else if (made == MF_MALACHITE) {
-    float band = 0.5 + 0.5 * sin(n3(w * 30.0) * 45.0);
-    g.alb = mix(vec3(0.004, 0.035, 0.022), vec3(0.028, 0.170, 0.095), mix(0.5, band, 0.6) * (0.5 + blot));
-    g.alb = mix(g.alb, vec3(0.012, 0.045, 0.140), 0.8 * smoothstep(0.66, 0.76, n3(w * 26.0 + 8.0)));  // blue azurite
-    g.rough = 0.30 + 0.45 * smoothstep(0.4, 0.7, blot);
+    float grape = gearFine(w, 210.0, foot), band = n3(w * 75.0);
+    g.alb = mix(vec3(0.003, 0.022, 0.014), vec3(0.022, 0.125, 0.070), smoothstep(0.25, 0.75, 0.55 * grape + 0.45 * band));
+    g.alb = mix(g.alb, vec3(0.008, 0.028, 0.095), 0.8 * smoothstep(0.68, 0.78, n3(w * 40.0 + 8.0)));  // blue azurite
+    g.alb = mix(g.alb, vec3(0.10, 0.085, 0.060), 0.6 * smoothstep(0.55, 0.72, n3(w * 55.0 + 2.0)));    // earth in it
+    g.rough = 0.45 + 0.4 * blot;
     f = vec3(230.0);
-    depth = 0.0008;
+    depth = 0.0014;
   } else if (made == MF_RUSTORE) {
-    g.alb = mix(vec3(0.045, 0.017, 0.010), vec3(0.185, 0.055, 0.018), smoothstep(0.3, 0.7, 0.55 * cloud + 0.45 * blot)) * (0.6 + 0.8 * grain);
-    g.alb = mix(g.alb, vec3(0.26, 0.13, 0.032), 0.55 * smoothstep(0.60, 0.74, n3(w * 29.0 + 4.0)));  // ochre
-    float hem = smoothstep(0.52, 0.60, 0.6 * n3(w * 21.0 + 9.0) + 0.4 * blot);  // grey-blue metal showing
-    float spark = step(0.76, gearFine(w, 330.0, foot));
-    g.alb = mix(g.alb, vec3(0.105, 0.105, 0.120), max(hem, spark * 0.8));
-    g.metal = max(0.9 * hem, 0.8 * spark);
-    g.rough = mix(0.75, 0.30, max(hem, spark));
-    f = vec3(120.0);
-    depth = 0.0022;
+    float speck = gearFine(w, 260.0, foot);
+    g.alb = mix(vec3(0.028, 0.014, 0.011), vec3(0.135, 0.042, 0.017), smoothstep(0.25, 0.75, 0.4 * cloud + 0.3 * blot + 0.3 * grain));
+    g.alb *= 0.55 + 0.9 * speck;
+    g.alb = mix(g.alb, vec3(0.22, 0.105, 0.028), 0.6 * smoothstep(0.66, 0.78, n3(w * 52.0 + 4.0)));  // ochre
+    float hem = smoothstep(0.62, 0.70, 0.5 * n3(w * 48.0 + 9.0) + 0.5 * gearFine(w, 130.0, foot));  // grey-blue metal showing
+    g.alb = mix(g.alb, vec3(0.085, 0.085, 0.100), hem);
+    g.metal = 0.85 * hem;
+    g.rough = mix(0.75, 0.28, hem);
+    f = vec3(160.0);
+    depth = 0.0028;
   } else if (made == MF_COAL) {
     g.alb = vec3(0.014, 0.014, 0.016) * (0.5 + 1.4 * blot);
-    float dull = smoothstep(0.42, 0.66, n3(w * vec3(30.0, 110.0, 30.0)));
+    float dull = smoothstep(0.42, 0.66, n3(w * 62.0));
     g.rough = mix(0.10, 0.6, dull);
     g.metal = 0.35 * (1.0 - dull);
     g.alb += vec3(0.05) * g.metal;
     f = vec3(130.0);
     depth = 0.0012;
   } else if (made == MF_CLAY) {
-    g.alb = mix(vec3(0.090, 0.040, 0.020), vec3(0.200, 0.105, 0.052), smoothstep(0.3, 0.7, cloud)) * (0.85 + 0.3 * blot);
+    g.alb = mix(vec3(0.052, 0.024, 0.013), vec3(0.135, 0.068, 0.034), smoothstep(0.3, 0.7, cloud)) * (0.75 + 0.5 * grain);
     g.alb = mix(g.alb, vec3(0.085, 0.080, 0.070), 0.6 * smoothstep(0.55, 0.75, n3(w * 21.0 + 1.0)));
-    g.rough = 0.30 + 0.45 * smoothstep(0.35, 0.7, n3(w * 30.0));  // wet in places
+    g.rough = 0.42 + 0.40 * smoothstep(0.35, 0.7, n3(w * 30.0));  // wet in places
     g.wet = 0.4;
     f = vec3(210.0);
     depth = 0.0006;
   } else if (made == MF_CHARCOAL) {
-    float check = abs(fract(u.x * 90.0 + 1.5 * n3(w * 50.0)) - 0.5);
+    float check = abs(fract(u.x * 130.0 + 3.0 * n3(w * 90.0)) - 0.5);
     g.alb = vec3(0.011, 0.010, 0.011) + vec3(0.030, 0.030, 0.034) * smoothstep(0.45, 0.8, gearFine(w * vec3(1.0, 3.0, 3.0), 90.0, foot));
-    g.alb *= 0.5 + smoothstep(0.05, 0.2, check);
+    g.alb *= 0.72 + 0.28 * smoothstep(0.05, 0.2, check);
     if (u.z < 0.003) g.alb = vec3(0.03) * (0.4 + 1.2 * blot);
     g.metal = 0.25;
     g.rough = 0.38 + 0.4 * blot;
