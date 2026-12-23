@@ -267,7 +267,7 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool chang
       const std::wstring saves = docs + L"\\..\\saves";
       CreateDirectoryW(saves.c_str(), nullptr);
       if (!test)
-        g->W.load(saves + L"\\planet_5_5f3759df.bin" /* the number goes up when the land changes its shape: what was dug in the old land does not fit the new one */);
+        g->W.load(saves + L"\\planet_6_5f3759df.bin" /* the number goes up when the land changes its shape: what was dug in the old land does not fit the new one */);
       if (!test) g->beach.cells = Settings::cellsFor(set_[Settings::AREA]);
       else if (wcsstr(GetCommandLineW(), L" tour") &&
                (!wcsstr(GetCommandLineW(), L" draft") || wcsstr(GetCommandLineW(), L" wide")))

@@ -1,6 +1,7 @@
 // The planet for the processor: where you are on it in double precision, the same ground formulas as shaders/planetground.glsl
 // (change both), the window of simulated ground that follows you, and the ground you changed, which is kept in a file.
 #pragma once
+#include "shaders/planet_scale.glsl"
 
 namespace planet {
 struct D3 {
@@ -27,19 +28,32 @@ inline double step(double a, double b, double x) {
 // Two bodies share these formulas: the planet (body 0) and its moon (body 1). R and FREQ belong to the one you are at; toBody()
 // changes it MOONUP: moonAt in planetground.glsl. MOONWAY: metres between the two middles. MOONG: pull of the moon against the
 // planet's
-constexpr double RPLANET = 120000, RMOON = 31700, MOONUP = 2200, MOONWAY = RMOON / 0.015, MOONG = 1.62 / 9.81;
+constexpr double RPLANET = ATOMICS_PLANET_RADIUS, RMOON = ATOMICS_MOON_RADIUS, MOONUP = ATOMICS_MOON_UP,
+                 MOONWAY = RMOON / 0.015, MOONG = 1.62 / 9.81;
 inline double R = RPLANET;
 inline int body = 0;
 constexpr int OCT = 28, CELLS = 768;
 constexpr double DX = 0.05, PI = 3.14159265358979323846;
-// how often each octave of noise repeats in one radius. 0-6 hills, 7-10 bumps of 40 to 1.2 m, 11-14 materials, 15-20 clouds, 21
-// rivers, 22 coves, 23 mountain ridges, 24 warmth, 25 rain, 26 creeks and oases, 27 canyons
-constexpr double FPLANET[OCT] = { 3,     6,  12, 24,  118, 257, 598,  3000, 10000, 25000, 100000, 720, 144, 42857,
+// how often each octave of noise repeats in one radius at ATOMICS_PLANET_REF_RADIUS. 0-6 hills, 7-10 bumps of 40 to 1.2 m,
+// 11-14 materials, 15-20 clouds, 21 rivers, 22 coves, 23 mountain ridges, 24 warmth, 25 rain, 26 creeks and oases, 27 canyons
+constexpr double FPLANET_BASE[OCT] = { 3,     6,  12, 24,  118, 257, 598,  3000, 10000, 25000, 100000, 720, 144, 42857,
                                   16667, 14, 80, 161, 327, 660, 1330, 150,  330,   52,    13,     17,  410, 88 };
-// the same for the moon (MF in planetground.glsl): 0-3 hills, 4-6 and 15-22 craters, 7-14 as many metres apart as on the planet
-constexpr double FMOON[OCT] = { 3.52, 9.06,  24.4, 63.4,  1.585, 3.96,  9.9,  792.5, 2641.7, 6604, 26417, 191, 38,  11321,
+// The planet grows: continents, rivers, coves and climate (0-3, 21, 22, 24, 25) by ATOMICS_MACRO_GROWTH, and all other
+// octaves by ATOMICS_DETAIL_GROWTH = R / 120000, so mountains, hills, bumps and clouds keep their size in metres.
+// planetground.glsl and sky.frag use the same frequencies.
+constexpr bool macroOctave(int k) { return k <= 3 || k == 21 || k == 22 || k == 24 || k == 25; }
+constexpr double octaveScale(int k) { return macroOctave(k) ? ATOMICS_MACRO_GROWTH : ATOMICS_DETAIL_GROWTH; }
+constexpr std::array<double, OCT> scaledOctaves(const double (&base)[OCT]) {
+  std::array<double, OCT> a{};
+  for (int k = 0; k < OCT; k++) a[k] = base[k] * octaveScale(k);
+  return a;
+}
+inline constexpr std::array<double, OCT> FPLANET = scaledOctaves(FPLANET_BASE);
+// the same for the moon (MF in planetground.glsl): 0-3 hills, 4-6 and 15-22 craters, 7-14 as many metres apart as on the planet.
+// The moon does not grow
+inline constexpr double FMOON[OCT] = { 3.52, 9.06,  24.4, 63.4,  1.585, 3.96,  9.9,  792.5, 2641.7, 6604, 26417, 191, 38,  11321,
                                 4403, 24.77, 62.2, 154.6, 386.6, 960.6, 2438, 6096,  15095,  13.8, 13,    17,  410, 88 };
-inline const double* FREQ = FPLANET;
+inline const double* FREQ = FPLANET.data();
 constexpr uint32_t SEED[OCT] = { 0x5f3759dfu, 0xfd6ed398u, 0x9ba64d51u, 0x39ddc70au, 0xff049b4eu, 0x27c57884u, 0x417d0da2u,
                                  0x5f3759d1u, 0x5f3759d2u, 0x5f3759d3u, 0x5f3759d4u, 0x5f3759e4u, 0x5f3671f4u, 0x318de8c0u,
                                  0x741c15a2u, 0x11u,       0x12u,       0x13u,       0x14u,       0x15u,       0x16u,
@@ -391,6 +405,12 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
   return frozen(y);
 }
 
+// chart squares across one face of the cube: 960 on the planet at 600000 m, so a chart stays about 980 m. 51 on the moon
+constexpr int CHART_M_PLANET = (int)(ATOMICS_CHART_M + 0.5), CHART_M_MOON = 51;
+
+// how far from the middle of a chart you can go before it turns over (m): about twice its half width, 950 m at the reference planet
+inline double chartSwitch() { return R * 1.935 * std::tan(PI / (4 * (body ? CHART_M_MOON : CHART_M_PLANET))); }
+
 // A flat chart that touches the globe. The globe is cut into about 1.2 km squares on the faces of a cube, and each has one chart,
 // always the same, so ground that was dug is found again cell for cell.
 struct Chart {
@@ -403,7 +423,7 @@ struct Chart {
     const int ax = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2;
     const double v[3] = { n.x, n.y, n.z }, m = a[ax];
     const int face = ax * 2 + (v[ax] < 0);
-    const int M = body ? 51 : 192;
+    const int M = body ? CHART_M_MOON : CHART_M_PLANET;
     auto bin = [&](double q) { return std::clamp((int)std::floor((std::atan(q) / (PI / 4) * 0.5 + 0.5) * M), 0, M - 1); };
     const int i = bin(v[(ax + 1) % 3] / m), j = bin(v[(ax + 2) % 3] / m);
     double c[3];
@@ -570,7 +590,7 @@ inline int cropOf(int i, int j, int face) {
 struct Wood {
   // cuts: palms somebody chopped, by face and square, so they stay as they are. placed: which tree stands at each place of the
   // table. now: hand the table over at once
-  static constexpr int M = 39000;
+  static constexpr int M = (int)(ATOMICS_WOOD_M + 0.5);  // 195000 at 600000 m: a tree square stays about 4.8 m
   int SIDE = 256;
   double reach = 590;
 
@@ -1102,7 +1122,7 @@ inline Fall findFall(const Chart& c) {
 inline void toBody(int b) {
   body = b;
   R = b ? RMOON : RPLANET;
-  FREQ = b ? FMOON : FPLANET;
+  FREQ = b ? FMOON : FPLANET.data();
   falls.clear();
 }
 

@@ -26,13 +26,13 @@ A whole planet, drawn and simulated by its own Vulkan engine, near photo realism
 - Ferns, seedlings, clover, flowers and dead leaves: `shaders/small.glsl` says how each leaf bends, `shaders/smalllook.glsl` cuts out its outline and colours it.
 
 ## State on 2026-12-16: the planet
-A whole globe of 120 km radius: walk on it, dig in it, swim, fly up to space and land anywhere.
+A whole globe of 600 km radius: walk on it, dig in it, swim, fly up to space and land anywhere.
 
 **How it works**
 - One set of formulas gives ground, materials, ocean, woods and air from a grain of sand to the view from space: `shaders/planet.glsl`, `shaders/planetground.glsl`, `shaders/planetfar.glsl`. `planet.h` has the same ground and woods in double precision for the processor. Change both sides together, or you walk above or below what you see.
 - Near you everything is measured on a flat local map ("chart") of about 1.2 km that touches the globe; there are fixed charts, so dug ground is found again cell for cell. What you carry comes along when the chart changes.
 - The simulated area is 38 x 38 m of water and ground (a setting makes it larger). It follows you in steps of 3.2 m and its grid wraps round, so nothing is copied. It closes above 45 m of height and opens again below 32 m. Along its edge the water is held to the ocean formula.
-- Ground you change is handed back by the GPU when it leaves the area (`page.comp`) and saved in `saves/planet_5_5f3759df.bin` (the number goes up when the formulas of the land change, because old changes would no longer fit) when you go to the menu or close the map. Tests never touch that file.
+- Ground you change is handed back by the GPU when it leaves the area (`page.comp`) and saved in `saves/planet_6_5f3759df.bin` (the number goes up when the formulas of the land change, because old changes would no longer fit) when you go to the menu or close the map. Tests never touch that file.
 - Trees stand on a grid fixed to the globe (`planet::Wood`), so they never move. They throw shadows from a map worked out a few rows a frame (`tree.comp`, k = 6). Trunks stop you and everything that rolls or flies.
 - The mesh of rings gets its heights from `rings.comp`. Rings thinner than a pixel cost far more than anything else, so their number falls with height.
 
@@ -132,7 +132,7 @@ The owner's reference is Olivier St-Laurent's engine (C++, Vulkan, GLSL, no file
 - **Ice** is part of the land formula: where the cold land lies lower than the sea, the ground is `ICE` (6 cm) over the sea, and `eIce` says how deep the water under it was. So everything walks, slides and lies on it without special cases. `iceCell` knows a cell of it by its first height. A cell cut lower than 10 cm under the sea becomes a hole, `water.comp` fills it, and `sand.comp` freezes it over again from the edge.
 - **Snow** is the loose ground of the cold land: it sticks, packs under weight and feet, and falling snow fills the dents. `ice.glsl` has the look of both.
 - **Icicles** hang on the trees of the cold land and on steep rock. They are worked out in the vertex shader alone: they grow, snap, fall and break by the clock, and `PL.knock` (the last blast) shakes them down. Nothing collides with them.
-- The world file is now `saves/planet_5_...`, since the land has another shape; it keeps chopped palms too. The older files are left alone.
+- The world file is now `saves/planet_6_...`, since the land has another shape; it keeps chopped palms too. The older files are left alone.
 - `bin/shaders.cache` keeps what the driver made of the shaders. The first start after a shader change takes minutes, the others seconds. It can be deleted at any time.
 - Checks: `--beach-shot terrain clime [cherry jungle dunes oasis canyon fields cold creek icelake ledge]`, `terrain chop`, `terrain grass`.
 
