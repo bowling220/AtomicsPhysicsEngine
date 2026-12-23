@@ -68,3 +68,20 @@ jobs:
             Play.bat
             native/bin/AtomicsVoxelEngine.exe
             native/bin/*.dll
+
+  sandbox:
+    name: Headless sandbox tests
+    runs-on: windows-2022
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Configure the sandbox
+        run: cmake -S . -B build-sandbox -A x64
+
+      - name: Build the sandbox
+        run: cmake --build build-sandbox --config Release
+
+      - name: Run the sandbox tests
+        run: ctest --test-dir build-sandbox -C Release --output-on-failure
