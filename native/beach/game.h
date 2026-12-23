@@ -704,6 +704,10 @@ struct Game {
   void craft(int i);
   void survive(float dt, const Input& mine);
   void stage(Globals& g);
+  // survival_hands.inc: what the hands hold, put into the list stage is making
+  using PutThing = std::function<void(Vec3 p, Quat q, int kind, float size, float seed, float pose, float glow)>;
+  using PutLamp = std::function<void(Vec3 p, float much)>;
+  void stageHands(const Globals& g, const PutThing& put, const PutLamp& light);
   void survivalWords(int w, int h);
   void craftPage();
 

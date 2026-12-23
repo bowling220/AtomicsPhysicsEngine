@@ -82,6 +82,7 @@ namespace beachgame {
 #include "space.inc"
 #include "survival.inc"
 #include "survival_play.inc"
+#include "survival_hands.inc"
 #include "charts.inc"
 #include "frame.inc"
 
