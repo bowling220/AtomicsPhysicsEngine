@@ -48,6 +48,17 @@ struct LogRecord {
   uint32_t revision = 0;
 };
 
+// One planet-anchored excavation node: a unit direction plus depth below the surface and a radius, all in full
+// double precision. Underground shafts can be queried with these records without changing the surface heightfield.
+struct ExcavationRecord {
+  uint64_t id = 0;
+  uint8_t body = 0;
+  double nx = 0, ny = 0, nz = 0;
+  double depth = 0;   // metres below the local surface
+  double radius = 0;  // metres
+  uint32_t revision = 0;
+};
+
 // Hash bucket key only: anchor direction scaled to metres and quantized by LookupStep. It is not stored in a record.
 struct LookupKey {
   int64_t x = 0, y = 0, z = 0;
@@ -80,13 +91,23 @@ class EditStore {
   bool removeLog(uint64_t id);
   std::size_t logCount() const { return logCount_; }
 
+  // Adds an excavation node. Returns false (and changes nothing) if the direction is zero, depth or radius is not
+  // finite, radius is not positive, or another node of the same body lies within DuplicateTolerance of it.
+  // The probe record in findExcavationNear uses nx, ny, nz and depth; id, body and radius are ignored there.
+  bool addExcavation(const WorldAdapter& world, ExcavationRecord& node);
+  const ExcavationRecord* findExcavationNear(const WorldAdapter& world, const ExcavationRecord& probe,
+                                             double tolerance = DuplicateTolerance) const;
+  bool removeExcavation(uint64_t id);
+  std::size_t excavationCount() const { return excavationCount_; }
+
  private:
   std::unordered_map<LookupKey, std::vector<BulkEdit>, LookupKeyHash> bulk_;
   std::unordered_map<LookupKey, std::vector<LogRecord>, LookupKeyHash> logs_;
-  std::unordered_map<uint64_t, LookupKey> bulkKeyOf_, logKeyOf_;
+  std::unordered_map<LookupKey, std::vector<ExcavationRecord>, LookupKeyHash> excavations_;
+  std::unordered_map<uint64_t, LookupKey> bulkKeyOf_, logKeyOf_, excavationKeyOf_;
   uint64_t nextId_ = 0;
   uint32_t revision_ = 0;
-  std::size_t bulkCount_ = 0, logCount_ = 0;
+  std::size_t bulkCount_ = 0, logCount_ = 0, excavationCount_ = 0;
 };
 
 }  // namespace sandbox

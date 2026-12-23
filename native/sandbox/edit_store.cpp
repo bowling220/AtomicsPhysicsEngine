@@ -42,6 +42,19 @@ PlanetAnchor midAnchor(const PlanetAnchor& a, const PlanetAnchor& b) {
   return m;
 }
 
+bool finiteDirectionDepth(double nx, double ny, double nz, double depth) {
+  return std::isfinite(nx) && std::isfinite(ny) && std::isfinite(nz) && std::isfinite(depth) &&
+         (nx * nx + ny * ny + nz * nz) > 1e-12 && depth >= 0.0;
+}
+
+PlanetAnchor excavationAnchor(const ExcavationRecord& e) { return PlanetAnchor{ e.nx, e.ny, e.nz, 0.0 }; }
+
+double excavationDistance(const WorldAdapter& world, const ExcavationRecord& a, const ExcavationRecord& b) {
+  const double surface = world.distanceMeters(excavationAnchor(a), excavationAnchor(b));
+  const double dd = a.depth - b.depth;
+  return std::sqrt(surface * surface + dd * dd);
+}
+
 double pointSegmentDistance(const double p[3], const double a[3], const double b[3]) {
   const double vx = b[0] - a[0], vy = b[1] - a[1], vz = b[2] - a[2];
   const double wx = p[0] - a[0], wy = p[1] - a[1], wz = p[2] - a[2];
@@ -186,6 +199,59 @@ bool EditStore::removeLog(uint64_t id) {
   if (v.empty()) logs_.erase(bucket);
   logKeyOf_.erase(k);
   logCount_--;
+  return true;
+}
+
+bool EditStore::addExcavation(const WorldAdapter& world, ExcavationRecord& node) {
+  if (!finiteDirectionDepth(node.nx, node.ny, node.nz, node.depth) || !std::isfinite(node.radius) ||
+      !(node.radius > 0.0)) {
+    return false;
+  }
+  node.body = static_cast<uint8_t>(world.body());
+  if (findExcavationNear(world, node) != nullptr) return false;
+  node.id = ++nextId_;
+  node.revision = ++revision_;
+  const LookupKey k = keyOf(world.radius(), excavationAnchor(node));
+  excavations_[k].push_back(node);
+  excavationKeyOf_[node.id] = k;
+  excavationCount_++;
+  return true;
+}
+
+const ExcavationRecord* EditStore::findExcavationNear(const WorldAdapter& world, const ExcavationRecord& probe,
+                                                      double tolerance) const {
+  const int reach = reachOf(tolerance);
+  if (reach < 0 || !finiteDirectionDepth(probe.nx, probe.ny, probe.nz, probe.depth)) return nullptr;
+  const LookupKey k = keyOf(world.radius(), excavationAnchor(probe));
+  const ExcavationRecord* best = nullptr;
+  double bestD = tolerance;
+  forNeighbors(k, reach, [&](const LookupKey& nk) {
+    auto it = excavations_.find(nk);
+    if (it == excavations_.end()) return;
+    for (const ExcavationRecord& r : it->second) {
+      if (r.body != static_cast<uint8_t>(world.body())) continue;
+      const double d = excavationDistance(world, probe, r);
+      if (d <= tolerance && (best == nullptr || d < bestD)) {
+        best = &r;
+        bestD = d;
+      }
+    }
+  });
+  return best;
+}
+
+bool EditStore::removeExcavation(uint64_t id) {
+  auto k = excavationKeyOf_.find(id);
+  if (k == excavationKeyOf_.end()) return false;
+  auto bucket = excavations_.find(k->second);
+  if (bucket == excavations_.end()) return false;
+  auto& v = bucket->second;
+  auto r = std::find_if(v.begin(), v.end(), [id](const ExcavationRecord& e) { return e.id == id; });
+  if (r == v.end()) return false;
+  v.erase(r);
+  if (v.empty()) excavations_.erase(bucket);
+  excavationKeyOf_.erase(k);
+  excavationCount_--;
   return true;
 }
 

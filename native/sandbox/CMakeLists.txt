@@ -1,8 +1,10 @@
 add_library(sandbox STATIC
   adapter.cpp
   edit_store.cpp
+  geology.cpp
   interaction.cpp
   inventory.cpp
+  prospect.cpp
   raycast.cpp
   recipes.cpp
 )

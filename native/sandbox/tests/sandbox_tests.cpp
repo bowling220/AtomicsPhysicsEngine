@@ -1,13 +1,16 @@
 // Standalone console tests for the headless sandbox module (PR 1, PR 2 and PR 3).
 // No engine, GPU, window or file access. Exit code 0 means all checks passed.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
 #include "adapter.h"
 #include "edit_store.h"
+#include "geology.h"
 #include "interaction.h"
 #include "inventory.h"
 #include "material.h"
+#include "prospect.h"
 #include "raycast.h"
 #include "recipes.h"
 
@@ -71,6 +74,100 @@ uint32_t itemCount(const std::vector<sandbox::RecipeItem>& items, sandbox::Mater
     if (item.material == material) total += item.count;
   }
   return total;
+}
+
+// Planet adapter with a chosen radius for the geology tests. It only needs the methods the geology code uses.
+class RadiusWorld final : public sandbox::WorldAdapter {
+ public:
+  RadiusWorld(double radius, int body) : radius_(radius), body_(body) {}
+  int body() const override { return body_; }
+  double radius() const override { return radius_; }
+  sandbox::ChartFrame chartOf(const sandbox::PlanetAnchor&) const override { return sandbox::ChartFrame{}; }
+  sandbox::PlanetAnchor anchorAt(const sandbox::ChartFrame&, double, double, double) const override {
+    return sandbox::PlanetAnchor{};
+  }
+  sandbox::LocalPoint toLocal(const sandbox::PlanetAnchor&) const override { return sandbox::LocalPoint{}; }
+  void axesAt(const sandbox::PlanetAnchor&, double cx[3], double cz[3]) const override {
+    cx[0] = 0;
+    cx[1] = 0;
+    cx[2] = 0;
+    cz[0] = 0;
+    cz[1] = 0;
+    cz[2] = 0;
+  }
+  double groundHeight(const sandbox::PlanetAnchor&) const override { return 0.0; }
+  void planetPoint(const sandbox::PlanetAnchor& a, double& x, double& y, double& z) const override {
+    const double r = radius_ + a.height;
+    x = a.nx * r;
+    y = a.ny * r;
+    z = a.nz * r;
+  }
+  double distanceMeters(const sandbox::PlanetAnchor& a, const sandbox::PlanetAnchor& b) const override {
+    const double d = std::clamp(a.nx * b.nx + a.ny * b.ny + a.nz * b.nz, -1.0, 1.0);
+    return radius_ * std::acos(d);
+  }
+
+ private:
+  double radius_;
+  int body_;
+};
+
+sandbox::D3 dir3(double x, double y, double z) {
+  const sandbox::D3 v = sandbox::normalized(sandbox::D3{ x, y, z });
+  return v;
+}
+
+bool findDisc(const sandbox::WorldAdapter& world, sandbox::OreType want, sandbox::OreDisc& out) {
+  static const double axes[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+  static const double t1s[6][3] = { { 0, 1, 0 }, { 0, 1, 0 }, { 1, 0, 0 }, { 1, 0, 0 }, { 1, 0, 0 }, { 1, 0, 0 } };
+  static const double t2s[6][3] = { { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 }, { 0, 1, 0 }, { 0, 1, 0 } };
+  const int n = 14;
+  for (int f = 0; f < 6; f++) {
+    for (int iy = 0; iy < n; iy++) {
+      for (int ix = 0; ix < n; ix++) {
+        const double u = -0.88 + 1.76 * ix / (n - 1);
+        const double v = -0.88 + 1.76 * iy / (n - 1);
+        const sandbox::D3 dir = dir3(axes[f][0] + t1s[f][0] * u + t2s[f][0] * v,
+                                     axes[f][1] + t1s[f][1] * u + t2s[f][1] * v,
+                                     axes[f][2] + t1s[f][2] * u + t2s[f][2] * v);
+        sandbox::OreDisc disc;
+        if (sandbox::discAtDirection(world, dir, disc) && disc.ore == want) {
+          out = disc;
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+bool findEmptyDirection(const sandbox::WorldAdapter& world, sandbox::D3& out) {
+  static const double axes[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+  static const double t1s[6][3] = { { 0, 1, 0 }, { 0, 1, 0 }, { 1, 0, 0 }, { 1, 0, 0 }, { 1, 0, 0 }, { 1, 0, 0 } };
+  static const double t2s[6][3] = { { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 }, { 0, 1, 0 }, { 0, 1, 0 } };
+  const int n = 14;
+  for (int f = 0; f < 6; f++) {
+    for (int iy = 0; iy < n; iy++) {
+      for (int ix = 0; ix < n; ix++) {
+        const double u = -0.88 + 1.76 * ix / (n - 1);
+        const double v = -0.88 + 1.76 * iy / (n - 1);
+        const sandbox::D3 dir = dir3(axes[f][0] + t1s[f][0] * u + t2s[f][0] * v,
+                                     axes[f][1] + t1s[f][1] * u + t2s[f][1] * v,
+                                     axes[f][2] + t1s[f][2] * u + t2s[f][2] * v);
+        sandbox::OreDisc disc;
+        if (!sandbox::discAtDirection(world, dir, disc)) {
+          out = dir;
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+bool allNone(const sandbox::NodeReadings& r) {
+  return r.copper == sandbox::ReadingTier::None && r.tin == sandbox::ReadingTier::None &&
+         r.iron == sandbox::ReadingTier::None;
 }
 
 struct Probe {
@@ -786,6 +883,230 @@ void testLogStore() {
   check(!store.removeLog(log.id), "removing the same log twice returns false");
 }
 
+void testStrataDeterminism() {
+  using namespace sandbox;
+  RadiusWorld world(600000.0, 0);
+  const D3 dirs[] = { dir3(0.9, 0.35, -0.25), dir3(-0.4, 0.8, 0.3), dir3(0.1, -0.7, 0.6) };
+  bool deterministic = true, ordered = true;
+  bool seen[4] = {};
+  for (const D3& dir : dirs) {
+    int prev = 0;
+    for (double depth = 0; depth <= 600.0; depth += 2.0) {
+      const RockType r = strataAt(world, dir, depth);
+      deterministic = deterministic && r == strataAt(world, dir, depth);
+      const int rank = static_cast<int>(r);
+      if (rank < prev) ordered = false;
+      prev = rank;
+      seen[rank] = true;
+    }
+  }
+  check(deterministic, "strata are deterministic at the same direction and depth");
+  check(ordered, "strata stay in depth order and never cross");
+  check(seen[0] && seen[1] && seen[2] && seen[3], "all four rock layers appear with depth");
+}
+
+void testOreHostRules() {
+  using namespace sandbox;
+  RadiusWorld world(600000.0, 0);
+  const OreType ores[3] = { OreType::Copper, OreType::Tin, OreType::Iron };
+  for (OreType ore : ores) {
+    OreDisc disc;
+    const bool found = findDisc(world, ore, disc);
+    check(found, "an ore disc of each type is generated");
+    if (!found) continue;
+    const RockType host = strataAt(world, disc.center, disc.depth);
+    check(hostSupports(host, disc.ore), "every generated disc sits in a compatible host rock");
+    const GeologySample sample = sampleAt(world, disc.center, disc.depth);
+    check(sample.ore == disc.ore, "a sample at the disc center returns its ore");
+    check(sample.rock == host, "a sample at the disc center returns the host rock");
+    check(sample.richness > 0.0 && sample.richness <= 1.0, "a sample at the disc center has positive richness");
+    check(sampleAt(world, disc.center, disc.depth).ore == sample.ore, "sampleAt is deterministic");
+  }
+
+  bool hostOk = true;
+  bool richnessOk = true;
+  const D3 dirs[] = { dir3(0.9, 0.35, -0.25), dir3(-0.6, 0.2, 0.75), dir3(0.3, -0.8, -0.4) };
+  for (const D3& dir : dirs) {
+    for (double depth = 0; depth <= 520.0; depth += 3.0) {
+      const GeologySample s = sampleAt(world, dir, depth);
+      if (s.ore != OreType::None) {
+        if (!hostSupports(s.rock, s.ore)) hostOk = false;
+      }
+      if (s.richness < 0.0 || s.richness > 1.0) richnessOk = false;
+    }
+  }
+  check(hostOk, "no sample at any depth puts ore in an incompatible host rock");
+  check(richnessOk, "sample richness stays within 0..1");
+}
+
+void testRadiusInvariance() {
+  using namespace sandbox;
+  RadiusWorld small(120000.0, 0), large(600000.0, 0), moon(31700.0, 1);
+  const D3 dirs[] = { dir3(0.9, 0.35, -0.25), dir3(-0.4, 0.8, 0.3), dir3(0.1, -0.7, 0.6) };
+
+  bool sameStrata = true;
+  for (const D3& dir : dirs) {
+    for (double depth = 0; depth <= 520.0; depth += 7.0) {
+      const RockType rs = strataAt(small, dir, depth), rl = strataAt(large, dir, depth),
+                      rm = strataAt(moon, dir, depth);
+      if (rs != rl || rs != rm) sameStrata = false;
+    }
+  }
+  check(sameStrata, "strata match at 120000 m, 600000 m and moon 31700 m");
+
+  OreDisc disc;
+  check(findDisc(large, OreType::Copper, disc), "a test disc is found at 600000 m");
+  OreDisc ds;
+  const bool hasSmall = discAtDirection(small, disc.center, ds);
+  check(hasSmall && ds.ore == disc.ore && ds.depth == disc.depth && ds.radius == disc.radius &&
+            ds.thickness == disc.thickness,
+        "the same direction cell gives the same disc at 120000 m");
+
+  // On the disc center direction the lateral offset is zero, so depth samples do not depend on the radius.
+  bool sameSamples = true;
+  for (double depth = 0; depth <= 520.0; depth += 7.0) {
+    const GeologySample ss = sampleAt(small, disc.center, depth), sl = sampleAt(large, disc.center, depth);
+    if (ss.rock != sl.rock || ss.ore != sl.ore || ss.richness != sl.richness) sameSamples = false;
+    const RockType rs = strataAt(small, disc.center, depth), rl = strataAt(large, disc.center, depth);
+    if (rs != rl) sameSamples = false;
+  }
+  check(sameSamples, "sampleAt matches at 120000 m and 600000 m");
+
+  const GeologySample cs = sampleAt(small, disc.center, disc.depth);
+  const GeologySample cl = sampleAt(large, disc.center, disc.depth);
+  check(cs.ore == disc.ore && cl.ore == disc.ore && cs.richness == cl.richness,
+        "sampleAt at the disc center matches at both planet radii");
+
+  OreDisc dm;
+  check(findDisc(moon, OreType::Copper, dm), "a test disc is found on the moon");
+  const GeologySample cm = sampleAt(moon, dm.center, dm.depth);
+  check(cm.ore == dm.ore && cm.richness > 0.0, "sampleAt works on the moon radius");
+
+  const DensityResult dsm = densitySearch(small, disc.center);
+  const DensityResult dlg = densitySearch(large, disc.center);
+  check(near(dsm.copper, dlg.copper, 1e-12) && near(dsm.tin, dlg.tin, 1e-12) && near(dsm.iron, dlg.iron, 1e-12),
+        "densitySearch matches at 120000 m and 600000 m");
+  check(dsm.copper > 0.0 && dsm.copper <= 1.0, "density is positive at a copper disc center");
+  const DensityResult dmu = densitySearch(moon, dm.center);
+  check(dmu.copper > 0.0 && dmu.copper <= 1.0 && dmu.tin >= 0.0 && dmu.tin <= 1.0,
+        "densitySearch gives a bounded copper probability at a moon disc");
+
+  NodeReadings ns, nl;
+  check(nodeSearch(small, disc.center, disc.depth, 10.0, ns), "node search works at 120000 m");
+  check(nodeSearch(large, disc.center, disc.depth, 10.0, nl), "node search works at 600000 m");
+  check(ns.get(disc.ore) == ReadingTier::Large && ns.get(disc.ore) == nl.get(disc.ore),
+        "node search gives the same center reading at both planet radii");
+}
+
+void testDensityAndNodeSearch() {
+  using namespace sandbox;
+  RadiusWorld world(600000.0, 0);
+  OreDisc cu;
+  check(findDisc(world, OreType::Copper, cu), "a copper disc is found for prospecting");
+
+  const DensityResult d1 = densitySearch(world, cu.center);
+  const DensityResult d2 = densitySearch(world, cu.center);
+  check(d1.copper == d2.copper && d1.tin == d2.tin && d1.iron == d2.iron, "densitySearch is deterministic");
+  check(d1.copper > 0.0 && d1.copper <= 1.0 && d1.tin >= 0.0 && d1.tin <= 1.0 && d1.iron >= 0.0 &&
+            d1.iron <= 1.0,
+        "density probabilities stay within 0..1 and show copper at a copper disc");
+
+  NodeReadings center;
+  check(nodeSearch(world, cu.center, cu.depth, 10.0, center), "node search accepts a 10 m radius");
+  check(center.get(cu.ore) == ReadingTier::Large, "node search at the disc center reads Large");
+  check(center.get(OreType::Tin) == ReadingTier::None && center.get(OreType::Iron) == ReadingTier::None,
+        "node search reports None for other ores at a single-ore disc");
+
+  NodeReadings nearRim;
+  check(nodeSearch(world, cu.center, cu.depth + 20.0, 10.0, nearRim), "node search accepts a deeper sample");
+  check(static_cast<int>(nearRim.get(cu.ore)) < static_cast<int>(ReadingTier::Large),
+        "node search reads lower away from the disc center");
+
+  NodeReadings far;
+  check(nodeSearch(world, cu.center, cu.depth + 40.0, 12.0, far), "node search accepts a 12 m radius");
+  check(allNone(far), "node search reads None when the disc is beyond the search radius");
+
+  D3 empty;
+  check(findEmptyDirection(world, empty), "an empty direction cell is found");
+  NodeReadings emptyRead;
+  check(nodeSearch(world, empty, 200.0, 10.0, emptyRead), "node search works in an empty cell");
+  check(allNone(emptyRead), "node search reads None in a cell with no disc");
+  const DensityResult emptyDensity = densitySearch(world, empty);
+  check(std::isfinite(emptyDensity.copper) && emptyDensity.copper >= 0.0 && emptyDensity.copper <= 1.0,
+        "regional density is still a bounded probability in an empty cell");
+
+  NodeReadings bad;
+  check(!nodeSearch(world, cu.center, cu.depth, 5.0, bad), "node search rejects a radius below 6 m");
+  check(allNone(bad), "rejected node search leaves the readings unchanged");
+  check(!nodeSearch(world, cu.center, cu.depth, 13.0, bad), "node search rejects a radius above 12 m");
+  check(!nodeSearch(world, cu.center, cu.depth, std::nan(""), bad), "node search rejects a non-finite radius");
+}
+
+void testExcavationStore() {
+  using namespace sandbox;
+  RadiusWorld world(600000.0, 0);
+  EditStore store;
+  const PlanetAnchor at = makeAnchor(0.9, 0.35, -0.25, 0);
+
+  ExcavationRecord shaft;
+  shaft.nx = at.nx;
+  shaft.ny = at.ny;
+  shaft.nz = at.nz;
+  shaft.depth = 12.3456789012345;
+  shaft.radius = 1.75;
+  check(store.addExcavation(world, shaft), "add an excavation node");
+  check(shaft.id != 0 && shaft.revision != 0 && shaft.body == 0, "excavation gets id, revision and body");
+  check(store.excavationCount() == 1, "one excavation node is stored");
+
+  ExcavationRecord probe = shaft;
+  probe.id = 0;
+  probe.radius = 0.0;  // ignored by find
+  const ExcavationRecord* found = store.findExcavationNear(world, probe);
+  check(found != nullptr && found->id == shaft.id, "find the excavation node near its direction and depth");
+  check(found != nullptr && found->nx == shaft.nx && found->ny == shaft.ny && found->nz == shaft.nz &&
+            found->depth == shaft.depth && found->radius == shaft.radius,
+        "excavation keeps its full double direction, depth and radius");
+
+  ExcavationRecord dup = shaft;
+  dup.id = 0;
+  dup.depth += 0.01;
+  check(!store.addExcavation(world, dup), "a duplicate excavation within 2 cm is rejected");
+  check(store.excavationCount() == 1, "rejected excavation is not stored");
+
+  ExcavationRecord second = shaft;
+  second.id = 0;
+  second.depth += 2.0;
+  check(store.addExcavation(world, second), "a second shaft at another depth on the same direction is stored");
+  check(store.excavationCount() == 2, "two excavation nodes are stored");
+  probe.depth = second.depth;
+  const ExcavationRecord* foundSecond = store.findExcavationNear(world, probe);
+  check(foundSecond != nullptr && foundSecond->id == second.id, "the deeper shaft is found at its own depth");
+  probe.depth = shaft.depth + 1.0;
+  check(store.findExcavationNear(world, probe) == nullptr, "no shaft is found between the two depths");
+
+  ExcavationRecord bad = shaft;
+  bad.id = 0;
+  bad.nx = 0;
+  bad.ny = 0;
+  bad.nz = 0;
+  check(!store.addExcavation(world, bad), "an excavation with a zero direction is rejected");
+  bad = shaft;
+  bad.id = 0;
+  bad.radius = 0.0;
+  check(!store.addExcavation(world, bad), "an excavation with zero radius is rejected");
+  bad = shaft;
+  bad.id = 0;
+  bad.depth = -1.0;
+  check(!store.addExcavation(world, bad), "an excavation with negative depth is rejected");
+  check(store.excavationCount() == 2, "invalid excavation records are not stored");
+
+  check(store.removeExcavation(shaft.id), "remove an excavation node");
+  check(store.excavationCount() == 1, "excavation count drops after remove");
+  probe.depth = shaft.depth;
+  check(store.findExcavationNear(world, probe) == nullptr, "removed excavation is gone");
+  check(!store.removeExcavation(shaft.id), "removing the same excavation twice returns false");
+}
+
 }  // namespace
 
 int main() {
@@ -802,6 +1123,11 @@ int main() {
   testRecipes();
   testBulkStore();
   testLogStore();
+  testStrataDeterminism();
+  testOreHostRules();
+  testRadiusInvariance();
+  testDensityAndNodeSearch();
+  testExcavationStore();
   std::printf("sandbox tests: %d checks, %d failures\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }
