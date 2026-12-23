@@ -451,21 +451,58 @@ struct Survival {
     float y = 0, turn = 0;
   };
 
+  // a piece on the grid of a house. group: what of a cell it takes, and so what excludes what
   struct Piece {
-    int house = 0, shape = S_FLOOR, i = 0, j = 0, k = 0, side = 0;
+    int house = 0, shape = S_FLOOR, i = 0, j = 0, k = 0, side = 0;  // side: which edge; for roofs and stairs how it is turned
+    int half = 0;       // half storeys up or down: foundations step along a slope, and what stands on them goes along
+    bool open = false;  // a door
+
+    enum { FLOORS, EDGES, ROOFS, GABLES, STAIRS, POSTS };
 
     bool operator==(const Piece& o) const {
-      return house == o.house && i == o.i && j == o.j && k == o.k && group() == o.group() && (group() != 1 || side == o.side);
+      return house == o.house && i == o.i && j == o.j && k == o.k && group() == o.group() &&
+             (group() != EDGES && group() != GABLES || side == o.side);
     }
 
-    int group() const { return shape == S_FLOOR ? 0 : shape == S_ROOF ? 2 : 1; }
+    static int groupOf(int shape) {
+      return shape == S_FLOOR || shape == B_FOUNDATION || shape == B_PLANKFLOOR ? FLOORS
+             : shape == S_ROOF || shape == B_THATCH || shape == B_SHINGLES      ? ROOFS
+             : shape == B_GABLE                                                 ? GABLES
+             : shape == B_STAIRS                                                ? STAIRS
+             : shape == B_POST                                                  ? POSTS
+                                                                                : EDGES;
+    }
+
+    int group() const { return groupOf(shape); }
+
+    static bool door(int shape) {
+      return shape == S_DOOR || shape == B_WATTLEDOOR || shape == B_PLANKDOOR || shape == B_STONEDOOR;
+    }
+  };
+
+  // what stands free of any grid, where you put it: shelters, stations, furniture, fences in the open
+  struct Thing {
+    int shape = 0;
+    planet::D3 n;
+    float y = 0, turn = 0;
+  };
+
+  // what has lost its hold comes down a little later
+  struct Fall {
+    bool thing = false;
+    Piece p;
+    Thing t;
+    float in = 0;
   };
 
   static constexpr float WIDE = 3.0f, HIGH = 2.7f, SILL = 0.2f;  // SILL: the top of a floor, where walls stand
   std::vector<House> houses;
   std::vector<Piece> pieces;
-  int building = -1;  // index in BOOK, -1: not building
-  int ghostTurn = 0;
+  std::vector<Thing> things;
+  std::vector<Fall> falls;
+  int building = -1;  // index in PIECES (survival_build.inc), -1: not building
+  int ghostTurn = 0, lastPiece = 1;
+  float warmth = 1;  // night and rain outside take it, fire, torch and a roof give it back
 
   // ---- fires you made: where, and for how long they burn
   struct Fire {
@@ -589,6 +626,12 @@ struct Survival {
       for (uint32_t v : e) fprintf(h, " %u", v);
       fprintf(h, "\n");
     }
+    // newer keys: after all the old ones
+    for (const Thing& o : things)
+      fprintf(h, "thing %d %.12g %.12g %.12g %g %g\n", o.shape, o.n.x, o.n.y, o.n.z, o.y, o.turn);
+    for (size_t i = 0; i < pieces.size(); i++)
+      if (pieces[i].half || pieces[i].open) fprintf(h, "state %d %d %d\n", (int)i, pieces[i].half, (int)pieces[i].open);
+    fprintf(h, "warm %g\n", warmth);
     if (fclose(h) == 0) MoveFileExW(t.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
   }
 
@@ -630,9 +673,19 @@ struct Survival {
           good = fscanf(h, "%u", &e) == 1;
           if (good) digs[id].push_back(e);
         }
-      } else break;
+      } else if (!strcmp(k, "thing")) {
+        Thing o;
+        good = fscanf(h, "%d %lf %lf %lf %f %f", &o.shape, &o.n.x, &o.n.y, &o.n.z, &o.y, &o.turn) == 6;
+        if (good) things.push_back(o);
+      } else if (!strcmp(k, "state")) {
+        int half, open;
+        good = fscanf(h, "%d %d %d", &n, &half, &open) == 3;
+        if (good && n >= 0 && n < (int)pieces.size()) pieces[n].half = half, pieces[n].open = open != 0;
+      } else if (!strcmp(k, "warm")) good = fscanf(h, "%f", &warmth) == 1;
+      else break;
     }
     fclose(h);
+    warmth = std::clamp(warmth, 0.f, 1.f);
     health = std::clamp(health, 0.05f, 1.f);
     food = std::clamp(food, 0.f, 1.f);
     drink = std::clamp(drink, 0.f, 1.f);
