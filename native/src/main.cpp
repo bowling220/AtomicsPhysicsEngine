@@ -211,12 +211,12 @@ static bool createWindow(HINSTANCE inst) {
   return glLoadAll();
 }
 
-static void play() {
+static void play(bool survival) {
   std::string e;
   SetCursor(LoadCursor(nullptr, IDC_WAIT));
   // before, because the planet looks how much memory is free
   shots.release();
-  if (beachmap::enter(hwnd, docsDir(), testRun, startMenu.changed, e)) {
+  if (beachmap::enter(hwnd, docsDir(), testRun, startMenu.changed, survival, e)) {
     playing = true;
     startMenu.changed = false;
   } else {
@@ -243,7 +243,7 @@ static void menu() {
   ui.end();
   SwapBuffers(hdc);
   if (go == StartMenu::QUIT) running = false;
-  if (go == StartMenu::PLAY) play();
+  if (go == StartMenu::PLAY || go == StartMenu::SURVIVAL) play(go == StartMenu::SURVIVAL);
 }
 
 static void pump() {
@@ -336,7 +336,7 @@ static void runTests(const wchar_t* line) {
       frames(3);
       screenshot(L"screen_main");
       click(StartMenu::PLAY);
-      std::string log = playing ? t.run(at + wcslen(t.word)) : "The planet FAILED: " + msg;
+      std::string log = playing ? wcsstr(line, L" modes") ? "" : t.run(at + wcslen(t.word)) : "The planet FAILED: " + msg;
       if (playing) stopPlaying();
       frames(3);
       screenshot(L"screen_back");
@@ -348,6 +348,15 @@ static void runTests(const wchar_t* line) {
                  playing && now() - from < 5 ? "ok" : "FAILED");
         log += b;
         if (playing) stopPlaying();
+        // the other game, and back
+        for (int go : { StartMenu::SURVIVAL, StartMenu::PLAY }) {
+          const double t0 = now();
+          click(go);
+          snprintf(b, sizeof b, "%s after %.2f s %s\n", go == StartMenu::SURVIVAL ? "Into Survival" : "Back to the Sandbox", now() - t0,
+                   playing && beachmap::wild() == (go == StartMenu::SURVIVAL) ? "ok" : "FAILED");
+          log += b;
+          if (playing) stopPlaying();
+        }
       }
       report(t.file, log);
       return;

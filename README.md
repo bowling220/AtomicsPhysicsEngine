@@ -57,6 +57,14 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
 
   ![The moon in pieces](docs/images/power_moon.jpg)
 
+- **Survival.** A second game on a much smaller planet: woods, rivers, swamps, ruins, camps and small caves. Gather sticks and stones, make a knife, carve a spear or a bow with it (every stroke takes wood off), hunt, fish, build a house from walls that snap together, and mine in the caves with a pickaxe you made.
+
+  ![A house from walls that snap together](docs/images/survival_house.jpg)
+  ![Carving a spear](docs/images/survival_carving.jpg)
+  ![A ruin in the wood](docs/images/survival_ruin.jpg)
+
+- **Two voxel planets.** Rime, a world of ice, and Ember, a hot one. You reach them through space like the moon.
+
 ## Play it
 
 Download the zip from the [Releases](../../releases) page, unzip it anywhere and run `Play.bat`.
@@ -71,7 +79,7 @@ The main menu shows places of the world. Its Settings page changes the picture, 
 
 ![The main menu](docs/images/menu.jpg)
 
-If the graphics driver gives up, the game writes what the card was doing to `saves/crash.txt`. Please attach that file to an [issue](../../issues). As long as it is there, the game starts in a slower, more careful way; delete it to go back.
+If the graphics driver gives up, the game writes what the card was doing to `saves/crash.txt`. Please attach that file to an [issue](../../issues). As long as it is there, the game starts in a slower, more careful way, and after a second crash with simpler shaders and without trees; delete it to go back. A new version starts afresh by itself.
 
 ## Keys
 

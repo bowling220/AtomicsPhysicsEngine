@@ -82,6 +82,10 @@ const int FOCUS = 1920 * 1088 + 4 * 522240;  // the place in FX behind the cloud
 
 // k = 2, once a frame: on what you look at. It follows as fast as an eye does
 void refocus() {
+  if (pc.g.lens.y > 0.0) {
+    pc.g.FX.d[FOCUS] = vec4(pc.g.lens.y, 0.0, 0.0, 0.0);
+    return;
+  }
   float sum = 0.0, ws = 0.0;
   for (int k = 0; k < 25; k++) {
     vec2 q = vec2(k % 5, k / 5) - 2.0, uv = 0.5 + q * 0.016 * vec2(pc.g.res.y / pc.g.res.x, 1.0);
@@ -694,7 +698,8 @@ void main() {
     m1 = m1 * f + add;
     lo = lo * f + add;
     hi = hi * f + add;
-    m2 = m2 * f + vec3(0.02, 0.008, 0.008) * a;
+    // how dim a place is comes with noise: the average over frames may be that much off from this one
+    m2 = m2 * f + vec3(0.02, 0.008, 0.008) * a + abs(m1) * 0.35 * (1.0 - k);
   }
   if (pc.g.opt[3].w > 0.5) {  // without the frames before
     vec3 q = low.x > full.x * 1.01

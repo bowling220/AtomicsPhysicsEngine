@@ -8,8 +8,10 @@
 namespace beachmap {
 // it has been started in this run
 bool loaded();
-// show it (and start it the first time). changed: the start menu has written new settings
-bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool changed, std::string& err);
+// is it the survival game that is open?
+bool wild();
+// show it (and start it the first time). changed: the start menu has written new settings; survival: which game
+bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool changed, bool survival, std::string& err);
 // hide it, stop its clock and its sound
 void leave();
 // the engine's window is being closed: stop loading
@@ -33,6 +35,7 @@ std::string testForce(void (*pump)());
 std::string testSpeed(void (*pump)());
 // the worn land and the rock formations, before and after, and the ground on both sides alike     // frame rate with real frame
 // times, and what each pass costs
+std::string testSurvival(void (*pump)());  // the survival game: its planet, tools, caves, buildings
 std::string testTerrain(void (*pump)());
 // every page of the Esc menu, every quality level with its frame rate, clouds from inside and above
 std::string testMenu(void (*pump)());

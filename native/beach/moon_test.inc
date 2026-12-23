@@ -57,7 +57,7 @@ std::string testMoon(void (*pump)()) {
     const float T[] = { 0.8f, 1.5f, 1.8f, 2.4f, 3.5f, 5.5f, 9, 15, 30, 55 };
     in.hit['J'] = true;
     run(2);
-    const auto& L = G.lost[1 - planet::body];
+    const auto& L = G.lost[planet::partner()];
     say("J blows it up", L.on);
     if (!L.on) return;
     const float y0 = G.yaw, p0 = G.pitch;

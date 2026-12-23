@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 // Once a frame: heights and slopes laid out for drawing, so a pixel gets a smooth surface from four reads.
 #include "common.glsl"
+#include "voxmarch.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 
 void main() {
@@ -35,6 +36,11 @@ void main() {
     y[k] = h > 1e-3 ? b[k] + pc.g.S[pc.s].d[n].z + h : w.x < 1e-3 ? b[k] + h : e;
   }
   if (w.x <= 2e-3 && s.z > 0.01) y = vec4(0.0);  // the kept level is flat
+  // on a voxel world the ground is drawn from its columns, but for those somebody has changed
+  if (VOXEL && abs(s.x - pc.g.M[pc.s].d[i].w) > 0.012) {
+    ivec3 v = voxCellOf(PL.N + chartStep((vec2(c) + 0.5) * DX));
+    pc.g.GRS.d[voxMarkAt(v.xy)] = voxMark(v.z, v.xy);
+  }
   pc.g.DS.d[i] = vec4(s.x, (b.x - b.y) / (2.0 * DX), (b.z - b.w) / (2.0 * DX), s.y);
   pc.g.DW.d[i] = vec4(deep, (y.x - y.y) / (2.0 * DX), (y.z - y.w) / (2.0 * DX), w.x > 2e-3 ? length(w.yz) / w.x : 0.0);
 }

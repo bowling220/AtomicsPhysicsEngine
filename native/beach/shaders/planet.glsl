@@ -51,7 +51,8 @@ layout(buffer_reference, scalar) buffer Planet {
   // 1 = something burns, 1 = something is burnt here, rain (0 to 1), how many places of burn[] are used
   vec4 fire;
   vec4 ice[32];  // blows on the ice near you, two places each (icecrack.glsl)
-  ivec4 ices;  // how many; 1 = one of them has just broken through; 1 = redwoods stand near (tree.comp)
+  ivec4 ices;  // how many; 1 = one of them has just broken through; 1 = redwoods stand near (tree.comp); 1 = this is the
+  // survival planet (WILD)
   vec4 knock;  // the last blast: where, and when. It shakes icicles off
   // where the chart touches on its face of the cube, the same squares as the trees stand on: tangents, and how far into a square
   vec4 farm;
@@ -59,4 +60,11 @@ layout(buffer_reference, scalar) buffer Planet {
   // what people left near you (props.glsl): x, height over the sea, z, which + how far it is turned round (0 to 1); how many
   vec4 props[12];
   ivec4 propN;
+  // the voxel worlds (voxmarch.glsl). For each face of the cube the two walls between columns that lie near you: normal and
+  // distance, then across them and distance from the middle; which columns they are, and (x of the three) the face turned to you
+  vec4 voxN[12], voxT[12];
+  ivec4 voxI[6];
+  ivec4 voxNow[24];  // per face and level: the first column kept, now and the frame before
+  ivec4 voxOn;  // 1 = this is one; which bodies the next two are
+  vec4 worlds[2];  // other bodies in the sky, besides g.moon: the way there, sine of half their width
 };

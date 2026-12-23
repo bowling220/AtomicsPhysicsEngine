@@ -47,7 +47,8 @@ void Game::setMenu(bool on) {
 }
 
 void Game::options(Globals& g) {
-  const Settings& s = set_;
+  Settings s = set_;
+  if (planet::wild && !cine) s.soften();
   using S = Settings;
   const float steps = std::max(1.f, s[S::SHADOWS]), reach = s[S::GRASS];
   const float o[8][4] = { { grav(), s[S::SLOPE], s[S::DUST], s[S::THROW] },
@@ -59,7 +60,18 @@ void Game::options(Globals& g) {
                           { blastAt.x, blastAt.y, blastAt.z, blast },
                           { s[S::CONTRAST], s[S::COLOUR], s[S::WARM], s[S::VIGNETTE] } };
   memcpy(g.opt, o, sizeof o);
+  if (planet::wild) {  // the survival game: damp air, light in shafts, colours of an overcast wood. The horizon is close
+    g.opt[2][2] *= 1.7f;
+    g.opt[3][0] *= 2.6f;
+    g.opt[3][1] = std::min(g.opt[3][1] + 0.35f, 2.6f);
+    g.opt[4][2] = std::min(g.opt[4][2], 330.f);
+    g.opt[7][0] *= 1.05f;
+    g.opt[7][1] *= 0.80f;
+    g.opt[7][2] -= 0.10f;
+    g.opt[7][3] = std::min(1.f, g.opt[7][3] + 0.35f);
+  }
   g.lens[0] = 0.014f * s[S::FOCUS];
+  g.lens[1] = focusAt;
   g.opt[8][2] = waveHigh;
   g.opt[8][3] = s[S::CLOUDS];
   blast = 0;
@@ -73,7 +85,7 @@ void Game::options(Globals& g) {
   skyNumbers(g);
   beach.SEG = (int)s[S::MESH];
   beach.maxSteps = (int)s[S::STEPS];
-  beach.treesTo = s[S::TREES];
+  beach.treesTo = g.opt[4][2];
   beach.grassGroups = (int)std::ceil(reach / 0.28f / 4);
   beach.bushGroups = (int)std::ceil(s[S::BUSHES] / 0.8f / 4);
 }
@@ -109,7 +121,9 @@ void Game::menu(int W, int H) {
   for (int p = 0; p < S::PAGES; p++) {
     ui.cx = x + 14;
     ui.cy = y + 58 + p * (ui.lineH + 11);
-    if (ui.button(S::PAGE[p], p == menuPage, rail - 28)) menuPage = p;
+    const bool craft_ = surv && p == S::POWERPAGE;
+    if (surv && (p == S::SHOWCASE || p == S::WORLDPAGE)) continue;  // these belong to the sandbox
+    if (ui.button(craft_ ? "Make things" : S::PAGE[p], p == menuPage, rail - 28)) menuPage = p;
   }
   ui.cx = x + 14;
   ui.cy = y + h - 2 * (ui.lineH + 11) - 10;
@@ -185,7 +199,8 @@ void Game::menu(int W, int H) {
     ui.label("K goes to the next kind of weather while you play.");
   }
   if (menuPage == S::SHOWCASE) showcase();
-  else if (menuPage == S::POWERPAGE) powerPage();
+  else if (menuPage == S::POWERPAGE) surv ? craftPage() : powerPage();
+  else if (menuPage == S::WORLDPAGE) travelPage();
   else if (menuPage != S::DISTANCE) {
     ui.cy += 4;
     if (ui.button("Put this page back to normal", false)) {

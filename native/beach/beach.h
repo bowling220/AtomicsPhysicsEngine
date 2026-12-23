@@ -84,6 +84,17 @@ struct Beach {
   vk::Buffer UIV[FRAMES];  // corners of the panels
   vk::Buffer FONT, fontStage;
 
+  // the survival game (survival.inc): what stands, lies and flies near you, handed over every frame; the cave you are in, copied
+  // over when you go in and wherever you dig
+  static constexpr int THINGS = 384;
+  static constexpr int CAVEX = 192, CAVEY = 96, CAVEZ = 192;  // cells of 25 cm
+  vk::Buffer GEAR[FRAMES], CAVE, caveStage[FRAMES];
+  VkPipeline gearDraw = nullptr, caveDraw = nullptr;
+  uint32_t things = 0, thingsHeld = 0;  // in GEAR; the first ones are in your hands
+  uint32_t only = ~0u;  // for tests: which of the groups of a picture are drawn, 1 trees, 2 things of the survival game
+  bool inCave = false;  // then nothing outside it is worked out or drawn
+  cave::Cave* cave_ = nullptr;  // whose changes have to be copied
+
   // what the drawing reads of the simulation while the next frame's simulation runs beside it: the bodies and the map of them,
   // which a step clears and builds again, copied at the end of each frame's simulation; and the table of trees. Everything else
   // it reads always holds whole values
@@ -105,6 +116,7 @@ struct Beach {
   VkPipeline treeCover = nullptr, treeDraw = nullptr;  // first only their depth, then their colour
   VkPipeline propDraw = nullptr;  // what people left (shaders/props.glsl)
   VkPipeline uiDraw = nullptr, diveDraw = nullptr;
+  VkPipeline voxC = nullptr, voxDraw = nullptr, voxFar = nullptr;  // the voxel worlds
   VkPipeline surfFar = nullptr;  // the land farther away than anybody can see what it is made of
   VkPipeline bodyPlain = nullptr;  // bodies until bodyDraw is ready
 
@@ -180,6 +192,15 @@ struct Beach {
     INST = vk->buffer(120ull * 16384 * 32, true);
     TDR = vk->buffer((1024 + INDICES) * 4ull, true);
     indexed = false;
+  }
+
+  // only when somebody plays it
+  void makeSurvival() {
+    if (CAVE.b) return;
+    const VkDeviceSize cells = (16 + (VkDeviceSize)CAVEX * CAVEY * CAVEZ / 2) * 4;
+    for (auto& x : GEAR) x = vk->buffer(160 + 48 * THINGS, false);
+    for (auto& x : caveStage) x = vk->buffer(cells, false);
+    CAVE = vk->buffer(cells, true);
   }
 
   void init(vk::Context& c) {
@@ -307,6 +328,9 @@ private:
   void prepareDrawing(VkCommandBuffer c, const Now& now);
   void drawWorld(VkCommandBuffer c, const Now& now);
   void drawInside(VkCommandBuffer c);
+  void bringCave(VkCommandBuffer c);
+  void drawCave(VkCommandBuffer c);
+  void drawGear(VkCommandBuffer c);
   void finish(VkCommandBuffer c, const Now& now);
 
   // ---- parts of them
@@ -421,6 +445,7 @@ inline void Beach::makeBuffers(vk::Context& c) {
     BSHv[i] = c.buffer(BSH.size, true);
   }
   globalsFlush = c.buffer(sizeof(Globals), false);
+  if (planet::wild) makeSurvival();
   for (auto& x : UIV) x = c.buffer(UIMAX * 32, false);
 }
 
@@ -443,6 +468,7 @@ inline void Beach::makePipelines(vk::Context& c) {
   comp("interact", interact, spv::interact_comp);
   comp("rings", rings, spv::rings_comp);
   comp("lit", lit, spv::lit_comp);
+  comp("vox", voxC, spv::vox_comp);
   comp("page", page, spv::page_comp);
   comp("upscale", upscale, spv::upscale_comp, true);
   comp("splat", splat, spv::splat_comp);
@@ -465,6 +491,8 @@ inline void Beach::makePipelines(vk::Context& c) {
   const vk::Code plainLand = spv::surface_vert, land = c.coarse ? vk::Code(spv::surfcoarse_vert) : plainLand;
   vk::Look ground{ .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, .writeDepth = true, .two = c.coarse };
   draw(NEEDED, "surffar", surfFar, land, spv::surffar_frag, ground);
+  draw(LATER, "voxfar", voxFar, spv::sky_vert, spv::voxfar_frag, { .writeDepth = true });
+  draw(LATER, "voxdraw", voxDraw, spv::sky_vert, spv::vox_frag, { .writeDepth = true });
   draw(NEEDED, "bodyplain", bodyPlain, spv::body_vert, spv::bodyplain_frag, { .writeDepth = true });
   draw(NEEDED, "ui", uiDraw, spv::ui_vert, spv::ui_frag, { .blend = true, .flat = true });
 
@@ -482,22 +510,28 @@ inline void Beach::makePipelines(vk::Context& c) {
                        { "flame", "flame_u", flameDraw, spv::flame_vert, spv::flame_frag, { .blend = true, .over = true } } };
   for (const Kind& k : AIR) draw(NEEDED, k.name, k.p[0], k.vs, k.fs, k.look);
 
-  draw(LATER, "surface", surface[0], land, spv::surface_frag, ground);
-  draw(LATER, "treecover", treeCover, spv::tree_vert, spv::treecover_frag, { .writeDepth = true, .twice = 1 });
-  draw(LATER, "treedraw", treeDraw, spv::tree_vert, spv::tree_frag, { .twice = 2 });
+  // after two crashes these are left out: the land and the bodies are drawn by the simpler shaders, and there are no trees
+  auto detailed = [&](const char* name, VkPipeline& p, vk::Code vs, vk::Code fs, vk::Look look) {
+    if (!c.simple) draw(LATER, name, p, vs, fs, look);
+  };
+  detailed("surface", surface[0], land, spv::surface_frag, ground);
+  detailed("treecover", treeCover, spv::tree_vert, spv::treecover_frag, { .writeDepth = true, .twice = 1 });
+  detailed("treedraw", treeDraw, spv::tree_vert, spv::tree_frag, { .twice = 2 });
   draw(LATER, "props", propDraw, spv::prop_vert, spv::prop_frag, { .writeDepth = true });
-  draw(LATER, "bodydraw", bodyDraw[0], spv::body_vert, spv::body_frag, { .writeDepth = true });
+  draw(LATER, "gear", gearDraw, spv::gear_vert, spv::gear_frag, { .writeDepth = true });
+  draw(LATER, "cave", caveDraw, spv::sky_vert, spv::cave_frag, { .writeDepth = true });
+  detailed("bodydraw", bodyDraw[0], spv::body_vert, spv::body_frag, { .writeDepth = true });
   draw(LATER, "dive", diveDraw, spv::sky_vert, spv::dive_frag, {});
   // and for an eye under water
   ground.two = false;
   ground.under = true;
-  draw(LATER, "surface_u", surface[1], plainLand, spv::surface_frag, ground);
+  detailed("surface_u", surface[1], plainLand, spv::surface_frag, ground);
   for (const Kind& k : AIR) {
     vk::Look look = k.look;
     look.under = true;
     draw(LATER, k.under, k.p[1], k.vs, k.fs, look);
   }
-  draw(LATER, "bodydraw_u", bodyDraw[1], spv::body_vert, spv::body_frag, { .writeDepth = true, .under = true });
+  detailed("bodydraw_u", bodyDraw[1], spv::body_vert, spv::body_frag, { .writeDepth = true, .under = true });
 
   // The window goes on answering meanwhile, or Windows takes the game for dead and offers to close it. When everything has been
   // made before, all of it is there within seconds: that is worth waiting for

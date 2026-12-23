@@ -7,7 +7,7 @@
 #include "../beach/settings_rows.h"
 
 struct StartMenu {
-  enum Choice { NONE = -1, PLAY, NEWS_PAGE, SETTINGS_PAGE, QUIT, CHOICES };
+  enum Choice { NONE = -1, PLAY, SURVIVAL, NEWS_PAGE, SETTINGS_PAGE, QUIT, CHOICES };
 
   // NEWS_PAGE, SETTINGS_PAGE, or NONE: only the picture
   int page = NONE;
@@ -33,7 +33,7 @@ struct StartMenu {
       narrow = W < 900;
       left = narrow ? 20 : std::clamp(W / 20, 40, 110);
       wide = std::min(300, W - 2 * left);
-      tall = std::clamp(H / 13, 32, 58);
+      tall = std::clamp(std::min(H / 13, (H - TITLE - 50) / CHOICES - GAP), 24, 58);
       top = std::max(6, (H - TITLE - CHOICES * (tall + GAP) - 50) * 2 / 5);
       const int x = narrow ? 8 : left + wide + 36, edge = narrow ? 8 : 40;
       page = { x, edge, std::min(W - x - edge, 780), std::min(H - 2 * edge, 700) };
@@ -55,7 +55,7 @@ struct StartMenu {
     if (set_.old) set_.v[Settings::AUTOPICK] = 0;
   }
 
-  // draws everything; what was chosen: PLAY, QUIT or NONE. trouble: what went wrong, or null. place: what the
+  // draws everything; what was chosen: PLAY, SURVIVAL, QUIT or NONE. trouble: what went wrong, or null. place: what the
   // picture behind shows
   int draw(UI& ui, int W, int H, double now, bool started, const char* trouble, const char* place) {
     const float dt = (float)std::clamp(now - seconds, 0.0, 0.1);
@@ -111,7 +111,8 @@ private:
   }
 
   int buttons(UI& ui, const Layout& l, float dt, bool started) {
-    const char* const names[CHOICES] = { started ? "Continue" : "Play", "What's new", "Settings", "Quit" };
+    const char* const names[CHOICES] = { "Sandbox", "Survival", "What's new", "Settings", "Quit" };
+    const char* const about[] = { started ? "Back to where you were" : "Planets, powers and physics", "Craft, hunt, build and dig" };
     int go = NONE;
     if (key == VK_DOWN) picked = (picked + 1) % CHOICES;
     if (key == VK_UP) picked = (picked + CHOICES - 1) % CHOICES;
@@ -132,10 +133,15 @@ private:
       lit[i] += ((i == picked || i == page ? 1.f : 0.f) - lit[i]) * std::min(1.f, dt * 14);
       const float g = lit[i];
       const auto A = UI::ACCENT, T = UI::WHITE;
-      if (i == PLAY) {
+      if (i <= SURVIVAL) {
         const float k = 0.80f + 0.20f * g - (held ? 0.12f : 0.f);
-        ui.round(x, y, w, h, { A.r * k, A.g * k, A.b * k }, 1, 1);
-        ui.text(x + 24, y + (h - ui.high[UI::HEAD]) / 2, names[i], 0.02f, 0.05f, 0.08f, 1, 2);
+        // the wild one is green
+        const UI::Col C = i == PLAY ? A : UI::Col{ 0.56f, 0.80f, 0.42f };
+        ui.round(x, y, w, h, { C.r * k, C.g * k, C.b * k }, 1, 1);
+        const float two = ui.high[UI::HEAD] + (float)ui.lineH;
+        const bool room = h > two + 2 && ui.textW(about[i]) < w - 30;
+        ui.text(x + 24, y + (h - (room ? two : ui.high[UI::HEAD])) / 2, names[i], 0.02f, 0.05f, 0.08f, 1, 2);
+        if (room) ui.text(x + 24, y + (h + two) / 2 - ui.lineH - 1, about[i], 0.03f, 0.08f, 0.10f, 0.85f);
         continue;
       }
       ui.round(x, y, w, h, UI::GLASS, 0.72f, 1);

@@ -8,6 +8,7 @@ struct Picture {
   static constexpr float LEAST = 0.77f, LEAST_TEMPORAL = 0.5f;
   int mode = 0;
   float now = LEAST, sharpen = 1, target = 100;
+  float least = 0, most = 1;  // Auto stays between these; least 0: what the upscaler can hide
   double wait = 0;
   std::wstring file;
 
@@ -38,8 +39,8 @@ struct Picture {
       wait = 0;
       const float left = float(1000 / target / gpuMs);
       if (left < 0.97f || left > 1.12f) {
-        const float u = set_[Settings::UPSCALER], least = u < 0.5f || u > 2.5f ? LEAST_TEMPORAL : LEAST;
-        now = std::clamp(now * std::clamp(std::sqrt(left), 0.90f, 1.05f), least, 1.0f);
+        const float u = set_[Settings::UPSCALER], low = least > 0 ? least : u < 0.5f || u > 2.5f ? LEAST_TEMPORAL : LEAST;
+        now = std::clamp(now * std::clamp(std::sqrt(left), 0.90f, 1.05f), low, most);
       }
     }
     return now;
@@ -47,3 +48,5 @@ struct Picture {
 };
 
 static Picture picture;
+// the survival game: at most High, and fewer pixels before fewer frames
+static Picture wildPicture;

@@ -3,7 +3,13 @@
 void Game::picturePart(Globals& g, double dt) {
   const double gpu = ctx.gpuMs();
   const bool nv = set_[Settings::UPSCALER] > 2.5f, had = ctx.useDlss;
-  ctx.choose(cine ? 1.f : picture.size(dt, gpu), nv, picture.mode == 0);
+  if (planet::wild && !cine) {
+    wildPicture.most = Settings::soft ? std::min(set_[Settings::SCALE], 0.77f) : std::min(1.f, set_[Settings::SCALE]);
+    wildPicture.least = std::min(0.55f, wildPicture.most);
+    wildPicture.target = std::max(66.f, std::min(picture.target, 90.f));
+    static const bool still = testing && !wcsstr(GetCommandLineW(), L" auto");  // measurements want the same number of pixels
+    ctx.choose(still ? wildPicture.most : wildPicture.size(dt, gpu), nv, true);
+  } else ctx.choose(cine ? 1.f : picture.size(dt, gpu), nv, picture.mode == 0);
   if (ctx.useDlss != had) hadFrame = false;
   ctx.frameMs = float(dt * 1000);
   const float lw = (float)ctx.low.width, lh = (float)ctx.low.height, W = (float)ctx.size.width, H = (float)ctx.size.height;
@@ -88,15 +94,22 @@ void Game::hear() {
   sound.hissL = lev(e[0], 0.07f);
   sound.hissR = lev(e[1], 0.07f);
   const bool moon = planet::body;
-  sound.under = inSpace ? 0.9f : moon ? 0.75f : eye.y < beach.stateAt(1)[1] ? 1.f : 0.f;
+  sound.under = inSpace ? 0.9f : moon && !planet::voxel() ? 0.75f : eye.y < beach.stateAt(1)[1] ? 1.f : 0.f;
   {
-    const float w = windy() * high(3000, 14000);
+    const float w = windy() * (planet::voxel() ? float(1 - planet::step(1500, 4000, eye.y + W.datum)) : high(3000, 14000));
     sound.wind = on * std::min(1.f, std::pow(std::max(0.f, w - 2) / 17, 1.2f));
     sound.rain = on * (sky.rain * high(1200, 1700));
   }
   if (--listenIn < 0) {
     listenIn = 20;
     listen();
+  }
+  if (surv && surv->inCave) {  // no wind, no birds: only what you do, and it rings
+    sound.crashL = sound.crashR = sound.fizzL = sound.fizzR = sound.hissL = sound.hissR = 0;
+    sound.wind = sound.rain = sound.under = 0;
+    sound.place.life = sound.place.leaves = 0;
+    sound.place.echo = 0.9f;
+    listenIn = 0;
   }
   sound.dig = on * (tool[0] > 0 ? 0.5f : 0.f);
   // a level that jumps up is a new hit
@@ -112,6 +125,11 @@ void Game::hear() {
 int Game::footing() {
   using S = synth::Steps;
   const float* f = beach.stateAt(13);
+  if (planet::voxel()) {
+    const int m = planet::Column::of(under()).land().mat;
+    if (planet::body == 2) return m == planet::vox::M_SNOW ? S::SNOW : m == planet::vox::M_GREYROCK ? S::ROCK : S::ICE;
+    return m == planet::vox::M_ASH ? S::GRAVEL : S::ROCK;
+  }
   if (planet::body) return S::SAND;
   const planet::D3 n = under();
   const bool ice = std::fabs(beach.stateAt(1)[0] + W.datum - planet::ICE) < 0.004;
@@ -164,7 +182,7 @@ void Game::listen() {
 
 void Game::frame(double dt) {
   {
-    const float want = cine ? 1.f
+    const float want = cine || planet::wild ? 1.f
                        : picture.mode == Picture::N
                            ? std::min(set_[Settings::SCALE],
                                       std::min(3830.f / std::max(1u, ctx.size.width), 2170.f / std::max(1u, ctx.size.height)))
@@ -189,7 +207,7 @@ void Game::frame(double dt) {
   }
   if (reset) {
     beach.forget(beach.pg.win, nullptr);
-    beach.toolsNew = true;
+    beach.toolsNew = !planet::wild;
     reset = false;
     beach.fresh = true;
     bigWave = -100;
@@ -212,6 +230,8 @@ void Game::frame(double dt) {
   }
   if (cine) beach.uiN = 0;  // a film without writing on it
   planetFrame();
+  const Vec3 outside = eye;
+  if (surv && surv->inCave) eye = surv->caveEye;  // the place outside waits meanwhile
   // a blast shakes you
   const float yaw0 = yaw, pitch0 = pitch;
   if (jolt > 0.002f) {
@@ -259,7 +279,18 @@ void Game::frame(double dt) {
     g.moon[0] = m.x;
     g.moon[1] = m.y;
     g.moon[2] = m.z;
-    g.moon[3] = float((planet::body ? planet::RPLANET : planet::RMOON) / std::sqrt(planet::dot(o, o)));
+    g.moon[3] = float(planet::RB[planet::partner()] / std::sqrt(planet::dot(o, o)));
+    beach.pg.voxOn[1] = planet::body == 2 ? 1 : 2;
+    beach.pg.voxOn[2] = planet::body == 3 ? 1 : 3;
+    for (int i = 0; i < 2; i++) {
+      const planet::D3 v = wayTo(beach.pg.voxOn[1 + i]);
+      const double l = std::sqrt(planet::dot(v, v));
+      float* p = beach.pg.worlds[i];
+      p[0] = float(planet::dot(v, cx) / l);
+      p[1] = float(planet::dot(v, n) / l);
+      p[2] = float(planet::dot(v, cz) / l);
+      p[3] = float(planet::RB[beach.pg.voxOn[1 + i]] / l);
+    }
     if (g.sun.y < -0.10f && m.y > 0.04f) {
       g.day[3] = std::clamp((-0.10f - g.sun.y) / 0.10f, 0.f, 1.f) * std::clamp((m.y - 0.04f) / 0.12f, 0.f, 1.f);
       g.sun = m;
@@ -354,9 +385,13 @@ void Game::frame(double dt) {
   options(g);
   picturePart(g, dt);
   diveNumbers(g);
+  beach.things = 0;
+  beach.inCave = false;
+  if (surv) stage(g);
   yaw = yaw0;
   pitch = pitch0;
   beach.record(c, g, dive.on ? 0 : dt * timeRate());
+  eye = outside;
   // begun before the driver was done with the long shaders
   if (const bool early = !beach.builder->finished(); early != saidEarly) {
     saidEarly = early;

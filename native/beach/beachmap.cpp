@@ -43,6 +43,8 @@
 #pragma comment(lib, "delayimp.lib")
 
 namespace beachgame {
+#include "beach_globals.h"
+#include "cave.h"
 #include "beach.h"
 #include "sound.h"
 #define UI_NO_GL
@@ -57,6 +59,7 @@ namespace beachgame {
 #include "png.h"
 #include "picture.h"
 #include "recorder.h"
+#include "survival.h"
 #include "game.h"
 
 // the large functions of struct Game
@@ -71,6 +74,8 @@ namespace beachgame {
 #include "panels.inc"
 #include "moving.inc"
 #include "space.inc"
+#include "survival.inc"
+#include "survival_play.inc"
 #include "charts.inc"
 #include "frame.inc"
 
@@ -251,7 +256,9 @@ static void loading(int done, int all) {
   ReleaseDC(hwnd, dc);
 }
 
-bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool changed, std::string& err) {
+bool wild() { return planet::wild; }
+
+bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool changed, bool survival, std::string& err) {
   if (!startContext(engineWindow, docsDir, test, err)) return false;
   Game* g = made;
   if (g && changed && !test) {
@@ -286,6 +293,7 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool chang
       return false;
     }
   }
+  g->mode(survival);
   showGame(g);
   return true;
 }
@@ -313,6 +321,7 @@ void leave() {
   set_.save();
   game->beach.flush();
   game->W.save();
+  game->saveSurvival();
   game->sound.stop();
   vkDeviceWaitIdle(ctx.dev);
   ShowWindow(hwnd, SW_HIDE);
@@ -413,6 +422,27 @@ static void filmFrame() {
   }
 }
 
+// How many pictures a second are worth drawing, 0 for as many as can be. More than the screen shows only heat the card; nobody
+// needs many behind the menu, and next to none while another window is in front
+static float framesWanted() {
+  float cap = set_[Settings::CAP] >= 10 ? set_[Settings::CAP] : 0;
+  if (!set_.on(Settings::EASY) || testing || scan.on || !game->beach.builder->finished()) return cap;
+  auto least = [&](float f) { cap = cap > 0 ? std::min(cap, f) : f; };
+  static float screen = 0;
+  static double asked = -9;
+  if (now() - asked > 5) {
+    asked = now();
+    HDC dc = GetDC(parent);
+    screen = (float)GetDeviceCaps(dc, VREFRESH);
+    ReleaseDC(parent, dc);
+  }
+  least(screen >= 50 ? screen : 60);
+  if (IsIconic(parent)) least(5);
+  else if (GetForegroundWindow() != parent) least(12);
+  else if (menuOpen) least(30);
+  return cap;
+}
+
 bool frame() {
   if (!testing) {
     if (filmer.on && in.hit[VK_ESCAPE]) {
@@ -440,7 +470,7 @@ bool frame() {
   game->frame(dt);
   n++;
   if (!testing && !menuOpen && !game->cine && game->beach.builder->finished()) fitQuality(dt);
-  if (const float cap = set_[Settings::CAP]; cap >= 10) {
+  if (const float cap = framesWanted(); cap > 0) {
     const double till = t + 1.0 / cap;
     while (true) {
       const double left = till - now();
@@ -492,6 +522,8 @@ bool frame() {
 #include "fire_test.inc"
 #include "ice_test.inc"
 #include "moon_test.inc"
+#include "world_test.inc"
+#include "survival_test.inc"
 #include "begin_test.inc"
 #include "props_test.inc"
 #include "trees_test.inc"

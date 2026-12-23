@@ -22,7 +22,7 @@ inline void Beach::record(VkCommandBuffer v, Globals g, double dt) {
   watchSky(c, now);
   if (live() && fresh) fillWindow(c, now);
   makeSky(c, now);
-  if (live()) {
+  if (live() && !inCave) {
     liveFrames++;
     useHands(c, now);
     burn(c, now);
@@ -32,6 +32,7 @@ inline void Beach::record(VkCommandBuffer v, Globals g, double dt) {
     shadeGround(c, now);
   } else {
     simTime += std::min(dt, 0.05);
+    stepsLast = 0;
     for (int i = 0; i < 3 && !profile; i++) vk->stamp(c);  // those of the stages left out
   }
   copyForDrawing(c, now);
@@ -42,6 +43,7 @@ inline void Beach::record(VkCommandBuffer v, Globals g, double dt) {
   prepareDrawing(v, now);
   vk->beginDraw(v);
   if (inside.on) drawInside(v);
+  else if (inCave) drawCave(v);
   else drawWorld(v, now);
   vkCmdEndRendering(v);
   vk->stamp(v);
@@ -132,7 +134,7 @@ inline void Beach::bringTrees(Now& now) {
     pg.shNext[1] = (int)std::floor(g.cam.z / 0.2f) - 512;
   }
   if (shadeRow >= 0 && !inside.on) {  // inside a thing nothing of the world is drawn, its shadows neither
-    const int rows = pg.shNow[3] ? 128 : 1024;
+    const int rows = 128;  // never all at once: on some cards that takes long enough for Windows to give them up
     pg.shNext[2] = shadeRow;
     pg.shNext[3] = std::min(rows, 1024 - shadeRow);
     shadeRow += pg.shNext[3];
@@ -201,6 +203,8 @@ inline void Beach::setAddresses(Globals& g) const {
   g.ST = state.at;
   g.UIV = UIV[slot()].at;
   g.FONT = FONT.at;
+  g.GEAR = GEAR[slot()].at;
+  g.CAVE = CAVE.at;
 }
 
 // ---- the simulation
@@ -272,6 +276,7 @@ inline void Beach::makeSky(VkCommandBuffer c, const Now& now) {
   }
   // the copy the processor wrote is no longer needed
   if (fontStage.b && loaded && ++stageAge > 8) vk->destroy(fontStage);
+  if (inCave && skyAll <= 0) return;  // the little of it one sees through the way in stays as it was
   pass(c, sky_, 4, 256 / 8, 256 / 8, 1, STEP, false);
   if (pg.alt < 1300) pass(c, sky_, 5, 1536 / 32, 384 / 32);
   if (turned || (old & 1)) skyAll = 4;
@@ -340,6 +345,8 @@ inline void Beach::runSteps(VkCommandBuffer c, const Now& now) {
     acc -= STEP;
     stepsLast++;
   }
+  // blades bend and swing back: once for all the steps together
+  if (stepsLast && !planet::body) grid(c, grass, 0, STEP * stepsLast);
   if (!profile) vk->stamp(c);
 }
 
@@ -362,7 +369,6 @@ inline void Beach::step(VkCommandBuffer c) {
   s ^= 1;
   if (foams) f ^= 1;
   if (logs) pass(c, body, 9, BODIES / 32, 1);  // what hangs together moves together
-  if (!planet::body) grid(c, grass, 0);  // blades bend and swing back
   pass(c, part, 0, PARTICLES / 64, 1);
   if (foams) {
     grid(c, cover, 0, 2 * STEP);
@@ -425,9 +431,18 @@ inline void Beach::prepareDrawing(VkCommandBuffer c, const Now& now) {
     indexed = true;
     pass(c, treeC, 9, INDICES / 64, 1);
   }
-  if (!inside.on) {
+  if (inCave) bringCave(c);
+  if (!inside.on && !inCave) {
+    if (planet::voxel()) {
+      // columns that have come near: each level by itself, then the highest of every 8 x 8
+      const uint32_t all = world->voxNew;
+      for (uint32_t pass_ : { 0u, 32u })
+        for (uint32_t k = 0; k < 24; k++)
+          if (all >> k & 1) pass(c, voxC, pass_ + k, pass_ ? 8 : 64, pass_ ? 8 : 64, 1, STEP, k == 23 || !(all >> (k + 1)));
+      world->voxFilled(pg);
+    }
     // the land mesh first: it tells which trees stand behind a hill
-    pass(c, rings, 0, (SEG + 1 + 63) / 64, ringCount() + 1);
+    if (!planet::voxel()) pass(c, rings, 0, (SEG + 1 + 63) / 64, ringCount() + 1);
     if (treesNear()) {
       if (pg.shNext[3]) pass(c, treeC, 6, 16, pg.shNext[3]);
       pass(c, treeC, 2, 2, 1);
@@ -441,12 +456,14 @@ inline void Beach::prepareDrawing(VkCommandBuffer c, const Now& now) {
       }
     }
     // the land's light on itself (landlight.glsl): new places, then a quarter of the rows
-    pass(c, lit, 0, 32, 32, 3);
-    pass(c, lit, 5, 32, 32, 1, STEP, false);
-    pass(c, lit, 1 + (litTurn++ & 3), 32, 8, 3);
+    if (!planet::voxel()) {
+      pass(c, lit, 0, 32, 32, 3);
+      pass(c, lit, 5, 32, 32, 1, STEP, false);
+      pass(c, lit, 1 + (litTurn++ & 3), 32, 8, 3);
+    }
   }
   // the flames to draw
-  if (!planet::body && live() && pg.fire[1] > 0.5f) {
+  if (!planet::body && live() && !inCave && pg.fire[1] > 0.5f) {
     pass(c, fire, 3, 1, 1);
     grid(c, fire, 4);
     pass(c, fire, 5, 64 + (BODIES * 12 + 63) / 64, 1);
@@ -461,7 +478,7 @@ inline void Beach::prepareDrawing(VkCommandBuffer c, const Now& now) {
 // bodies first, then the surface, then the sky behind them, then spray over everything
 inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
   const Globals& g = now.g;
-  const bool under = live() && liveFrames > 4 && g.cam.y < stateAt(1)[1];  // is the eye under water?
+  const bool under = !planet::voxel() && live() && liveFrames > 4 && g.cam.y < stateAt(1)[1];  // is the eye under water?
   // the pipeline for this eye; while the driver is still making it, the one for an eye above the water, or the plain one
   auto use = [&](const VkPipeline* p, VkPipeline plain = nullptr) {
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p[under] ? p[under] : p[0] ? p[0] : plain);
@@ -480,7 +497,7 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
 
   vk->passed(c);
   vk->passing(c, "drawing plants and props");
-  if (treesNear() && !under && treeCover && treeDraw)
+  if ((only & 1) && treesNear() && !under && treeCover && treeDraw)
     for (VkPipeline p : { treeCover, treeDraw }) {
       vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
       vkCmdBindIndexBuffer(c, TDR.b, 4096, VK_INDEX_TYPE_UINT32);
@@ -490,15 +507,23 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, propDraw);
     vkCmdDraw(c, 36, pg.propN[0], 0, 0);
   }
+  drawGear(c);
   stamp();
 
   vk->passed(c);
   vk->passing(c, "drawing land and water");
   // the far rings with a shader that need not know what the land is made of (surffar.frag)
   const uint32_t rings_ = ringCount(), close = under ? rings_ : surface[0] ? std::min(closeRings(), rings_) : 0;
-  use(surface, surfFar);
-  if (close) vkCmdDraw(c, 2 * (SEG + 1), close, 0, 0);
-  if (close < rings_) {
+  if (planet::voxel()) {
+    if (const VkPipeline p = pg.alt > 5200 ? voxFar : voxDraw) {
+      vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+      vkCmdDraw(c, 3, 1, 0, 0);
+    }
+  } else {
+    use(surface, surfFar);
+    if (close) vkCmdDraw(c, 2 * (SEG + 1), close, 0, 0);
+  }
+  if (close < rings_ && !planet::voxel()) {
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, surfFar);
     vkCmdDraw(c, 2 * (SEG + 1), rings_ - close, 0, close);
   }
@@ -549,6 +574,52 @@ inline void Beach::drawInside(VkCommandBuffer c) {
   vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, diveDraw);
   constants(c, { globalsV[slot()].at, 0, 0, 0, (uint32_t)inside.kind, 0, inside.depth, inside.seconds });
   vkCmdDraw(c, 3, 1, 0, 0);
+  for (int i = 0; i < 4 && profile; i++) vk->stamp(c);  // as many as drawWorld has
+}
+
+// ---- the survival game
+
+// the cave you went into, all of it or what the pickaxe changed
+inline void Beach::bringCave(VkCommandBuffer c) {
+  if (!cave_ || !cave_->dirty || !CAVE.b) return;
+  constexpr VkDeviceSize HEAD = 64, ROW = CAVEX * 2;
+  const int* lo = cave_->dirtyLo;
+  const int* hi = cave_->dirtyHi;
+  const uint8_t* from = (const uint8_t*)cave_->words.data();
+  uint8_t* to = (uint8_t*)caveStage[slot()].map;
+  std::vector<VkBufferCopy> parts{ { 0, 0, HEAD } };
+  memcpy(to, from, HEAD);
+  for (int y = lo[1]; y < hi[1]; y++) {  // whole rows along x, those from z to z in one piece
+    const VkDeviceSize at = HEAD + ROW * (lo[2] + (VkDeviceSize)CAVEZ * y), n = ROW * (hi[2] - lo[2]);
+    if (!n) break;
+    memcpy(to + at, from + at, n);
+    parts.push_back({ at, at, n });
+  }
+  vk::barrier(c, { vk::ALL_STAGES, vk::SHADER_READ }, { vk::TRANSFER, vk::COPY_WRITE });
+  vkCmdCopyBuffer(c, caveStage[slot()].b, CAVE.b, (uint32_t)parts.size(), parts.data());
+  vk::barrier(c, { vk::TRANSFER, vk::COPY_WRITE }, { vk::ALL_STAGES, vk::SHADER_READ });
+  cave_->dirty = false;
+}
+
+// what stands, lies, flies and what you hold. The things in your hands come last and are never inside a wall (gear.vert)
+inline void Beach::drawGear(VkCommandBuffer c) {
+  if (!things || !gearDraw || !(only & 2)) return;
+  vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, gearDraw);
+  if (things > thingsHeld) vkCmdDraw(c, 36, things - thingsHeld, 0, thingsHeld);
+  if (thingsHeld) {
+    constants(c, push(1));
+    vkCmdDraw(c, 36, thingsHeld, 0, 0);
+    constants(c, push(0));
+  }
+}
+
+inline void Beach::drawCave(VkCommandBuffer c) {
+  constants(c, push(0));
+  if (caveDraw) {
+    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, caveDraw);
+    vkCmdDraw(c, 3, 1, 0, 0);
+  }
+  drawGear(c);
   for (int i = 0; i < 4 && profile; i++) vk->stamp(c);  // as many as drawWorld has
 }
 

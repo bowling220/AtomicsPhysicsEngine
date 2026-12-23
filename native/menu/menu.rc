@@ -7,3 +7,6 @@
 7 10 "7.jpg"
 8 10 "8.jpg"
 9 10 "9.jpg"
+#ifdef REAL_SOUNDS
+20 10 "../sound/real.pack"
+#endif

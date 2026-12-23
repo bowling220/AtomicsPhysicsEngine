@@ -15,7 +15,7 @@ void main() {
   vA = 0.0;
   gl_Position = vec4(0, 0, 0, 1);
   vec3 h = hash3(ivec2(i, 3), 401), h2 = hash3(ivec2(i, 5), 402);
-  float rain = pc.g.weather.x, cold = max(smoothstep(265.0, 310.0, PL.alt), LUNA ? 0.0 : smoothstep(0.35, 0.65, PL.clime.w));
+  float rain = pc.g.weather.x, cold = max(smoothstep(265.0, 310.0, PL.alt), VOXEL ? 1.0 : LUNA ? 0.0 : smoothstep(0.35, 0.65, PL.clime.w));
   if (h2.z > rain) return;
   vec3 p, along, side, f;
   float wide, half_, pxl = 2.0 / (pc.g.fy * pc.g.res.y);

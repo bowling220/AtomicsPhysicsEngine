@@ -122,7 +122,10 @@ void main() {
 #ifdef COVER
   if (vBlend != 0.0) {  // the other level of detail has the rest of the pixels, others in each frame
     float n = fract(52.9829189 * fract(dot(vec2(speckle(gl_FragCoord.xy)), vec2(0.06711056, 0.00583715))));
-    if (vBlend > 0.0 ? n >= vBlend : n < -vBlend) discard;
+    if (vBlend > 0.0 ? n >= vBlend : n < -vBlend) {
+      discard;
+      return;
+    }
   }
 #endif
   leafLit();

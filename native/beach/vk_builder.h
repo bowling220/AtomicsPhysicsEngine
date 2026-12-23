@@ -25,11 +25,14 @@ struct Builder {
     jobs[when].push_back({ name, &to, std::move(make) });
   }
 
-  // as many at a time as half the processors: eight long shaders at once took 16 GB of memory
+  // as many at a time as half the processors, and as the free memory holds: eight long shaders at once took 16 GB
   void start(Flight& made_) {
     made = &made_;
     began = kept = GetTickCount64();
-    const int n = std::clamp((int)std::thread::hardware_concurrency() / 2, 2, 8);
+    MEMORYSTATUSEX m{ sizeof m };
+    GlobalMemoryStatusEx(&m);
+    const int fit = int(m.ullAvailPhys / 1'900'000'000),
+              n = std::clamp(std::min((int)std::thread::hardware_concurrency() / 2, fit), 1, 8);
     for (int i = 0; i < n; i++) std::thread([this] { work(); }).detach();
   }
 

@@ -31,6 +31,7 @@ uint litKey(int c, ivec2 w) {
 vec2 litAt = vec2(1e9), litWas;
 
 vec2 landLight(vec2 p) {
+  if (VOXEL) return vec2(1.0);  // vox.frag asks the columns
   if (p == litAt) return litWas;
   vec2 r = vec2(1.0);
   U1 b = pc.g.TSH;

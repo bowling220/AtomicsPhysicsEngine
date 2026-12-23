@@ -103,15 +103,18 @@ vec3 sunlight() { return pc.g.SKY.d[SKW * SKH + 1].rgb * cloudy; }
 
 // ---- the planet's air: a thin shell, worked out along each ray. The same sums make the sky, the haze over a far coast and the
 // blue rim seen from space, so one always runs into the other.
-const float AIRTOP = 12000.0, HR = 1600.0, HM = 240.0, MIE = 3.0e-5;
-const vec3 RAY = vec3(2.9e-5, 6.75e-5, 16.55e-5);
+const float AIRTOP = 12000.0, HR = 1600.0, HM = 240.0;
+#define MIE (PL.falls.w == 3 ? 9.0e-5 : 3.0e-5)
+// Rime's air is thin and cold, Ember's is full of red dust, which swallows blue light
+#define RAY (PL.falls.w == 3 ? vec3(12.5e-5, 5.6e-5, 2.6e-5) : PL.falls.w == 2 ? vec3(2.4e-5, 6.0e-5, 13.0e-5) : vec3(2.9e-5, 6.75e-5, 16.55e-5))
+#define AIREXT (PL.falls.w == 3 ? vec3(6.0e-5, 8.5e-5, 13.0e-5) : RAY)
 
 // how much longer the way through the air is than straight up
 float airMass(float mu) { return 1.0 / (max(mu, 0.0) + 0.092 * exp(-8.0 * max(mu, 0.0))); }
 
 vec3 sunThrough(float h, float mu) {
   vec2 r = exp(-max(h, 0.0) / vec2(HR, HM)) * vec2(HR, HM) * airMass(mu);
-  return exp(-RAY * r.x - vec3(MIE * 1.1 * r.y)) * smoothstep(-0.10, 0.02, mu);
+  return exp(-AIREXT * r.x - vec3(MIE * 1.1 * r.y)) * smoothstep(-0.10, 0.02, mu);
 }
 
 vec3 airAlongFrom(float alt, vec3 S, vec3 D, float dist, int n, out vec3 T) {
@@ -136,7 +139,7 @@ vec3 airAlongFrom(float alt, vec3 S, vec3 D, float dist, int n, out vec3 T) {
     vec3 P = vec3(0.0, o, 0.0) + D * t;
     float l = length(P), h = l - Rp, mu = dot(P, S) / l;
     vec2 rho = exp(-max(h, 0.0) / vec2(HR, HM)) * dt;
-    vec3 ext = RAY * rho.x + vec3(MIE * 1.1 * rho.y), Ts = sunThrough(h, mu), T1 = exp(-ext), mid = T * exp(-0.5 * ext);
+    vec3 ext = AIREXT * rho.x + vec3(MIE * 1.1 * rho.y), Ts = sunThrough(h, mu), T1 = exp(-ext), mid = T * exp(-0.5 * ext);
     sum += mid * (Ts * (RAY * rho.x * pr + vec3(MIE * rho.y * pm)) +
                   raised(Ts, vec3(0.45)) * smoothstep(-0.12, 0.10, mu) * RAY * rho.x * 0.045);
     T *= T1;
@@ -145,7 +148,7 @@ vec3 airAlongFrom(float alt, vec3 S, vec3 D, float dist, int n, out vec3 T) {
 }
 
 vec3 airAlong(vec3 D, float dist, int n, out vec3 T) {
-  if (dist < 4.0 || LUNA) {
+  if (dist < 4.0 || AIRLESS) {
     T = vec3(1.0);
     return vec3(0.0);
   }
@@ -169,7 +172,7 @@ vec3 litTab(int at, float mu) {
 vec3 grey(vec3 c) { return mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))) * vec3(0.95, 1.0, 1.07), 0.85 * pc.g.weather.y); }
 
 vec3 litAmb(float mu) {
-  if (LUNA) return vec3(0.30, 0.33, 0.38) + 1.9 * max(mu, 0.0);
+  if (AIRLESS) return vec3(0.30, 0.33, 0.38) + 1.9 * max(mu, 0.0);
   vec3 a = litTab(SKW * SKH + 2, mu);
   // the table knows a clear sky only: fair-weather clouds hide a fifth of the blue and send down white sunlight instead
   a = 0.82 * a + 0.14 * litTab(SKW * SKH + 34, mu) * max(mu, 0.0) * (1.0 - pc.g.weather.y);
@@ -177,7 +180,7 @@ vec3 litAmb(float mu) {
   return grey(a) * (1.0 + 0.30 * pc.g.weather.y);
 }
 
-vec3 litSun(float mu) { return LUNA ? vec3(20.0, 19.4, 18.4) * smoothstep(-0.02, 0.01, mu) : litTab(SKW * SKH + 34, mu); }
+vec3 litSun(float mu) { return AIRLESS ? vec3(20.0, 19.4, 18.4) * smoothstep(-0.02, 0.01, mu) : litTab(SKW * SKH + 34, mu); }
 
 // fair-weather clouds in a shell 1.8 km up, the same ones from below and from space
 const float CLOUDY = 1800.0;
@@ -322,7 +325,7 @@ vec4 mistLow(vec3 D, float dist) {
 
 // and rain, which hides what is far away, up to the clouds it falls from
 vec4 mist(vec3 D, float dist) {
-  if (LUNA) return vec4(0.0);
+  if (AIRLESS) return vec4(0.0);
   vec4 m = mistLow(D, dist);
   float rain = pc.g.weather.x;
   if (rain <= 0.0) return m;

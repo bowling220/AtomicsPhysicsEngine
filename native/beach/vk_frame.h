@@ -46,7 +46,7 @@ struct Context : Pictures {
 
   void init(HINSTANCE hi, HWND hw, bool validate, bool sync) {
     vsync = sync;
-    careful = GetFileAttributesW(crashFile().c_str()) != INVALID_FILE_ATTRIBUTES;
+    lookBack();
     openDevice(hi, hw, validate);
     loadMade();
     takeQueues();
@@ -73,9 +73,10 @@ struct Context : Pictures {
     Frame& f = fr[frame % FRAMES];
     LARGE_INTEGER t0, t1, hz;
     QueryPerformanceCounter(&t0);
-    vkWaitForFences(dev, 1, &f.done, VK_TRUE, UINT64_MAX);
+    // looked at here, or the notes of the frame that brought the card down are written over by the next one (vk_flight.h)
+    ok(vkWaitForFences(dev, 1, &f.done, VK_TRUE, UINT64_MAX), "wait");
     if (f.simBusy) {
-      vkWaitForFences(dev, 1, &f.simDone, VK_TRUE, UINT64_MAX);
+      ok(vkWaitForFences(dev, 1, &f.simDone, VK_TRUE, UINT64_MAX), "wait for the simulation");
       vkResetFences(dev, 1, &f.simDone);
       f.simBusy = false;
     }
@@ -213,8 +214,8 @@ struct Context : Pictures {
     VkSubmitInfo s{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
     s.commandBufferCount = 1;
     s.pCommandBuffers = &c;
-    vkQueueSubmit(queue, 1, &s, nullptr);
-    vkQueueWaitIdle(queue);
+    ok(vkQueueSubmit(queue, 1, &s, nullptr), "submit at once");
+    ok(vkQueueWaitIdle(queue), "wait for it");
     vkFreeCommandBuffers(dev, pool, 1, &c);
   }
 

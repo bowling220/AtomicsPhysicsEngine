@@ -10,6 +10,18 @@ void Game::control(float dt) {
     in.hit[VK_ESCAPE] = false;
     setMenu(!menuOpen);
   }
+  // the survival game has its own use for most keys; the sandbox does not get to see them
+  Input mine;
+  if (surv && !menuOpen) {
+    mine = in;
+    const bool bare = surv->hand < 0 && surv->building < 0 && surv->making < 0 && !surv->inCave;
+    for (const char* k = "OIJYLKGHVRBCXZTMNEQF123456789"; *k; k++)
+      if (*k != 'M' && *k != 'N' && !(testing && *k == 'F')) in.hit[(int)*k] = in.key[(int)*k] = false;
+    in.hit[VK_DELETE] = in.hit[VK_MENU] = in.use = false;
+    in.wheel = bare && clickHold ? in.wheel : 0;
+    if (!bare) in.left = in.right = false;
+    else in.right = in.right && clickHold;  // bare hands: LMB takes up earth or water, RMB throws it
+  }
   if (in.hit[VK_TAB] && !editing) {
     in.hit[VK_TAB] = false;
     const bool on = !menuOpen;
@@ -40,6 +52,18 @@ void Game::control(float dt) {
   }
   weather(dt);
   powers(dt);
+  if (surv) {
+    survive(dt, mine);
+    if (!surv->building || !menuOpen) in.left = in.left && surv->hand < 0;
+    if (surv->inCave) {
+      caveOn(menuOpen ? 0 : dt);
+      panels();
+      ui.end();
+      in.dx = in.dy = in.wheel = 0;
+      memset(in.hit, 0, sizeof in.hit);
+      return;
+    }
+  }
   if (in.hit['F'] && !editing) {
     if (bubble) {
       bubble = false;
@@ -64,7 +88,7 @@ void Game::control(float dt) {
     if (!airborne) {
       airborne = true;
       jump = 3;
-    } else {
+    } else if (!surv || testing) {
       fly = true;
       airborne = false;
       vel.y = std::max(vel.y, jump);
@@ -189,11 +213,12 @@ void Game::control(float dt) {
   if (airborne && !fly) {
     const float g0 = !(beach.live() && beach.liveFrames > 4) ? float(std::max(planet::height(under()), -1.4) - W.datum)
                                                              : std::max(gr[0], gr[1] - 1.48f),
-                floor_ = g0 + 1.6f;
+                floor_ = std::max(g0, surv ? standing(eye.x, eye.z, eye.y - 1.6f) : -1e9f) + 1.6f;
     jump -= grav() * dt;
     eye.y += jump * dt;
     if (jump <= 0 && eye.y <= floor_) {
       if (jump < -1.5f) iceBlow(eye.x, eye.z, 12 * jump * jump);
+      if (surv && jump < -8.5f) hurt((-jump - 8.5f) * 0.10f, "You fell");
       eye.y = floor_;
       airborne = false;
       stride = 9;
@@ -201,7 +226,14 @@ void Game::control(float dt) {
   } else if (!(beach.live() && beach.liveFrames > 4)) {
     planetGround(dt, low);
   } else {
-    float target = fly ? gr[0] + 0.15f : low ? gr[0] + 0.60f : std::max(gr[0] + 1.60f, gr[1] + 0.12f);
+    const float on = surv && !fly ? standing(eye.x, eye.z, eye.y - 1.6f) : -1e9f, ground = std::max(gr[0], on);
+    if (on > gr[0] && on < eye.y - 2.3f ||
+        !fly && surv && on < gr[0] && gr[0] < eye.y - 2.5f && standingOn > gr[0]) {  // off the edge of a floor
+      airborne = true;
+      jump = 0;
+    }
+    standingOn = on;
+    float target = fly ? gr[0] + 0.15f : low ? ground + 0.60f : std::max(ground + 1.60f, gr[1] + 0.12f);
     if (fly) eye.y = std::max(eye.y, target);
     else eye.y += (target - eye.y) * (1.0f - std::exp(-dt * (low ? 12.0f : 9.0f)));
   }
@@ -276,8 +308,20 @@ void Game::planetMove(float dt, float f, float r, float sp) {
   const float k = fly ? 1 - std::exp(-dt * 3.5f) : ice ? 1 - std::exp(-dt * 2.0f) : 1.f;
   vel = { vel.x + (want.x * sp - vel.x) * k, vel.y + (want.y * sp - vel.y) * k, vel.z + (want.z * sp - vel.z) * k };
   const float over = float(planet::R / (planet::R + std::max(0.0, eye.y + W.datum)));
+  if (!fly && planet::voxel()) {
+    // cubes: half a metre is a step, a metre is a wall unless you jump. You slide along it
+    const double foot = eye.y + W.datum - (crouching() ? 0.6 : 1.6), here = planet::height(under());
+    auto wall = [&](double x, double z) {
+      const double h = planet::height(W.chart.dir(x, z));
+      return h - here > 0.8 && h - foot > 0.8;
+    };
+    const float ax = vel.x * over * dt, az = vel.z * over * dt, rx = std::copysign(0.2f, ax), rz = std::copysign(0.2f, az);
+    if (ax != 0 && wall(eye.x + ax + rx, eye.z)) vel.x = 0;
+    if (az != 0 && wall(eye.x + (vel.x != 0 ? ax : 0), eye.z + az + rz)) vel.z = 0;
+  }
   eye.x += vel.x * over * dt;
   eye.z += vel.z * over * dt;
+  if (surv && !fly) bump();
   if (fly) eye.y += vel.y * dt;
   else vel.y = 0;
   if (!fly && beach.live() && beach.liveFrames > 4) {

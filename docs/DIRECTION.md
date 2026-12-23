@@ -224,3 +224,14 @@ What holds the code back, most important first: the land's formulas exist twice,
 - The pictures behind it were taken by the game: `--beach-shot tour still [scenes]` writes `docs/still_*.png`, `tools/menu_shots.py` turns the chosen ones into `native/menu`, and the build puts them inside the program. They are the only pictures in it.
 - Going back to the start menu keeps the planet; Continue is quick. Before, each return made a second planet and lost the first one's memory.
 - `--shot` pictures the menu and its pages (`docs/native_menu*.png`); `--beach-shot menu` checks the way back into the planet.
+
+## The card that hangs, Survival and the voxel planets (2026-12-23)
+
+- **What the crash report of an RTX 5060 Ti said** (driver 621, release 1.6, VkResult -4): only addresses of kind 4, which are places in a shader. On the RTX 3050 a wild address gives kinds 6 and 1, and an endless loop gives kind 4 alone. So a shader hung, and no memory was misused; Windows gives the card up after two seconds. The same is likely, not proven, for the AMD reports.
+- **The most likely place** is `tiles.comp`: every thread of a group looked for itself whether the tile slept, and left before a `barrier()` if so. If they do not agree, the rest wait for ever. **Never `return` before a `barrier()` on something each thread has read by itself**: let one thread read it into a `shared` variable. This was repaired but not tried on a card that crashed.
+- **Repaired beside it**: a `return` after every `discard` (the helpers beside a pixel go on otherwise), no loops that count in floats, the shadow of the trees 128 rows a frame from the first frame on.
+- **The flight recorder lied**: `begin()` did not look at what `vkWaitForFences` returned, so the notes of the guilty frame were written over by the next one and every pass read "not begun". Now the pass is marked "WAS AT WORK".
+- **After a second crash** (`lookBack` in `vk_flight.h`) the game leaves out the long shaders for land, bodies and trees (`detailed` in `beach.h`). A crash file from another build is renamed to `crash_old.txt` and no longer heeded.
+- **Survival** (`survival.h`, `survival.inc`, `survival_play.inc`, `cave.h`): the same engine and shaders on a planet of 3 km radius; `Game::mode()` swaps the planet's numbers and the saves. Its things are distance functions drawn in boxes (`gear.vert`, `gear.frag`, `life.glsl`, `carve.glsl`), handed over every frame in `GEAR`. Inside a cave (`cave.frag`) nothing of the world outside is simulated or drawn. It never goes past the High preset and lowers its own render scale to hold about 66 frames a second.
+- **Rime and Ember** (`vox*.glsl`, `vox.frag`, `voxfar.frag`): columns of voxels at eight levels of size, walked by a ray.
+- Tests: `--beach-shot terrain survival` with `land`, `play`, `quick`, `carve`, `fish`, `sites`, `cave`, `cost`, `owner`; `--beach-shot terrain worlds` with `walk`, `fly`, `space`; `--beach-shot menu modes`.

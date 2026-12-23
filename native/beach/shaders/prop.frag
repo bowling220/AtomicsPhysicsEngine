@@ -29,14 +29,20 @@ void main() {
   // the box has two faces on this ray, one is enough
   bool outer = distance(vP, pc.g.cam) < 0.5 * (t + end),
        within = all(lessThan(abs(c - vec3(0.0, 0.5 * b.y - 0.4, 0.0)), vec3(b.x, 0.5 * b.y + 0.4, b.z)));
-  if (outer && !within) discard;
+  if (outer && !within) {
+    discard;
+    return;
+  }
   float pixel = pc.g.jit.z / (pc.g.fy * pc.g.res.y * 0.5), dist = 1.0;
   [[dont_unroll]] for (int i = 0; i < 110 && t < end; i++) {
     dist = propTo(is.what, c + d * t, is.t);
     if (dist < 0.0006 + 0.5 * pixel * t) break;
     t += dist * 0.92;
   }
-  if (t >= end || dist > 0.01 + 2.0 * pixel * t) discard;
+  if (t >= end || dist > 0.01 + 2.0 * pixel * t) {
+    discard;
+    return;
+  }
   vec3 x = c + d * t, n = vec3(0.0), S = propIn(is, pc.g.sun);
   int made = propPart;
   px = pixel * t;

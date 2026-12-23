@@ -1,7 +1,8 @@
 // The flight recorder. When the card gives up, all that Vulkan says is "device lost". So each pass leaves its name here, and
 // after a crash the names go to saves/crash.txt. As long as that file is there the game starts in a careful way: everything on
 // one queue, and the card notes which pass it has begun and which it has finished, and which address it stumbled over. That costs
-// some 5 ms a frame, so not before. A second crash then says exactly where it was.
+// some 5 ms a frame, so not before. A second crash then says exactly where it was, and from then on the game also does without
+// its longest shaders, which are what drivers most often get wrong. A new build starts afresh: it may have repaired the cause.
 #pragma once
 #include "vk_pipelines.h"
 #include <unordered_map>
@@ -19,6 +20,23 @@ struct Flight : Pipelines {
     std::wstring s = p;
     for (int i = 0; i < 3; i++) s = s.substr(0, s.find_last_of(L'\\'));  // native\\bin\\the program
     return s + L"\\saves\\crash.txt";
+  }
+
+  static std::string builtAt() { return std::string("built ") + __DATE__ + " " + __TIME__; }
+
+  // what the crash of an earlier start asks for: careful, simple
+  void lookBack() {
+    FILE* f = _wfopen(crashFile().c_str(), L"rb");
+    if (!f) return;
+    char b[600] = {};
+    fread(b, 1, sizeof b - 1, f);
+    fclose(f);
+    if (b[0] && !strstr(b, builtAt().c_str())) {  // an older version's: kept, but no longer heeded
+      const std::wstring old = crashFile().substr(0, crashFile().size() - 4) + L"_old.txt";
+      if (MoveFileExW(crashFile().c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING)) return;
+    }
+    careful = true;
+    simple = strstr(b, "one queue") != nullptr;
   }
 
   void startFlight() {
@@ -78,7 +96,7 @@ private:
             props.deviceName, props.driverVersion >> 22, props.driverVersion >> 12 & 1023, props.driverVersion & 4095,
             props.driverVersion, VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion),
             VK_API_VERSION_PATCH(props.apiVersion));
-    fprintf(f, "built %s, %s\n", __DATE__, canAsync ? "two queues" : "one queue");
+    fprintf(f, "%s, %s%s\n", builtAt().c_str(), canAsync ? "two queues" : "one queue", simple ? ", simple shaders" : "");
     whatFaulted(f);
     for (int i = 0; i < KEPT; i++) {
       const Leg& l = legs[i];

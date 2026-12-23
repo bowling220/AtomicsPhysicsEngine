@@ -11,6 +11,7 @@ struct Settings {
     AUTO,
     TARGET,
     CAP,
+    EASY,
     VSYNC,
     FOV,
     SHADOWS,
@@ -65,14 +66,27 @@ struct Settings {
     COUNT
   };
 
-  enum Page { PICTURE, DETAIL, DISTANCE, PHYSICS, LOOK, WEATHERPAGE, CONTROLS, SHOWCASE, POWERPAGE, RECORDPAGE, PAGES };
+  enum Page {
+    PICTURE,
+    DETAIL,
+    DISTANCE,
+    PHYSICS,
+    LOOK,
+    WEATHERPAGE,
+    CONTROLS,
+    SHOWCASE,
+    POWERPAGE,
+    RECORDPAGE,
+    WORLDPAGE,
+    PAGES
+  };
 
   enum Kind { SLIDER, WHOLE, CHECK, PERCENT, CHOICE };
 
   static constexpr int LEVELS = 6;
   static constexpr const char* LEVEL[LEVELS] = { "Potato", "Low", "Medium", "High", "Ultra", "Max" };
-  static constexpr const char* PAGE[PAGES] = { "Picture", "Detail",        "Distance", "Physics", "Look",
-                                               "Weather", "Sound & mouse", "Showcase", "Powers",  "Record" };
+  static constexpr const char* PAGE[PAGES] = { "Picture",       "Detail",   "Distance", "Physics", "Look",  "Weather",
+                                               "Sound & mouse", "Showcase", "Powers",   "Record",  "Worlds" };
 
   struct Def {
     const char *key, *name;
@@ -92,6 +106,8 @@ struct Settings {
     { "auto_scale", "Change the scale by itself to hold the target", PICTURE, CHECK, 0, 1, 0, true, { 0, 0, 0, 0, 0, 0 } },
     { "target", "Target (fps)", PICTURE, WHOLE, 30, 500, 100, false, {} },
     { "cap", "Frame cap (0 = off)", PICTURE, WHOLE, 0, 500, 0, false, {} },
+    // framesWanted in beachmap.cpp
+    { "easy", "Go easy on the PC", PICTURE, CHECK, 0, 1, 1, false, {} },
     { "vsync", "Vertical sync", PICTURE, CHECK, 0, 1, 0, false, {} },
     { "fov", "Field of view", PICTURE, WHOLE, 40, 110, 60, false, {} },
 
@@ -191,6 +207,16 @@ struct Settings {
     preset(LEVELS - 1);
     for (int i : { SCALE, SHADOWS, AOQ, REFLECTQ, RAYSQ, CLOUDQ, GROUND, VIEW, MESH, TREES, GRASS, BUSHES, RAINQ, STEPS })
       v[i] = D[i].hi;
+  }
+
+  // the survival game stays light, whatever the sandbox is set to: nothing goes past High
+  static inline bool soft = true;  // only a test turns it off
+
+  void soften() {
+    if (!soft) return;
+    for (int i = 0; i < COUNT; i++)
+      if (D[i].graded && i != EASY && i != UPSCALER && i != AUTO && i != WATERQ) v[i] = std::min(v[i], D[i].level[3]);
+    v[WATERQ] = 1;
   }
 
   // -1: your own mixture

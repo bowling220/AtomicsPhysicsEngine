@@ -29,6 +29,24 @@ layout(buffer_reference, scalar, buffer_reference_align = 8) buffer Pairs { uvec
 
 #include "planet.glsl"
 
+// Things of the survival game (survival.inc fills it every frame, gear.vert draws it): what stands, lies, flies or swims near
+// you, and the lamps that burn. The cave you are in: see cave.glsl
+struct Thing {
+  vec3 at;  // like the camera's place: metres in the chart
+  uint kind;
+  vec4 turn;  // quaternion, x y z w
+  float size, seed;
+  float pose;  // how far a wing has beaten, a bow is drawn, a tail has swung
+  float glow;  // 0 to 1: it burns, or is about to be placed (kinds of walls)
+};
+
+layout(buffer_reference, scalar) buffer Gear {
+  uint n, lamps, inCave, spare;
+  vec4 lamp[8];  // where, how bright
+  vec4 cave;  // height of the water in the cave; how far the daylight at the way in is bright; two free
+  Thing d[];
+};
+
 // per tile: its place (x, z), then for each cell its height over the sea and what it is made of
 layout(buffer_reference, scalar) buffer Store {
   uint n, a, b, c;
@@ -149,8 +167,12 @@ layout(buffer_reference, scalar) buffer Globals {
   vec4 gone;
   // how the grass leans, four numbers per cell (grass.comp); what burns (fire.glsl)
   U1 GRS, FIR;
-  // the light of the strongest blast: where, how strong. The eye as a lens: x how wide it is open (m), 0 is sharp everywhere
+  // the light of the strongest blast: where, how strong. The eye as a lens: x how wide it is open (m), 0 is sharp everywhere,
+  // y what it is sharp on (m), 0 is what you look at
   vec4 boom, lens;
+  // the survival game: things near you, and the cave you are in
+  Gear GEAR;
+  U1 CAVE;
 };
 
 layout(push_constant, scalar) uniform PC {

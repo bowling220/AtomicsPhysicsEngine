@@ -7,6 +7,9 @@ const uint OSEED[28] = uint[](0x5f3759dfu, 0xfd6ed398u, 0x9ba64d51u, 0x39ddc70au
                               0x741c15a2u, 0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x2f1b3c77u, 0x66d1a9e3u, 0x39c5e1b7u,
                               0x1e3779b1u, 0x5bd1e995u, 0x0c2f3a71u, 0x7a41d20fu);
 const float OAMP[7] = float[](170.667, 85.333, 42.667, 21.333, 28.0, 10.0, 3.0);
+// the survival planet (planet.h, AWILD and the others)
+#define WILD (PL.ices.w == 1)
+const float OWILD[7] = float[](40.0, 24.0, 12.0, 7.0, 4.0, 2.0, 0.8), WMOUNT = 0.15, WHILL = 0.20, WLAND = 14.0;
 
 uint phash(uint v) {
   v ^= v >> 16;
@@ -134,7 +137,12 @@ float fallWater(vec2 uv) {
 // ---- the moon (planet.h has the same sums). Plains of old lava between highlands, and bowls of every size from 6 km to a hand's
 // breadth. An octave of craters is a lattice of cells: a cell may hold one bowl, its middle, size and age out of the cell's
 // numbers
-#define LUNA (PL.falls.w == 1)
+// LUNA: a world without sea, rivers and life, the moon and the two voxel worlds. AIRLESS: the moon alone
+#define LUNA (PL.falls.w >= 1)
+#define AIRLESS (PL.falls.w == 1)
+#define VOXEL (PL.falls.w >= 2)
+#define VOXFN
+#include "voxland.glsl"
 // radius, and how far the ground lies above it, so that nothing is ever below the level the sea would have
 const float RMOON = 31700.0, MOONUP = 2200.0;
 const int CRAT[11] = int[](4, 5, 6, 15, 16, 17, 18, 19, 20, 21, 22);
@@ -349,14 +357,40 @@ void riverAt(int k, vec3 dl, float foot, float deep, float dry, float y0, inout 
 vec4 climeOf(vec3 dl) {
   float lat = abs(PL.N.y + dl.y), heat = 1.10 - 1.45 * lat + 0.95 * planetNoise(O_WARM, dl).x, rain = planetNoise(O_RAIN, dl).x,
         cold = smoothstep(-0.15, -0.45, heat), hot = smoothstep(0.22, 0.46, heat), wet = smoothstep(0.02, -0.14, rain);
+  if (WILD) {
+    float w = (heat - 1.10 + 1.45 * lat) / 0.95, white = smoothstep(0.80, 0.90, lat + 0.06 * w);
+    return vec4(0.0, 0.0, smoothstep(0.34, 0.46, w) * (1.0 - white), white);
+  }
   return vec4(smoothstep(0.10, 0.26, rain + 0.12 * hot) * (1.0 - cold), wet * hot, wet * (1.0 - hot) * (1.0 - cold), cold);
 }
 
 // eIce: frozen water lies here, so deep to its floor; its top stands ICE over the sea. The others: where earthAt looked last: the
 // climate, how much desert dune, how much tableland, how near the pool of an oasis
 vec4 eClime = vec4(0.0);
+float eRaw = 0.0;  // the height of the land before its last shape: how far from the sea it is
 float eErg = 0.0, eTable = 0.0, eOasis = 0.0, eIce = 0.0;
 const float ICE = 0.06;
+
+// the swamps of the survival planet (swamp in planet.h): how much this is one
+float eSwamp = 0.0;
+
+// its broad valleys round the rivers, then its swamps: level wet ground with pools (height in planet.h)
+void wetAt(vec3 dl, float foot, float gate, float raw, vec3 g, float mtn, vec4 o5, vec4 o6, inout float y, inout vec3 gy) {
+  float s = seen(O_RIVER, foot), dv, ds, dr;
+  if (gate > 0.0 && s > 0.0 && y > 3.2) {
+    vec4 n = planetNoise(O_RIVER, dl);
+    float l = max(length(n.yzw), 0.5 * PL.f[O_RIVER]), q = PL.R / l, v = 1.0 - rise(22.0, 105.0, abs(n.x) * q, dv), k = gate * s;
+    gy = gy * (1.0 - 0.90 * k * v) + n.yzw * (0.90 * (y - 3.2) * k * dv * q * sign(n.x));
+    y -= 0.90 * (y - 3.2) * k * v;
+  }
+  vec4 n = planetNoise(O_RAIN, dl);
+  float a = rise(0.26, 0.40, n.x, ds), b = rise(4.0, 9.0, raw, dr);
+  eSwamp = a * b * (1.0 - mtn);
+  if (eSwamp <= 0.0) return;
+  float to = 0.22 + 0.55 * o6.x + 0.40 * o5.x;
+  gy = mix(gy, 0.55 * o6.yzw + 0.40 * o5.yzw, eSwamp) + (to - y) * (1.0 - mtn) * (ds * b * n.yzw + a * dr * g);
+  y = mix(y, to, eSwamp);
+}
 
 // a sharp crest along the zero line of the noise
 vec4 ridge(vec4 n) {
@@ -364,11 +398,42 @@ vec4 ridge(vec4 n) {
   return vec4(r * r, -2.0 * r * n.x / q * n.yzw);
 }
 
+// the ground of a voxel world as the simulation sees it: level tops and sheer walls. eVox: what it is
+int eVox = 0;
+
+// the column a direction lies in
+ivec3 voxCellOf(vec3 n) {
+  vec3 a = abs(n);
+  int ax = a.x >= a.y && a.x >= a.z ? 0 : a.y >= a.z ? 1 : 2;
+  vec2 q = atan(vec2(n[(ax + 1) % 3], n[(ax + 2) % 3]) / a[ax]) / (PI / 4.0) + 1.0;
+  return ivec3(clamp(ivec2(floor(q * 32768.0)), ivec2(0), ivec2(VOXN - 1)), ax * 2 + (n[ax] < 0.0 ? 1 : 0));
+}
+
+Earth voxEarth(vec3 dl) {
+  ivec3 c = voxCellOf(PL.N + dl);
+  VoxCol v = voxColumn(PL.falls.w, c.z, c.x, c.y, 0);
+  eVox = v.mat;
+  Earth o;
+  // you can stand on what floats, once you are up there
+  if (v.hi > 0.0 && v.over != M_PINE && v.over != M_CHARRED && PL.alt > v.hi - 0.6) {
+    v.h = v.hi;
+    eVox = v.over;
+  }
+  o.y = o.m = v.h;
+  o.g = o.mg = vec3(0.0);
+  o.near = o.calm = o.dune = 0.0;
+  o.flow = vec2(0.0);
+  for (int k = 0; k < 7; k++) eO[k] = 0.0;
+  for (int k = 0; k < 4; k++) eF[k] = 0.0;
+  return o;
+}
+
 Earth earthAt(vec3 dl, float foot) {
   eClime = vec4(0.0);
-  eErg = eTable = eOasis = eIce = 0.0;
+  eErg = eTable = eOasis = eIce = eSwamp = 0.0;
+  if (VOXEL) return voxEarth(dl);
   if (LUNA) return moonAt(false, dl, foot);
-  float raw = 0.0, crag = 1.0, mtn = 0.0;
+  float raw = WILD ? WLAND : 0.0, crag = 1.0, mtn = 0.0;
   vec3 g = vec3(0.0);
   vec4 on[7];
   for (int k = 0; k < 7; k++) on[k] = vec4(0.0);
@@ -376,7 +441,7 @@ Earth earthAt(vec3 dl, float foot) {
     float s = seen(k, foot);
     if (s <= 0.0) break;
     on[k] = planetNoise(k, dl) * s;
-    vec4 n = on[k] * OAMP[k];
+    vec4 n = on[k] * (WILD ? OWILD[k] : OAMP[k]);
     raw += n.x;
     g += n.yzw;
   }
@@ -397,6 +462,7 @@ Earth earthAt(vec3 dl, float foot) {
       raw += c * ex;
     }
   }
+  eRaw = raw;
   // a steeper beach face, then a level berm
   float v = raw * raw / 16.0, e = 1.2 * exp(-v);
   Earth o;
@@ -412,13 +478,17 @@ Earth earthAt(vec3 dl, float foot) {
     o.g = o.g * k + g * (0.06 + 0.5 * ex / (1.0 + ex) + 0.0371352 * exp(-2.0 * raw));
     if (raw > 12.0) {
       vec4 w = 0.85 * on[3] + 0.35 * on[2];
-      float d1, d2, k1 = rise(-0.06, 0.50, w.x, d1), k2 = rise(12.0, 48.0, raw, d2), m = k1 * k2;
+      float d1, d2, k1 = rise(-0.06, 0.50, w.x, d1), k2 = rise(12.0, WILD ? 34.0 : 48.0, raw, d2), m = k1 * k2;
       if (m > 0.0) {
         // mountains
         vec4 a = ridge(planetNoise(O_RIDGE, dl)), b = ridge(on[4]), c = ridge(on[5]), d = ridge(on[6]);
         float h = 30.0 + 520.0 * a.x + 290.0 * a.x * b.x + 120.0 * b.x * c.x + 46.0 * c.x * d.x + 14.0 * d.x;
         vec3 gh = (520.0 + 290.0 * b.x) * a.yzw + (290.0 * a.x + 120.0 * c.x) * b.yzw + (120.0 * b.x + 46.0 * d.x) * c.yzw +
                   (46.0 * c.x + 14.0) * d.yzw;
+        if (WILD) {
+          h *= WMOUNT;
+          gh *= WMOUNT;
+        }
         o.y += m * h;
         o.g += m * gh + h * (d1 * k2 * w.yzw + k1 * d2 * g);
         crag = 1.0 + 3.5 * m;
@@ -431,9 +501,9 @@ Earth earthAt(vec3 dl, float foot) {
       // hills on the plain, from nothing near the coast: never below it, so no sea inland. planet.h has the same
       float less = 1.0 - 0.72 * w.x - 0.45 * w.y, d, s = rise(8.0, 28.0, raw, d) * less;
       vec4 a = on[4] + vec4(1, 0, 0, 0), b = on[5] + vec4(1, 0, 0, 0), c = on[6] + vec4(1, 0, 0, 0);
-      float h = 26.0 * a.x * a.x + 10.0 * b.x * b.x + 3.0 * c.x * c.x;
+      float big = WILD ? WHILL : 1.0, h = big * (26.0 * a.x * a.x + 10.0 * b.x * b.x + 3.0 * c.x * c.x);
       o.y += s * h;
-      o.g += s * (52.0 * a.x * a.yzw + 20.0 * b.x * b.yzw + 6.0 * c.x * c.yzw) + h * d * less * g;
+      o.g += s * big * (52.0 * a.x * a.yzw + 20.0 * b.x * b.yzw + 6.0 * c.x * c.yzw) + h * d * less * g;
     }
     if (w.x > 0.0) {
       // tablelands, the canyons that cut them, and dunes between. planet.h has the same
@@ -468,7 +538,7 @@ Earth earthAt(vec3 dl, float foot) {
       // rounded crests, so the slope turns smoothly and the finer octaves follow it without steps; full depth only on mountains,
       // and more here than there
       const int GK[4] = int[](6, 7, 8, 9);
-      const float GA[4] = float[](16.0, 5.0, 1.6, 0.5);
+      const float GA[4] = float[](16.0, 5.0, 1.6, 0.5), GWILD[4] = float[](1.6, 1.4, 0.8, 0.4);
       vec3 up = normalize(PL.N + dl);
       float amt = (0.35 + 0.65 * mtn) * (0.35 + 0.65 * smoothstep(-0.4, 0.4, planetNoise(O_BROAD, dl).x)) * (1.0 - eErg);
       for (int i = 0; i < 4; i++) {
@@ -479,18 +549,26 @@ Earth earthAt(vec3 dl, float foot) {
         if (st <= 0.0) continue;
         vec4 n = gully(GK[i], dl, normalize(cross(up, gt)));
         float q = sqrt(n.x * n.x + 0.02);
-        o.y += st * GA[i] * (0.5 - q);
-        o.g -= st * GA[i] * (n.x / q) * n.yzw;
+        st *= WILD ? GWILD[i] : GA[i];
+        o.y += st * (0.5 - q);
+        o.g -= st * (n.x / q) * n.yzw;
       }
     }
-    float ry = o.y, y0 = o.y;
-    vec3 rg = o.g, g0 = o.g;
-    float gate = smoothstep(0.27, 0.41, 0.7 * on[2].x + 0.4 * on[3].x);
+    float y0 = o.y;
+    vec3 g0 = o.g;
+    float gate = WILD ? smoothstep(-0.16, 0.0, 0.7 * on[1].x + 0.4 * on[2].x) : smoothstep(0.27, 0.41, 0.7 * on[2].x + 0.4 * on[3].x);
+    if (WILD) wetAt(dl, foot, gate, raw, g, mtn, on[5], on[6], o.y, o.g);
+    float ry = o.y;
+    vec3 rg = o.g;
     if (gate > 0.0) riverAt(O_RIVER, dl, foot, 1.1, 1.0 - gate, o.y, ry, rg, o);
     gate = max(w.y, w.z);
     if (gate > 0.0) riverAt(O_CREEK, dl, foot, 0.6, 1.0 - gate, ry, ry, rg, o);
     o.y = ry;
     o.g = rg;
+    if (eSwamp > 0.0) {
+      o.near = max(o.near, 0.75 * eSwamp);
+      o.calm = max(o.calm, eSwamp);
+    }
     if (raw > 6.0 && o.y < 30.0 && max(w.x, w.w) > 0.5) {
       // the hollow of an oasis: its pool is the sea's water, deep under the sand everywhere
       vec4 n = planetNoise(O_CREEK, dl) + 0.12 * on[6];
@@ -612,7 +690,7 @@ struct Farm {
 };
 
 // farming country: a few broad valleys far apart. Everywhere else the land is left alone (rural in planet.h)
-float ruralOf(float broad, float local) { return smoothstep(0.0, 0.12, 0.62 * broad + 0.52 * local); }
+float ruralOf(float broad, float local) { return WILD ? 0.0 : smoothstep(0.0, 0.12, 0.62 * broad + 0.52 * local); }
 
 float farmIn(vec4 c, float g, float y, float grade) {
   return ruralOf(eO[3], eO[4]) * (1.0 - c.x) * (1.0 - c.y) * (1.0 - c.z) * (1.0 - c.w) * smoothstep(10.0, 13.0, y) *
@@ -670,6 +748,10 @@ vec3 cropAlb(Farm f, float foot) {
 
 // woods: how many of the places for a tree are taken. planet.h has the same sums and plants the trees
 float woodsFrom(vec4 c, float g, float rural, float y) {
+  if (WILD) {
+    float wet = eSwamp;
+    return smoothstep(1.6 - 1.3 * wet, 2.6 - 2.0 * wet, y) * (0.09 + 0.30 * smoothstep(-0.55, 0.05, g)) * (1.0 - 0.45 * wet) * (1.0 - 0.6 * c.w);
+  }
   float m = (1.0 - c.x) * smoothstep(7.0 - 4.5 * c.y - 3.5 * c.z, 9.0 - 5.0 * c.y - 4.0 * c.z, y) *
             (1.0 - smoothstep(170.0, 250.0, y));
   float wild = (1.0 - c.y) * (1.0 - c.z);
@@ -678,13 +760,18 @@ float woodsFrom(vec4 c, float g, float rural, float y) {
 }
 
 // right after earthAt for that place
-float woodsHere(float y) { return y < 2.0 ? 0.0 : woodsFrom(eClime, eO[5] + 0.5 * eO[6], ruralOf(eO[3], eO[4]), y); }
+float woodsHere(float y) { return y < (WILD ? 0.25 : 2.0) ? 0.0 : woodsFrom(eClime, eO[5] + 0.5 * eO[6], ruralOf(eO[3], eO[4]), y); }
 
 void strataAt(vec3 dl, float foot, Earth e, float grade, out vec3 top, out vec3 deep) {
   // dust that lies like dry sand, with stones in it
   if (LUNA) {
     eBroad = 0.0;
     eTuft = -9.0;
+    if (VOXEL) {  // loose snow and ash are its sand, broken ice and rock its gravel
+      top = vec3(0.0, voxHard(eVox) ? 0.9 : 0.0, 0.0);
+      deep = vec3(0.0, voxHard(eVox) ? 0.9 : 0.25, 0.0);
+      return;
+    }
     top = vec3(0.0, 0.05 + 0.40 * smoothstep(0.40, 0.75, grade) + 0.35 * smoothstep(0.5, 1.2, eFresh), 0.0);
     deep = vec3(0.0, 0.35, 0.0);
     return;
@@ -698,7 +785,7 @@ void strataAt(vec3 dl, float foot, Earth e, float grade, out vec3 top, out vec3 
     top = deep = vec3(0.0);
     return;
   }
-  if (y < 1.2 && e.near <= 0.0) {
+  if (y < 1.2 && e.near <= 0.0 && !(WILD && y > 0.0 && eRaw > 3.0)) {
     top = vec3(0.0, (0.01 + 0.12 * shingle) * (1.0 - smoothstep(0.35, 0.75, eClime.w)) * smoothstep(-5.0, -0.3, y), 0.0);
     deep = vec3(0.0, (0.08 + 0.27 * shingle) * smoothstep(-12.0, -1.0, y), 0.0);
     return;
@@ -743,6 +830,14 @@ void strataAt(vec3 dl, float foot, Earth e, float grade, out vec3 top, out vec3 
     float bareSand = max(0.0, 1.0 - gravel - mud - moss) * smoothstep(22.0, 45.0, y);
     gravel += 0.45 * bareSand;
     mud += 0.55 * bareSand;
+  }
+  // in the woods of the survival planet leaves and mud lie where the sand would be, and by the water stones
+  if (WILD) {
+    float left = max(0.0, 1.0 - gravel - mud - moss) * smoothstep(3.0, 9.0, eRaw), green = smoothstep(0.5, 1.6, y) * (1.0 - e.near);
+    left *= 0.96 - 0.30 * smoothstep(0.25, 0.6, pebble);
+    moss += left * green * 0.55 * smoothstep(-0.35, 0.25, drain + 0.6 * tuft);
+    gravel += left * 0.30 * smoothstep(-0.1, 0.4, pebble + 0.4 * tuft);
+    mud += max(0.0, left * 0.94 - left * green * 0.55 * smoothstep(-0.35, 0.25, drain + 0.6 * tuft) - left * 0.30 * smoothstep(-0.1, 0.4, pebble + 0.4 * tuft));
   }
   // bare sand and stones, green only round a pool
   if (arid > 0.0) {
@@ -803,6 +898,7 @@ vec3 strataDepth(vec3 top, vec3 deep, float d) {
 }
 
 float woodsAt(vec3 dl, float foot, float y) {
+  if (WILD) eSwamp = smoothstep(0.26, 0.40, planetNoise(O_RAIN, dl).x);
   return y < 2.0 ? 0.0
                  : woodsFrom(climeOf(dl), planetNoise(5, dl).x * seen(5, foot) + 0.5 * planetNoise(6, dl).x * seen(6, foot),
                              ruralOf(planetNoise(3, dl).x, planetNoise(4, dl).x), y);

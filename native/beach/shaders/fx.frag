@@ -82,9 +82,15 @@ void blast(vec4 A, vec4 B, float seed, vec3 d, float room) {
   bool big = int(A.w) == 25;
   vec4 c = blastBall(A, B);
   float t0, t1;
-  if (!ball(c.xyz, c.w, d, t0, t1)) discard;
+  if (!ball(c.xyz, c.w, d, t0, t1)) {
+    discard;
+    return;
+  }
   t1 = min(t1, room);
-  if (t1 <= t0) discard;
+  if (t1 <= t0) {
+    discard;
+    return;
+  }
   // size: what the gas is measured by. A step is a part of it, and longer where there is nothing near
   float wide = blastWide(B), size = big ? 0.55 * B.x : wide, k = B.z / B.w, st = (big ? 0.085 : 0.060) * size,
         soft = mix(0.07, 0.40, smoothstep(0.05, 0.8, k)) * size,
@@ -119,7 +125,10 @@ void blast(vec4 A, vec4 B, float seed, vec3 d, float room) {
     left -= take;
     t += st;
   }
-  if (first < 0.0) discard;
+  if (first < 0.0) {
+    discard;
+    return;
+  }
   float a = 1.0 - left;
   show(sum / max(a, 0.01), a * smoothstep(1.0, 0.85, k), pc.g.cam + d * first);
 }
@@ -188,14 +197,20 @@ void effect() {
     return;
   }
   if (kind >= 4 && kind <= 6) {
-    if (!ball(A.xyz, R, d, t0, t1)) discard;
+    if (!ball(A.xyz, R, d, t0, t1)) {
+      discard;
+      return;
+    }
     vec3 col = kind == 4 ? vec3(0.45, 0.75, 1.0) : kind == 5 ? vec3(0.8, 0.45, 1.0) : vec3(0.35, 1.0, 0.75);
     float sum = 0.0;
     bool inside = t0 <= 0.0;
     for (int i = inside ? 1 : 0; i < 2; i++) {
       vec3 P = pc.g.cam + d * (i == 0 ? t0 : t1), n = (P - A.xyz) / R;
       if ((i == 0 ? t0 : t1) > room || buried(P)) {
-        if (i == 0) discard;
+        if (i == 0) {
+          discard;
+          return;
+        }
         continue;
       }
       float rim = raised(1.0 - abs(dot(n, d)), 3.0), y = n.y + (kind == 5 ? 0.10 : -0.05) * pc.g.time,
@@ -250,15 +265,24 @@ void effect() {
     float H = 4.5 * R;
     vec3 q = pc.g.cam - A.xyz;
     float a = dot(d.xz, d.xz), b = dot(q.xz, d.xz), c = dot(q.xz, q.xz) - R * R * 0.9, h = b * b - a * c, sum = 0.0, sh = 0.0;
-    if (h <= 0.0) discard;
+    if (h <= 0.0) {
+      discard;
+      return;
+    }
     h = sqrt(h);
     t0 = max(0.0, (-b - h) / a);
     t1 = (-b + h) / a;
-    if (t1 < 0.0) discard;
+    if (t1 < 0.0) {
+      discard;
+      return;
+    }
     if (d.y > 1e-3) t1 = min(t1, (H - q.y) / d.y);
     else if (d.y < -1e-3) t0 = max(t0, (H - q.y) / d.y);
     t1 = min(t1, room);
-    if (t1 <= t0) discard;
+    if (t1 <= t0) {
+      discard;
+      return;
+    }
     float st = (t1 - t0) / 26.0;
     vec3 first = pc.g.cam + d * t0;
     for (int i = 0; i < 26 && sum < 0.97; i++) {
@@ -280,11 +304,17 @@ void effect() {
   }
   if (kind == 21) {  // a shell of squeezed air: a pale rim that runs outwards
     float r = R * (1.0 + 8.0 * age / life);
-    if (!ball(A.xyz, r, d, t0, t1)) discard;
+    if (!ball(A.xyz, r, d, t0, t1)) {
+      discard;
+      return;
+    }
     vec3 P = pc.g.cam + d * (t0 > 0.0 ? t0 : t1);
     if (buried(P)) {
       P = pc.g.cam + d * t1;
-      if (buried(P)) discard;
+      if (buried(P)) {
+        discard;
+        return;
+      }
     }
     float rim = raised(1.0 - abs(dot((P - A.xyz) / r, d)), 4.0);
     show(vec3(1.1, 1.0, 0.9) * (lit + 0.3), rim * 0.55 * raised(1.0 - age / life, 1.5), P);
@@ -299,6 +329,9 @@ void main() {
   vec3 to = seenAt - pc.g.cam;
   float far_ = length(to);
   seen_.a *= smoothstep(-0.02, 0.10, roomAlong(to / max(far_, 1e-3)) - far_);
-  if (seen_.a < 0.004) discard;
+  if (seen_.a < 0.004) {
+    discard;
+    return;
+  }
   o = veiled(vec4(finish(seen_.rgb, seenAt), min(seen_.a, 1.0)));
 }

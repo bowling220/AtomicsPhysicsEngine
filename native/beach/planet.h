@@ -30,12 +30,78 @@ inline double step(double a, double b, double x) {
 constexpr double RPLANET = 120000, RMOON = 31700, MOONUP = 2200, MOONWAY = RMOON / 0.015, MOONG = 1.62 / 9.81;
 inline double R = RPLANET;
 inline int body = 0;
+// all there are: the planet, its moon, and the two voxel worlds Rime and Ember (shaders/voxland.glsl)
+constexpr int BODIES = 4;
+inline double RB[BODIES] = { RPLANET, RMOON, 20000, 20000 };
+constexpr double PULL[BODIES] = { 1, MOONG, 0.55, 0.70 };
+constexpr const char* NAME[BODIES] = { "planet", "moon", "Rime", "Ember" };
+
+inline bool voxel() { return body >= 2; }
+
+// The survival game is played on a planet of its own: body 0 with these numbers instead (survive()). Its ground is made by the
+// same formulas, so sand, soil, gravel, water and plants are the same, only hills, rivers and climates lie closer together
+constexpr double RWILD = 3000;
+inline bool wild = false;
+
+// the body the sky is made for: the moon seen from the planet, the planet from everywhere else
+inline int partner() { return body == 0 ? 1 : 0; }
+
+// how high you are, for the land that floats over Rime and Ember
+inline double above = 0;
+// the land of the voxel worlds: one file for the shaders and for here
+namespace vox {
+using uint = uint32_t;
+using std::abs, std::floor, std::max, std::min, std::pow, std::sqrt, std::tan;
+
+inline float max(double a, double b) { return float(a > b ? a : b); }
+
+inline float min(double a, double b) { return float(a < b ? a : b); }
+
+inline float clamp(double x, double a, double b) { return float(x < a ? a : x > b ? b : x); }
+
+inline float mix(double a, double b, double t) { return float(a + (b - a) * t); }
+
+inline float smoothstep(double a, double b, double x) {
+  const float t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+#pragma warning(push)
+#pragma warning(disable : 4244 4305)
+#define VOXFN inline
+#include "shaders/voxland.glsl"
+#undef VOXFN
+#pragma warning(pop)
+}  // namespace vox
+
+// where a direction lies on the faces of the cube: which face, which smallest column
+struct Column {
+  int face, i, j;
+
+  static Column of(D3 n) {
+    const double a[3] = { std::fabs(n.x), std::fabs(n.y), std::fabs(n.z) }, v[3] = { n.x, n.y, n.z };
+    const int ax = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2;
+    auto bin = [&](double q) {
+      return std::clamp((int)std::floor((std::atan(q / a[ax]) / (3.14159265358979323846 / 4) + 1) * vox::VOXN / 2), 0, vox::VOXN - 1);
+    };
+    return { ax * 2 + (v[ax] < 0), bin(v[(ax + 1) % 3]), bin(v[(ax + 2) % 3]) };
+  }
+
+  vox::VoxCol land(int level = 0) const { return vox::voxColumn(body, face, i, j, level); }
+};
+
 constexpr int OCT = 28, CELLS = 768;
 constexpr double DX = 0.05, PI = 3.14159265358979323846;
 // how often each octave of noise repeats in one radius. 0-6 hills, 7-10 bumps of 40 to 1.2 m, 11-14 materials, 15-20 clouds, 21
 // rivers, 22 coves, 23 mountain ridges, 24 warmth, 25 rain, 26 creeks and oases, 27 canyons
 constexpr double FPLANET[OCT] = { 3,     6,  12, 24,  118, 257, 598,  3000, 10000, 25000, 100000, 720, 144, 42857,
                                   16667, 14, 80, 161, 327, 660, 1330, 150,  330,   52,    13,     17,  410, 88 };
+// the same for the survival planet, chosen so that whatever is measured in metres keeps its size
+constexpr double FWILD[OCT] = { 2,     4,    8,     16,   27,   55,   125, 75,   250, 625, 2500, 18, 10, 1071.4,
+                                416.7, 0.35, 2.0, 4.025, 8.175, 16.5, 33.25, 4.3, 9,   4,   1.9,  2.6, 11, 10 };
+// how high its octaves 0-6 are, its mountains and hills against those of the planet, its gullies; how much more land than sea (m).
+// OWILD, WMOUNT ... in planetground.glsl
+constexpr double AWILD[7] = { 40, 24, 12, 7, 4, 2, 0.8 }, WMOUNT = 0.15, WHILL = 0.20, GWILD[4] = { 1.6, 1.4, 0.8, 0.4 }, WLAND = 14;
 // the same for the moon (MF in planetground.glsl): 0-3 hills, 4-6 and 15-22 craters, 7-14 as many metres apart as on the planet
 constexpr double FMOON[OCT] = { 3.52, 9.06,  24.4, 63.4,  1.585, 3.96,  9.9,  792.5, 2641.7, 6604, 26417, 191, 38,  11321,
                                 4403, 24.77, 62.2, 154.6, 386.6, 960.6, 2438, 6096,  15095,  13.8, 13,    17,  410, 88 };
@@ -137,7 +203,12 @@ inline bool fallLocal(const Fall& q, D3 n, double& u, double& v) {
 }
 
 // rivers run in some regions only
-inline double riverGate(D3 n) { return step(0.27, 0.41, 0.7 * noise(2, n) + 0.4 * noise(3, n)); }
+inline double riverGate(D3 n) {
+  return wild ? step(-0.16, 0.0, 0.7 * noise(1, n) + 0.4 * noise(2, n)) : step(0.27, 0.41, 0.7 * noise(2, n) + 0.4 * noise(3, n));
+}
+
+// the swamps of the survival planet: level wet ground with pools (swampOf in planetground.glsl)
+inline double swamp(D3 n, double raw) { return wild ? step(0.26, 0.40, noise(25, n)) * step(4, 9, raw) : 0; }
 
 // the moon's ground (moonAt and craters in planetground.glsl)
 inline double craters(int k, D3 n) {
@@ -219,6 +290,12 @@ struct Clime {
 
 inline Clime clime(D3 n) {
   if (body) return {};
+  if (wild) {
+    Clime c;
+    c.cold = step(0.80, 0.90, std::fabs(n.y) + 0.06 * noise(24, n));
+    c.blossom = step(0.34, 0.46, noise(24, n)) * (1 - c.cold);
+    return c;
+  }
   const double lat = std::fabs(n.y), heat = 1.10 - 1.45 * lat + 0.95 * noise(24, n), rain = noise(25, n);
   Clime c;
   c.cold = step(-0.15, -0.45, heat);
@@ -235,11 +312,16 @@ constexpr double ICE = 0.06;
 
 // height of the untouched ground over the sea (m). broad: without the small bumps. bare: without waterfalls
 inline double height(D3 n, bool broad = false, bool bare = false) {
+  if (voxel()) {
+    const vox::VoxCol v = Column::of(n).land();
+    return v.hi > 0 && v.over != vox::M_PINE && v.over != vox::M_CHARRED && above > v.hi - 0.6 ? v.hi : v.h;
+  }
   if (body) return moonHeight(n, broad);
   double erg = 0;
   // g: slope of raw, og: of y, per radius, as o.g in earthAt; only the gullies use them
-  constexpr double A[7] = { 170.667, 85.333, 42.667, 21.333, 28, 10, 3 };
-  double raw = 0, o[7];
+  constexpr double APLANET[7] = { 170.667, 85.333, 42.667, 21.333, 28, 10, 3 };
+  const double* A = wild ? AWILD : APLANET;
+  double raw = wild ? WLAND : 0, o[7];
   D3 go[7], g;
   for (int k = 0; k < 7; k++) {
     raw += A[k] * (o[k] = noise(k, n, &go[k]));
@@ -273,7 +355,7 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
       const double w = 0.85 * o[3] + 0.35 * o[2];
       const D3 wg = go[3] * 0.85 + go[2] * 0.35;
       double d1, d2;
-      const double k1 = rise(-0.06, 0.50, w, d1), k2 = rise(12, 48, raw, d2), m = k1 * k2;
+      const double k1 = rise(-0.06, 0.50, w, d1), k2 = rise(12, wild ? 34 : 48, raw, d2), m = k1 * k2;
       if (m > 0) {
         // mountains
         auto ridge = [](double v, D3 gv, D3& gr) {
@@ -284,9 +366,9 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
         D3 g23, ga, gb, gc, gd;
         const double n23 = noise(23, n, &g23);
         const double a = ridge(n23, g23, ga), b = ridge(o[4], go[4], gb), c = ridge(o[5], go[5], gc), d = ridge(o[6], go[6], gd),
-                     h = 30 + 520 * a + 290 * a * b + 120 * b * c + 46 * c * d + 14 * d;
+                     big = wild ? WMOUNT : 1, h = big * (30 + 520 * a + 290 * a * b + 120 * b * c + 46 * c * d + 14 * d);
         y += m * h;
-        og = og + (ga * (520 + 290 * b) + gb * (290 * a + 120 * c) + gc * (120 * b + 46 * d) + gd * (46 * c + 14)) * m +
+        og = og + (ga * (520 + 290 * b) + gb * (290 * a + 120 * c) + gc * (120 * b + 46 * d) + gd * (46 * c + 14)) * (m * big) +
              (wg * (d1 * k2) + g * (k1 * d2)) * h;
         high = m;
       }
@@ -296,9 +378,9 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
     if (raw > 8) {
       double ds;
       const double less = 1 - 0.72 * w.desert - 0.45 * w.jungle, s = rise(8, 28, raw, ds) * less, a = o[4] + 1, b = o[5] + 1,
-                   c = o[6] + 1, h = 26 * a * a + 10 * b * b + 3 * c * c;
+                   c = o[6] + 1, big = wild ? WHILL : 1, h = big * (26 * a * a + 10 * b * b + 3 * c * c);
       y += s * h;
-      og = og + (go[4] * (52 * a) + go[5] * (20 * b) + go[6] * (6 * c)) * s + g * (h * ds * less);
+      og = og + (go[4] * (52 * a) + go[5] * (20 * b) + go[6] * (6 * c)) * (s * big) + g * (h * ds * less);
     }
     if (w.desert > 0) {  // tablelands, the canyons that cut them, and dunes between (earthAt)
       double dt, dr;
@@ -329,7 +411,8 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
     // gullies (earthAt)
     {
       constexpr int GK[4] = { 6, 7, 8, 9 };
-      constexpr double GA[4] = { 16.0, 5.0, 1.6, 0.5 };
+      constexpr double GPLANET[4] = { 16.0, 5.0, 1.6, 0.5 };
+      const double* GA = wild ? GWILD : GPLANET;
       const double amt = (0.35 + 0.65 * high) * (0.35 + 0.65 * step(-0.4, 0.4, noise(11, n))) * (1 - erg);
       for (int i = 0; i < 4; i++) {
         const D3 gt = og - n * dot(og, n);
@@ -342,6 +425,16 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
       }
     }
     y0 = y;
+    if (wild) {  // wetAt: broad valleys round the rivers, and swamps
+      const double gate = riverGate(n);
+      if (gate > 0 && y > 3.2) {
+        D3 g;
+        const double v = noise(21, n, &g), l = std::max(std::sqrt(dot(g, g)), 0.5 * FREQ[21]), d = std::fabs(v) * R / l;
+        y += (3.2 + 0.10 * (y - 3.2) - y) * gate * step(105, 22, d);
+      }
+      const double s = swamp(n, raw) * (1 - high);
+      y += (0.22 + 0.55 * o[6] + 0.40 * o[5] - y) * s;
+    }
     for (int i = 0; i < 2; i++) {  // riverAt: rivers, then the creeks of wet land
       const double gate = i ? std::max(w.jungle, w.blossom) : riverGate(n);
       if (y < -1.5 || y > 40 || gate <= 0) continue;
@@ -403,7 +496,7 @@ struct Chart {
     const int ax = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2;
     const double v[3] = { n.x, n.y, n.z }, m = a[ax];
     const int face = ax * 2 + (v[ax] < 0);
-    const int M = body ? 51 : 192;
+    const int M = wild ? 8 : body == 0 ? 192 : body == 1 ? 51 : 32;
     auto bin = [&](double q) { return std::clamp((int)std::floor((std::atan(q) / (PI / 4) * 0.5 + 0.5) * M), 0, M - 1); };
     const int i = bin(v[(ax + 1) % 3] / m), j = bin(v[(ax + 2) % 3] / m);
     double c[3];
@@ -451,9 +544,13 @@ struct Gpu {
   int32_t farmI[4];
   float props[12][4];
   int32_t propN[4];
+  // the voxel worlds (shaders/voxmarch.glsl)
+  float voxN[12][4], voxT[12][4];
+  int32_t voxI[6][4], voxNow[24][4], voxOn[4];
+  float worlds[2][4];
 };
 
-static_assert(sizeof(Gpu) == 7 * 16 + 5 * 16 + 28 * 28 + 6 * 20 + 32 + 208 + 1024 + 32 + 1040 + 528 + 32 + 208);
+static_assert(sizeof(Gpu) == 7 * 16 + 5 * 16 + 28 * 28 + 6 * 20 + 32 + 208 + 1024 + 32 + 1040 + 528 + 32 + 208 + 384 + 96 + 384 + 16 + 32);
 
 // The trunk of a palm, the same numbers as in shaders/palm.glsl: enough to know how much wood is left beside a notch and what it
 // has to carry
@@ -529,7 +626,7 @@ struct Burn {
 constexpr int PLOTX = 12, PLOTZ = 16;
 
 // farming country: a few broad valleys far apart (ruralOf in planetground.glsl)
-inline double rural(D3 n) { return step(0.0, 0.12, 0.62 * noise(3, n) + 0.52 * noise(4, n)); }
+inline double rural(D3 n) { return wild ? 0 : step(0.0, 0.12, 0.62 * noise(3, n) + 0.52 * noise(4, n)); }
 
 // a plot left to grass and trees
 inline bool fallow(int i, int j, int face) {
@@ -567,10 +664,12 @@ inline int cropOf(int i, int j, int face) {
   return h < 76 ? 0 : h < 112 ? 1 : h < 160 ? 2 : h < 190 ? 3 : 4;
 }
 
+inline bool (*cleared)(D3) = nullptr;  // the survival game: does something of it stand there? (survival.h)
+
 struct Wood {
   // cuts: palms somebody chopped, by face and square, so they stay as they are. placed: which tree stands at each place of the
   // table. now: hand the table over at once
-  static constexpr int M = 39000;
+  static inline int M = 39000;  // squares to a quarter turn
   int SIDE = 256;
   double reach = 590;
 
@@ -595,7 +694,8 @@ struct Wood {
 
   // What people left on the planet (shaders/props.glsl draws it): at most one in each square of 52 by 52 tree places, 250 m.
   // what: the numbers of props.glsl, -1: nothing here
-  static constexpr int LOT = 52, LOTS = M / LOT;
+  static constexpr int LOT = 52;
+  static inline int LOTS = M / LOT;
 
   struct Site {
     int what = -1;
@@ -623,7 +723,7 @@ struct Wood {
              4294967296.0;
     };
     Site o;
-    if (rnd(1) > 0.62) return o;
+    if (wild || rnd(1) > 0.62) return o;
     bool sea = false;
     for (int k = 0; k < 9; k++) {  // a few places are tried until one suits something
       const D3 n = onFace(face, (i + 0.12 + 0.76 * rnd(10 + k)) * LOT, (j + 0.12 + 0.76 * rnd(30 + k)) * LOT);
@@ -666,6 +766,7 @@ struct Wood {
   // does something stand so close to this tree place that nothing may grow there?
   bool taken(int face, int i, int j, D3 n) const {
     if (i < 0 || j < 0 || i >= M || j >= M || body) return false;
+    if (wild) return cleared && cleared(n);
     static const float CLEAR[9] = { 6, 3.5f, 3.5f, 5, 11, 6, 9, 7, 7 };
     const Site& s = site(face, i / LOT, j / LOT);
     if (s.what < 0) return false;
@@ -716,6 +817,10 @@ struct Wood {
 
   static double density(D3 n, double y) {  // woodsAt in shaders/planetground.glsl
     const Clime c = clime(n);
+    if (wild) {
+      const double g = noise(5, n) + 0.5 * noise(6, n), wet = swamp(n, 99);
+      return step(1.6 - 1.3 * wet, 2.6 - 2.0 * wet, y) * (0.09 + 0.30 * step(-0.55, 0.05, g)) * (1 - 0.45 * wet) * (1 - 0.6 * c.cold);
+    }
     const double m = (1 - c.desert) * step(7.0 - 4.5 * c.jungle - 3.5 * c.blossom, 9.0 - 5.0 * c.jungle - 4.0 * c.blossom, y) *
                      (1 - step(170, 250, y));
     if (m <= 0) return 0;
@@ -884,7 +989,7 @@ struct Wood {
           continue;
         }
       }
-      if (y < 2.0 || y > 250 || pick > density(k.n, y)) continue;
+      if (y < (wild ? 0.25 : 2.0) || y > 250 || pick > density(k.n, y)) continue;
       bool wet = low(k.n, y);
       {
         bool way = false;
@@ -1101,9 +1206,27 @@ inline Fall findFall(const Chart& c) {
 // go over to the other body's numbers. Where you are has to be worked out anew afterwards
 inline void toBody(int b) {
   body = b;
-  R = b ? RMOON : RPLANET;
-  FREQ = b ? FMOON : FPLANET;
+  R = RB[b];
+  FREQ = b ? FMOON : wild ? FWILD : FPLANET;
   falls.clear();
+}
+
+// from now on body 0 is the survival planet. What was worked out before is worthless
+inline void survive() {
+  wild = true;
+  RB[0] = RWILD;
+  Wood::M = 976;
+  Wood::LOTS = Wood::M / Wood::LOT;
+  toBody(0);
+}
+
+// and back to the large one
+inline void thrive() {
+  wild = false;
+  RB[0] = RPLANET;
+  Wood::M = 39000;
+  Wood::LOTS = Wood::M / Wood::LOT;
+  toBody(0);
 }
 
 using Tile = std::array<uint32_t, 128>;  // 8 x 8 cells: height over the sea, materials
@@ -1153,7 +1276,7 @@ struct World {
   D3 fallsAt{ 9, 9, 9 };
 
   bool lookForFalls(D3 n) {
-    if (body) return false;
+    if (body || wild) return false;
     const D3 m = n - fallsAt;
     if (dot(m, m) < (60 / R) * (60 / R)) return false;
     fallsAt = n;
@@ -1178,7 +1301,82 @@ struct World {
     return true;
   }
 
-  void fill(Gpu& g, double x, double z, double alt, double azHalf) const {
+  // Where the card keeps columns of the voxel worlds: for each of the three faces turned to you eight levels, each a square of
+  // 512 x 512 columns round you, the next twice as wide. voxNew: which of them have moved and need columns
+  uint32_t voxNew = 0;
+  bool voxOld = true;  // nothing on the card is right
+  int voxDone[24][3] = {};  // what the card holds: first column, face
+
+  // how far away (m) a level is good enough, for a camera beside it (LEVELTO in voxmarch.glsl)
+  static double levelTo(int k) { return 76.0 * (1 << k); }
+
+  void fillVox(Gpu& g, D3 n, D3 cx, D3 cz, double alt) {
+    static constexpr double Q = PI / 4;
+    voxNew = 0;
+    g.voxOn[0] = voxel();
+    if (!voxel()) return;
+    const D3 p = n * (R + alt), e[3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+    const double v[3] = { n.x, n.y, n.z };
+    for (int f = 0; f < 6; f++) {
+      const int ax = f >> 1;
+      const D3 w = e[ax] * (f & 1 ? -1.0 : 1.0);
+      for (int c = 0; c < 2; c++) {
+        const D3 u = e[(ax + 1 + c) % 3];
+        // the wall between columns that lies near you: its normal, and across it. Every other is a turn away from it
+        const double a = std::clamp(std::atan2(dot(p, u), dot(p, w)), -Q, Q);
+        const int i = std::clamp((int)std::floor((a / Q + 1) * vox::VOXN / 2 / 512 + 0.5) * 512, 0, vox::VOXN);
+        const double q = (i / (vox::VOXN / 2.0) - 1) * Q;
+        const D3 N = u * std::cos(q) - w * std::sin(q), T = u * std::sin(q) + w * std::cos(q);
+        const double nn[4] = { dot(N, cx), dot(N, n), dot(N, cz), dot(N, p) }, tt[4] = { dot(T, cx), dot(T, n), dot(T, cz), dot(T, p) };
+        for (int k = 0; k < 4; k++) {
+          g.voxN[f * 2 + c][k] = (float)nn[k];
+          g.voxT[f * 2 + c][k] = (float)tt[k];
+        }
+        g.voxI[f][c] = i;
+      }
+    }
+    if (voxOld)
+      for (auto& d : voxDone) d[0] = d[1] = d[2] = -100000;
+    voxOld = false;
+    for (int s = 0; s < 3; s++) {
+      const int f = s * 2 + (v[s] < 0);
+      g.voxI[s][2] = f;
+      const D3 w = e[s] * (f & 1 ? -1.0 : 1.0);
+      for (int k = 0; k < 8; k++) {
+        int32_t* o = g.voxNow[s * 8 + k];
+        const bool use = levelTo(k) * 1.2 > alt - vox::VOXTOP;
+        int lo[2];
+        for (int c = 0; c < 2; c++) {
+          const double a = std::clamp(std::atan2(dot(p, e[(s + 1 + c) % 3]), dot(p, w)), -Q, Q), i = (a / Q + 1) * (vox::VOXN / 2) / (1 << k);
+          lo[c] = std::clamp((int)std::floor(i / 8 + 0.5) * 8 - 256, 0, (vox::VOXN >> k) - 512);
+        }
+        const int* d = voxDone[s * 8 + k];
+        const bool same = use && d[2] == f;
+        o[2] = same ? d[0] : -100000;
+        o[3] = same ? d[1] : -100000;
+        if (!use) {
+          o[0] = o[1] = -100000;
+          continue;
+        }
+        o[0] = lo[0];
+        o[1] = lo[1];
+        if (o[0] != o[2] || o[1] != o[3]) voxNew |= 1u << (s * 8 + k);
+      }
+    }
+  }
+
+  // the card has been told to fill what was new
+  void voxFilled(const Gpu& g) {
+    for (int k = 0; k < 24; k++)
+      if (voxNew >> k & 1) {
+        voxDone[k][0] = g.voxNow[k][0];
+        voxDone[k][1] = g.voxNow[k][1];
+        voxDone[k][2] = g.voxI[k >> 3][2];
+      }
+    voxNew = 0;
+  }
+
+  void fill(Gpu& g, double x, double z, double alt, double azHalf) {
     auto put = [](float* to, D3 v) {
       to[0] = (float)v.x;
       to[1] = (float)v.y;
@@ -1194,6 +1392,7 @@ struct World {
     put(g.cn, n);
     put(g.cz, cz);
     put(g.cd, n - chart.N);
+    fillVox(g, n, cx, cz, alt);
     g.R_ = (float)R;
     g.sea = (float)-datum;
     g.alt = (float)alt;
@@ -1203,6 +1402,7 @@ struct World {
     g.falls[1] = 0;
     g.falls[2] = height(n, true) > 18;
     g.falls[3] = body;
+    g.ices[3] = wild && !body;
     for (size_t i = 0; i < falls.size(); i++) {
       const Fall& q = falls[i];
       const D3 d = q.n - chart.N, e = q.n - n;
@@ -1230,7 +1430,7 @@ struct World {
       }
     }
     {
-      const Clime c = clime(n);
+      const Clime c = voxel() ? Clime{} : clime(n);
       g.clime[0] = (float)c.desert;
       g.clime[1] = (float)c.jungle;
       g.clime[2] = (float)c.blossom;
@@ -1255,7 +1455,7 @@ struct World {
     }
     // rings: 5 cm apart under your feet, then even on screen to the farthest hill that can stick out over the horizon
     const double over = std::max(0.0, alt - std::max(0.0, height(n, true))), top = std::max(alt, 0.0) + 2,
-                 far_ = std::min(R * (std::acos(R / (R + top)) + std::acos(R / (R + (body ? 3400 : 1100)))), R * 3.0),
+                 far_ = std::min(R * (std::acos(R / (R + top)) + std::acos(R / (R + (body == 1 ? 3400 : wild ? 160 : 1100)))), R * 3.0),
                  A = std::clamp(10 * std::max(1.0, over / 4), 10.0, far_ * 0.2),
                  near_ = std::log(std::min(far_ * 0.6, std::max(6 * A, 60.0)) / A) / 90;
     g.ring[0] = (float)A;

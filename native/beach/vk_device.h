@@ -82,6 +82,7 @@ struct Device {
   bool canAsync = false;
   bool simStamps = false;  // it can write timestamps
   bool careful = false;  // the card has given up before (vk_flight.h): everything on one queue
+  bool simple = false;  // and once more after that: without the longest shaders, and so without trees
 
   bool coarse = false;  // can the card shade two pixels at once?
   bool faults = false;  // can it say which address went wrong? (VK_EXT_device_fault)

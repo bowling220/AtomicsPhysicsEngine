@@ -28,8 +28,10 @@ for %%F in (beach\shaders\*.comp beach\shaders\*.vert beach\shaders\*.frag) do (
 >> obj\shaders.h echo }
 if defined BAD ( echo A beach shader has an error. & exit /b 1 )
 cl /nologo /c /O2 /std:c++20 /EHsc /W3 /fp:fast /DNDEBUG /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /I obj /I dlss /I "%VULKAN_SDK%\Include" /Foobj\ beach\beachmap.cpp || exit /b 1
-rem the pictures behind the start menu
-rc /nologo /fo obj\menu.res menu\menu.rc || exit /b 1
+rem the pictures behind the start menu, and the recorded sounds (tools\pack_sounds.py)
+set REAL=
+if exist sound\real.pack set REAL=/dREAL_SOUNDS
+rc /nologo %REAL% /fo obj\menu.res menu\menu.rc || exit /b 1
 cl /nologo /O2 /Oi /GL /arch:AVX /fp:fast /std:c++17 /EHsc /MP /W3 /wd4244 /wd4267 /wd4305 /wd4996 /DNDEBUG /Foobj\ ^
    src\main.cpp src\glload.cpp obj\beachmap.obj obj\menu.res ^
    /Fe:bin\AtomicsVoxelEngine.exe /link /LTCG /SUBSYSTEM:WINDOWS /LIBPATH:"%VULKAN_SDK%\Lib" /LIBPATH:dlss /DELAYLOAD:vulkan-1.dll winmm.lib nvsdk_ngx_s.lib advapi32.lib user32.lib shell32.lib ole32.lib

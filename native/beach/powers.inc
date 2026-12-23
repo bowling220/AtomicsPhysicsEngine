@@ -171,6 +171,7 @@ void Game::iceStep(float dt) {
   memset(pg.ice, 0, sizeof pg.ice);
   memset(pg.ices, 0, sizeof pg.ices);
   pg.ices[2] = W.wood.tall;
+  pg.ices[3] = planet::wild && !planet::body;
   if (planet::body || !beach.live() || beach.liveFrames < 5) return;
   const float* e = beach.stateAt(256);
   if (e[3] != iceSeen) {
@@ -258,7 +259,7 @@ void Game::swing() {
   jerk(0.05f);
   if (t && t->kind == 36) {
     touchDrift(-1);
-    sound.thud = 0.8f * loud();
+    sound.chop = 0.8f * loud();
     return;
   }
   deed[1] = 0.04f;
@@ -280,7 +281,7 @@ void Game::swing() {
   }
   c.deep += 0.038f / (2 * p.thick(c.at));
   deed[0] = 9;
-  sound.thud = 0.8f * loud();
+  sound.chop = 0.8f * loud();
   w.dirty = w.now = W.dirty = true;
   if (c.deep > 0.93f || p.load(c.at, c.deep, c.side) > 4.5e7f) {
     c.deep = std::min(c.deep, 0.98f);
@@ -405,13 +406,13 @@ float Game::offTarget() const {
   const Frame3 q = frame3();
   const double l = std::sqrt(planet::dot(o, o));
   return float(std::acos(std::clamp(planet::dot(o, q.F) / l, -1.0, 1.0)) -
-               std::asin(std::min(1.0, (planet::body ? planet::RPLANET : planet::RMOON) / l)));
+               std::asin(std::min(1.0, planet::RB[planet::partner()] / l)));
 }
 
 void Game::blowUp() {
   const char* n = planet::body ? "planet" : "moon";
   char t[140];
-  Lost& l = lost[1 - planet::body];
+  Lost& l = lost[planet::partner()];
   if (l.on) {
     snprintf(t, sizeof t, "The %s is in pieces already. The power \"Put it back\" mends it.", n);
     tell(t);
@@ -491,7 +492,7 @@ void Game::use(int P, bool press, float dt) {
     case PUTBACK:
       if (!press) return;
       if (gone()) {
-        lost[1 - planet::body].back = true;
+        lost[planet::partner()].back = true;
         tell("Time runs backwards out there.", 3);
       } else tell("Nothing is broken up there.");
       return;
@@ -667,7 +668,7 @@ void Game::use(int P, bool press, float dt) {
       break;
     case PART: start(PARTING, { eye.x, p.y, eye.z }, 19, 1.7f, 40, flat); break;
     case TSUNAMI:
-      if (planet::body) tell("There is no sea on the moon.");
+      if (planet::body) tell("There is no sea here.");
       else show(TIDE);
       break;
     case ROCKETJUMP:
@@ -708,7 +709,7 @@ void Game::powers(float dt) {
     if (in.key['L']) use(LASER, false, dt);
   } else using_ = false;
   if (etchMode > 0 && playable()) cutOnce = true;
-  if (gone()) debris(lost[1 - planet::body], t);
+  if (gone()) debris(lost[planet::partner()], t);
   if (arrives > 0 && beach.simTime >= arrives) {
     arrives = -1;
     sound.boom = loud();
@@ -841,7 +842,7 @@ void Game::powerNumbers(Globals& g, float dt) {
   etching = etchMode > 0 && playable();
   memcpy(g.act, deed, 16);
   deed[0] = 0;
-  const Lost& l = lost[1 - planet::body];
+  const Lost& l = lost[planet::partner()];
   g.gone[0] = l.on ? std::max(l.age, 0.001f) : 0;
   g.gone[1] = l.seed;
   g.gone[2] = skyFlash;

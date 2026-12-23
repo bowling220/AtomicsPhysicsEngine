@@ -354,8 +354,9 @@ void slabs(int k) {
   vec4 A = PL.ice[2 * k], B = PL.ice[2 * k + 1];
   float y = PL.sea + ICE;
   int made = 0;
-  for (float z = -A.z; z <= A.z + 0.3; z += 0.4)
-    for (float x = -A.z; x <= A.z + 0.3; x += 0.4) wake(A.xy + vec2(x, z));
+  int far = clamp(int(ceil(A.z / 0.4)), 0, 100);
+  for (int z = -far; z <= far; z++)
+    for (int x = -far; x <= far; x++) wake(A.xy + 0.4 * vec2(x, z));
   for (int j = 7; j >= 0; j--) {
     int L = ringLevel(j), n = 6 << L;
     for (int s = 0; s < n; s++) {

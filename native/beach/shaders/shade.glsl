@@ -109,7 +109,8 @@ layout(constant_id = 1) const bool UNDER = false;
 
 bool isUnder() { return UNDER; }
 
-const vec3 ABSORB = vec3(0.46, 0.105, 0.075);  // per metre: water swallows red first
+// per metre: water swallows red first. On the survival planet it is brown from leaves and mud
+#define ABSORB (WILD ? vec3(0.52, 0.34, 0.62) : vec3(0.46, 0.105, 0.075))
 
 // the nine waves of ripples(): which way each runs (a = 0.35 + 1.15 sin(2.4 i + 1): cos a, sin a), k = 2 pi / (0.95 * 0.74^i) and
 // its speed sqrt(G k + 7e-5 k^3). Worked out beforehand: sin, cos, pow and sqrt of the same few numbers cost every wave at every

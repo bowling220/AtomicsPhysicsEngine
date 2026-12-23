@@ -34,6 +34,7 @@ const float SAND_K = 1.0e6;  // how fast sand pushes back, Pa per metre of depth
 const float ROCK_CELL = 4.8;
 
 bool rockAt(ivec2 c, int id, out Body b) {
+  if (VOXEL) return false;  // nothing round lies about there
   int salt = int(phash(floatBitsToUint(PL.N.x) ^ phash(floatBitsToUint(PL.N.z))) & 0xFFFFFFu);
   vec3 h = hash3(c, 811 + salt), q = hash3(c, 1811 + salt);
   if (h.z > 0.62) return false;

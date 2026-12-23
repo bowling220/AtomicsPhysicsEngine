@@ -15,7 +15,11 @@ void main() {
     float lean = abs(vQ.x) - 0.35 - 0.45 * max(vQ.y, 0.0) * 0.8;
     a *= max(smoothstep(0.22, 0.0, abs(lean)), 0.6 * smoothstep(0.2, 0.0, abs(vQ.x))) * smoothstep(1.0, 0.2, abs(vQ.y));
   }
-  if (a < 0.004) discard;
+  if (a < 0.004) {
+    discard;
+    return;
+  }
   vec3 col = (vKind == 1 ? 0.95 : 0.80) / PI * (ambient() + 0.5 * sunlight() * max(pc.g.sun.y, 0.0)) * (vKind == 0 ? 1.25 : 1.0);
+  if (PL.falls.w == 3) col *= vec3(0.30, 0.26, 0.24);  // ash
   o = vec4(display(col, gl_FragCoord.xy), a);
 }
