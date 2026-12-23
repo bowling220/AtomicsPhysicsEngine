@@ -389,9 +389,9 @@ void Game::beastMoves(BeastAnimal& a, float dt) {
     a.dripIn -= dt;
     const float bad = 1 - a.hp / k.hp;
     if (a.dripIn < 0) {
-      a.dripIn = (a.speed > 0.1f ? 0.35f : 2.f) / (0.3f + bad);
+      a.dripIn = (a.speed > 0.1f ? 0.3f : 2.f) / (0.3f + bad);
       beastDrop(a);
-    }
+    } else if (a.speed > 1) a.dripIn = std::min(a.dripIn, 0.4f);
     if (bad > 0.6f && (a.hp -= dt * 1.2f) <= 0) {
       beastDie(a);
       return;

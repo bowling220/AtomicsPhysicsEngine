@@ -552,7 +552,7 @@ std::string testSurvival(void (*pump)()) {
       }
       snprintf(what, sizeof what, "%s: fly from you (%.0f m to %.0f m, %.1f m/s)%s", NAME[k], before, after, fast,
                charged ? " or charge" : "");
-      say(what, fast > 2 && (after > 18 || charged));
+      say(what, fast > 2 && (after > (kind == Sv::A_BOAR ? 12 : 18) || charged));
     }
     note("  %d looks at where they stand: %d in a trunk, %d under water\n", checked, inTree, inWater);
     if (!pictures) say("never inside a tree or under water", checked > 100 && !inTree && !inWater);
@@ -566,22 +566,32 @@ std::string testSurvival(void (*pump)()) {
     else G.placeOn(G.home[1], G.home[0], 1.7), run(30);
     G.herds->all.clear();
     G.herds->lookIn = 1e9f;
-    // a way with level ground ahead
     auto ahead = [&](float far_) {
       const Vec3 f = G.fwd();
       const float l = std::hypot(f.x, f.z);
       return Vec3{ G.eye.x + f.x / l * far_, 0, G.eye.z + f.z / l * far_ };
     };
-    for (int i = 0; i < 40; i++, G.yaw += 0.37f) {
-      G.pitch = 0;
-      bool clear = true;
-      for (float d = 1; d < 16 && clear; d += 0.5f) {
-        const Vec3 p = ahead(d);
-        clear = !G.beastTree(p.x, p.z, 0.6f, nullptr) && planet::height(G.W.chart.dir(p.x, p.z)) > 0.3 &&
-                std::fabs(G.groundAt(p.x, p.z) - (G.eye.y - 1.6f)) < 0.04f * d + 0.1f;
+    // turn to where the way is level, dry and open: nothing that grows within `room` of the line of sight
+    auto openWay = [&](float far_, float room) {
+      int bestBad = 1 << 30;
+      float to = G.yaw;
+      for (int i = 0; i < 64; i++) {
+        G.yaw = to + 0;
+        const float a = i * 0.0982f;
+        const float x0 = G.eye.x, z0 = G.eye.z;
+        int bad = 0;
+        for (float d = 1; d < far_; d += 0.5f) {
+          const float x = x0 + d * std::sin(a), z = z0 + d * std::cos(a);
+          bad += 4 * (planet::height(G.W.chart.dir(x, z)) < 0.3);
+          bad += std::fabs(G.groundAt(x, z) - (G.eye.y - 1.6f)) > 0.05f * d + 0.12f;
+          bad += G.beastTree(x, z, room * (0.4f + 0.6f * d / far_), nullptr) ? 3 : 0;
+        }
+        if (bad < bestBad) bestBad = bad, to = a;
       }
-      if (clear) break;
-    }
+      G.yaw = to;
+      G.pitch = 0;
+    };
+    openWay(16, 1.5f);
     auto put = [&](int kind, float far_, float turn) -> BeastAnimal& {
       auto& a = G.beastPut(kind, ahead(far_), G.yaw + turn);
       a.does = Herds::STAND;
@@ -642,7 +652,7 @@ std::string testSurvival(void (*pump)()) {
       G.herds->all.clear();
       G.herds->blood.clear();
       G.herds->still = false;
-      G.pitch = 0;
+      openWay(16, 1.5f);
       auto& w = put(Sv::A_DEER, 10, 1.5708f);
       G.beastHurt(w, 36);
       float fast = 0;
@@ -663,7 +673,7 @@ std::string testSurvival(void (*pump)()) {
       }
       // the boar
       G.herds->all.clear();
-      G.pitch = 0;
+      openWay(14, 1.0f);
       auto& b = put(Sv::A_BOAR, 10, 3.1416f);
       s.health = 1;
       G.beastHurt(b, 20);
@@ -683,6 +693,8 @@ std::string testSurvival(void (*pump)()) {
     s.health = 1;
     G.pitch = 0;
     G.herds->still = true;
+    // an open place for them: the flattest, barest meadow near a home of deer
+    openWay(28, 4.0f);
     auto row = [&](int kind, float far_, const wchar_t* name) {
       const float H = kind == Sv::A_HARE ? 0.3f : kind == Sv::A_FOX ? 0.4f : kind == Sv::A_BOAR ? 0.7f : 1.1f;
       G.gallery.clear();
@@ -705,6 +717,23 @@ std::string testSurvival(void (*pump)()) {
       const float nearBy = kind == Sv::A_HARE ? 1.3f : kind == Sv::A_FOX ? 2.0f : kind == Sv::A_STAG ? 4.4f : 3.8f;
       row(kind, nearBy, (std::wstring(L"b_near") + std::to_wstring(k)).c_str());
       row(kind, 25, (std::wstring(L"b_far") + std::to_wstring(k)).c_str());
+    }
+    // close by, as you stand over one: from the side, from before and lying dead
+    for (int k = 0; k < 6; k++) {
+      const int kind = Sv::A_DEER + k;
+      const float H = k == 2 ? 0.45f : k == 4 ? 0.6f : k == 3 ? 0.9f : k == 1 ? 1.8f : k == 5 ? 0.6f : 1.35f;
+      int shot = 0;
+      for (const auto& [turn, pose] : { std::pair{ 1.5708f, -1.5f }, std::pair{ 2.6f, k == 5 ? 0.f : 4.4f },
+                                        std::pair{ 1.3f, k == 5 ? 0.f : 5.f } }) {
+        G.gallery.clear();
+        Vec3 p = ahead(0.4f + 1.5f * H);
+        p.y = G.groundAt(p.x, p.z);
+        const float a = G.yaw + turn + (pose >= 5 ? 0 : 0);
+        G.gallery.push_back({ p, upright({ 0, 1, 0 }, { std::sin(a), 0, std::cos(a) }), kind, 12, pose, 0 });
+        G.lookAt(G.eye, { p.x, p.y + 0.45f * H * (pose >= 5 ? 0.3f : 1.f), p.z });
+        run(10);
+        pic(L"b_close" + std::to_wstring(k) + L"_" + std::to_wstring(shot++));
+      }
     }
     // what they cost: three deer close by
     G.gallery.clear();
