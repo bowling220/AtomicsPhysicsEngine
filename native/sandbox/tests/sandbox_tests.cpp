@@ -124,6 +124,52 @@ void testAdapterMoon() {
   check(near(bl.x, 10.0, 1e-6) && near(bl.z, 20.0, 1e-6), "planet coordinates work after the moon");
 }
 
+void testRecordsAcrossChartChange() {
+  using namespace sandbox;
+  AnalyticAdapter world(0);
+  const PlanetAnchor start = makeAnchor(0.9, 0.35, -0.25, 0);
+  double cx[3], cz[3];
+  world.axesAt(start, cx, cz);
+  const ChartFrame first = world.chartOf(start);
+  const double R = world.radius();
+  PlanetAnchor away = start;
+  ChartFrame second = first;
+  bool changed = false;
+  for (double d = 32.0; d <= 4096.0 && !changed; d *= 2.0) {
+    double dir[3] = { start.nx + cx[0] * (d / R), start.ny + cx[1] * (d / R), start.nz + cx[2] * (d / R) };
+    const double l = len3(dir);
+    dir[0] /= l;
+    dir[1] /= l;
+    dir[2] /= l;
+    away.nx = dir[0];
+    away.ny = dir[1];
+    away.nz = dir[2];
+    away.height = world.groundHeight(away);
+    second = world.chartOf(away);
+    if (second.id != first.id) changed = true;
+  }
+  check(changed, "walking far enough reaches a second chart");
+  if (!changed) return;
+
+  EditStore store;
+  BulkEdit edit;
+  edit.anchor = away;
+  edit.material = Material::Sand;
+  edit.amount = 0.5;
+  edit.kind = EditKind::Deposited;
+  check(store.addBulk(world, edit), "place a record across a chart boundary");
+  const LocalPoint local = world.toLocal(away);
+  check(local.chartId == second.id, "record lies on the second chart");
+  const PlanetAnchor back = world.anchorAt(second, local.x, local.z, local.y);
+  const BulkEdit* found = store.findBulkNear(world, back, 0.001);
+  check(found != nullptr && found->id == edit.id, "record survives the chart id change");
+  check(found != nullptr && found->anchor.nx == away.nx && found->anchor.ny == away.ny &&
+            found->anchor.nz == away.nz && found->anchor.height == away.height,
+        "record keeps its full double anchor across the chart change");
+  check(store.removeBulk(edit.id) && store.bulkCount() == 0, "record can be removed after the chart change");
+  (void)cz;
+}
+
 void testBulkStore() {
   using namespace sandbox;
   AnalyticAdapter world(0);
@@ -300,6 +346,7 @@ int main() {
   testMaterials();
   testAdapterPlanet();
   testAdapterMoon();
+  testRecordsAcrossChartChange();
   testBulkStore();
   testLogStore();
   std::printf("sandbox tests: %d checks, %d failures\n", checks, failures);
