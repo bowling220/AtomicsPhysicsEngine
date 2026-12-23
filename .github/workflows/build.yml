@@ -84,16 +84,4 @@ jobs:
         run: cmake --build build-sandbox --config Release
 
       - name: Run the sandbox tests
-        shell: pwsh
-        run: |
-          $log = Join-Path $env:RUNNER_TEMP 'sandbox_tests.log'
-          & ctest --test-dir build-sandbox -C Release --output-on-failure 2>&1 | Tee-Object -FilePath $log
-          $code = $LASTEXITCODE
-          Get-Content $log | ForEach-Object {
-            $line = $_
-            if ($line -match 'FAIL|recipe load error') {
-              $msg = ($line -replace '%', '%25' -replace "`r", '')
-              Write-Output "::error::$msg"
-            }
-          }
-          exit $code
+        run: ctest --test-dir build-sandbox -C Release --output-on-failure

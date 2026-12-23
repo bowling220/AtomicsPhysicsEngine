@@ -154,7 +154,10 @@ void testAdapterPlanet() {
   check(near(offLocal.y, 12.5, 0), "height over sea round-trips exactly");
 
   const double up[3] = { off.nx, off.ny, off.nz };
-  check(dot3(up, chart.N) < 1.0 - 1e-7, "up vector turns away from the chart normal on the round planet");
+  const double step = std::hypot(120.0, -80.0) / world.radius();
+  const double expectedDot = 1.0 / std::sqrt(1.0 + step * step);
+  check(dot3(up, chart.N) < 1.0 && near(dot3(up, chart.N), expectedDot, 1e-12),
+        "up vector turns away from the chart normal on the round planet");
 
   double cx[3], cz[3];
   world.axesAt(off, cx, cz);
