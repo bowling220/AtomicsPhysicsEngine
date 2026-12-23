@@ -15,16 +15,16 @@ int mouthForm(float seed) { return int(seed) % 3; }
 
 // half the width of the opening, its height, how high and how broad the rock stands
 vec4 mouthSize(int form) {
-  return form == 0 ? vec4(2.6, 2.1, 3.7, 4.4) : form == 1 ? vec4(2.0, 3.3, 4.9, 4.4) : vec4(1.8, 2.5, 3.0, 4.2);
+  return form == 0 ? vec4(2.6, 2.1, 3.7, 4.4) : form == 1 ? vec4(2.0, 3.3, 4.9, 4.4) : vec4(1.9, 2.0, 2.3, 4.2);
 }
 
 // the floor of the passage
 float mouthFloor(float z, int form, float slope) {
   if (form != 2) return max(min(0.04 - slope * max(z, 0.0), (z - 0.2) * 0.34), -1.9);
   // steps: the first at the ground in front, each a hand and a half lower than the last
-  float top = 0.06 - slope * 2.6, u = (2.6 - z) * 1.5;
+  float top = 0.06 - slope * 3.8, u = (3.8 - z) * 1.5;
   if (u <= 0.0) return top;
-  return max(top - 0.30 * (floor(u) + min(fract(u) * 3.0, 1.0)), -2.4);
+  return max(top - 0.40 * (floor(u) + min(fract(u) * 3.0, 1.0)), -2.5);
 }
 
 // the air of the passage: under 0 inside it
@@ -36,10 +36,11 @@ float mouthHole(vec3 p, float seed, int form, float slope) {
   float w = S.x * narrow, h = S.y * narrow;
   if (form == 0) w *= 1.0 - 0.10 * smoothstep(0.5, 2.0, y);
   vec2 q = vec2(x / w, max(y - 0.30 * h, 0.0) / (0.70 * h));
+  if (form == 2) q.y *= smoothstep(2.4, 0.4, p.z);  // towards the front a trench, open to the sky
   // the slot is nearly square cornered, the arch round
   float l = form == 0 ? sqrt(length(q * q)) : length(q);
   float sec = (l - 1.0) * min(w, 0.75 * h);
-  return max(max(sec, -y), max(-4.9 - p.z, p.z - 2.9));
+  return max(max(sec, -y), max(-4.9 - p.z, p.z - (form == 2 ? 4.0 : 2.9)));
 }
 
 // which bed of the rock a place lies in
@@ -90,15 +91,15 @@ void lifeMouth(vec3 p, float seed, float pose) {
   if (d < 0.55) {
     float bed = mouthBed(p, seed), lay = floor(bed), fr = bed - lay;
     float hard = fract(lay * 0.618 + seed * 0.137);
-    float edge = smoothstep(0.0, 0.10, fr) * smoothstep(1.0, 0.86, fr);
-    d -= (hard - 0.42) * 0.42 * edge;
-    d += 0.05 * smoothstep(0.07, 0.0, min(fr, 1.0 - fr));
+    float edge = smoothstep(0.0, 0.26, fr) * smoothstep(1.0, 0.72, fr);
+    d -= (hard - 0.42) * 0.34 * edge;
+    d += 0.04 * smoothstep(0.14, 0.0, min(fr, 1.0 - fr));
     float a = n3(p * 1.9 + seed);
-    float u = p.x * 0.80 + p.z * 0.50 + 1.1 * a + hard * 3.0;
+    float u = p.x * 0.80 + p.z * 0.50 + 0.35 * a + hard * 3.0;
     float joint = abs(fract(u) - 0.5);
     // each block between two joints stands a little in or out; at the partings all come together again
-    d += (0.15 * smoothstep(0.10, 0.0, joint) -
-          0.17 * (fract(floor(u + 0.5) * 0.73 + lay * 0.41) - 0.5) * smoothstep(0.0, 0.12, joint)) * edge;
+    d += (0.11 * smoothstep(0.15, 0.0, joint) -
+          0.15 * (fract(floor(u + 0.5) * 0.73 + lay * 0.41) - 0.5) * smoothstep(0.0, 0.20, joint)) * edge;
     d += 0.14 * (a - 0.5);
     if (d < 0.14) {
       d += 0.075 * (0.5 - abs(n3(p * 5.3) - 0.5) * 2.0);
@@ -115,8 +116,8 @@ void lifeMouth(vec3 p, float seed, float pose) {
     d = mouthSmin(d, max((p.y - g - high) * 0.7, fall - 6.0), 0.18);
   } else d = min(d, bank);
   // below the ground, where the passage runs
-  float front = form == 2 ? 3.0 : 0.5;
-  d = min(d, max(max(abs(p.x) - (ow + 1.0), p.y - (min(g, 0.0) + 0.05)), max(p.z - front, -5.6 - p.z)));
+  float front = form == 2 ? 4.2 : 0.5, lid = form == 2 ? -0.03 : 0.05;
+  d = min(d, max(max(abs(p.x) - (ow + 1.0), p.y - (min(g, 0.0) + lid)), max(p.z - front, -5.6 - p.z)));
   // ---- what has broken off and lies before it: three blocks to a side
   if (p.y < g + 1.5 && p.z > -1.0 && abs(p.x) > ow * 0.72 - 0.7) {
     float side = left ? -1.0 : 1.0;
@@ -140,7 +141,7 @@ void lifeMouth(vec3 p, float seed, float pose) {
   d = max(d, -hole);
   lifeAdd(d * 0.70, LIFE_CLIFF, p);
   if (px < 0.022 && p.y > oh - 1.6 && p.y < oh + 0.6 && abs(p.z - 0.95) < 0.5 && abs(p.x) < ow + 0.4)
-    lifeAdd(mouthRoots(p, S, seed), GEAR_BARK, vec3(p.y, p.x, p.z));
+    lifeAdd(mouthRoots(p, S, seed), LIFE_CHAR, vec3(p.y, p.x, p.z));
 }
 
 // what is seen through the opening lies no farther than the opening, as far as the ground behind is concerned. c, d: the ray
@@ -155,11 +156,11 @@ float mouthPortal(vec3 c, vec3 d, float t, float seed, float pose) {
     if (tp < t && mouthHole(c + d * tp, seed, form, slope) < 0.12) t = tp;
   } else if (c.z <= ZP && mouthHole(c, seed, form, slope) < 0.3) t = min(t, 0.05);
   if (form == 2) {  // the hollow opens upwards too: through the ground before it
-    float over = c.y + slope * c.z - 0.25, falls = d.y + slope * d.z;
+    float over = c.y + slope * c.z - 0.45, falls = d.y + slope * d.z;
     if (over > 0.0 && falls < -1e-4) {
       float tp = -over / falls;
       vec3 q = c + d * tp;
-      if (tp < t && length(vec2(q.x / (S.x + 0.1), (q.z - 1.3) / 1.8)) < 1.0) t = tp;
+      if (tp < t && q.z > 0.0 && mouthHole(q - vec3(0.0, 0.45, 0.0), seed, form, slope) < 0.0) t = tp;
     }
   }
   return t;
@@ -183,12 +184,12 @@ void mouthLook(vec3 p, vec3 n, float seed, float pose, float foot, inout GearLoo
   col *= 1.0 - 0.18 * smoothstep(0.3, 0.0, abs(fract(bed * 4.0 + b) - 0.5)) * clamp(1.6 - foot * 40.0, 0.0, 1.0);
   // rust and black where water comes out of the partings and runs down
   float streak = n3(vec3(w.x * 4.5 + 0.7 * a, w.y * 0.35, w.z * 4.5));
-  col = mix(col, vec3(0.30, 0.16, 0.065), 0.6 * smoothstep(0.58, 0.82, n3(w * vec3(1.3, 0.4, 1.3) + 9.0)));
+  col = mix(col, vec3(0.25, 0.15, 0.075), 0.45 * smoothstep(0.58, 0.82, n3(w * vec3(1.3, 0.4, 1.3) + 9.0)));
   float damp = smoothstep(0.56, 0.74, streak) * smoothstep(0.6, -0.2, n.y);
   col = mix(col, vec3(0.045, 0.040, 0.032), 0.65 * damp);
   // lichen on the weathered faces: pale crusts and ochre freckles
   col = mix(col, vec3(0.36, 0.38, 0.31), 0.55 * smoothstep(0.60, 0.70, n3(w * 3.7 + 3.0)) * smoothstep(0.35, 0.65, grain));
-  col = mix(col, vec3(0.34, 0.24, 0.045), 0.5 * smoothstep(0.70, 0.78, n3(w * 6.1 + 41.0)));
+  col = mix(col, vec3(0.30, 0.22, 0.06), 0.3 * smoothstep(0.72, 0.82, n3(w * 9.0 + 41.0)) * fine);
   g.alb = col;
   g.rough = 0.86;
   // earth and pale stones at its foot
@@ -205,8 +206,8 @@ void mouthLook(vec3 p, vec3 n, float seed, float pose, float foot, inout GearLoo
   float in_ = smoothstep(0.75, 0.15, hole) * smoothstep(3.0, 1.6, p.z);
   if (in_ > 0.0) {
     float deep = max(0.4 - p.z, 0.0) + 0.6 * max(-p.y - 0.2, 0.0);
-    float dark = 1.0 - smoothstep(0.0, 5.0, deep);
-    dark = mix(1.0, 0.012 + 0.988 * dark * dark * (0.35 + 0.65 * dark), in_);
+    float dark = 1.0 - smoothstep(0.0, 4.4, deep);
+    dark = mix(1.0, 0.012 + 0.988 * dark * dark, in_);
     g.alb *= dark;
     g.rough = 1.0;
     mossy *= smoothstep(0.35, 0.9, dark);

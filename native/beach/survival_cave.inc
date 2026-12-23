@@ -64,7 +64,7 @@ void Game::prepareCave() {
   const float a = d.x * z.x + d.z * z.z, b = d.x * x.x + d.z * x.z;
   // you have to walk in: a step past the face of the rock, or down into the hollow
   const int form = int(best->f->seed) % 3;
-  if (!fly && vel.x * z.x + vel.z * z.z < -0.2f && std::fabs(b) < (form == 0 ? 2.0f : 1.5f) && a < (form == 2 ? 1.1f : 0.1f) &&
+  if (!fly && vel.x * z.x + vel.z * z.z < -0.2f && std::fabs(b) < (form == 0 ? 2.0f : 1.5f) && a < (form == 2 ? 2.2f : 0.1f) &&
       a > -2.5f &&
       std::fabs(eye.y - 1.6f - best->p.y) < 2)
     enterCave(id, best->p, unit({ z.x, 0, z.z }));

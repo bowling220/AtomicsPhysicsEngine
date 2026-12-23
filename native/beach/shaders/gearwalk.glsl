@@ -76,6 +76,13 @@ void main() {
     else if (phase == OPEN) q = x + n * (0.03 * reach * float(k * k));
     px = pixel * t;
     if (mouth && (phase == WALK || phase == SHADOW || phase == OPEN)) px = max(px, 0.012);
+#if FAMILY == 0
+    // so far down the passage it is black: there is no need to find the wall
+    if (mouth && phase == WALK && q.z < -3.8 && abs(q.x) < 3.0 && q.y < 3.0 && mouthHole(q, is.seed, mouthForm(is.seed), is.pose) < -0.1) {
+      phase = DONE;
+      continue;
+    }
+#endif
     float far = kindDist(kind, q, is.seed, is.pose);
     if (phase == WALK) {
       bool close = far < 0.0002 + thin * px;
@@ -181,6 +188,8 @@ void main() {
     lamps = fireLit(P, N);
   }
   vec3 shine = vec3(0.0);
+  // (in a cave the eye is wide open: what stands there takes the torches as the rock round it does)
+  float wide_ = cave && !held ? 3.5 : 1.0;
   float smooth_ = square(1.0 - g.rough), power = 4.0 + 220.0 * smooth_ * smooth_;
   int burning = int(min(pc.g.GEAR.lamps, 8u));
   [[dont_unroll]] for (int i = 0; i < burning; i++) {
@@ -188,7 +197,7 @@ void main() {
     vec3 L = lamp.xyz - P;
     float r2 = dot(L, L);
     L /= sqrt(max(r2, 1e-6));
-    vec3 light = vec3(3.2, 1.75, 0.75) * lamp.w / (0.35 + r2);
+    vec3 light = vec3(3.2, 1.75, 0.75) * wide_ * lamp.w / (0.35 + r2);
     lamps += light * (0.12 + 0.88 * max(dot(N, L), 0.0));
     shine += light * max(dot(N, L), 0.0) * raised(max(dot(N, normalize(L + E)), 0.0), power);
   }

@@ -341,7 +341,7 @@ struct Cave {
           if (clear > -1) d = smax(d, clear, 0.3f);
           // the hole in the roof, up into the day
           if (py > hall.y + 4) {
-            const float hole = std::min(1.3f - std::hypot(px - skyAt.x, pz - skyAt.z) +
+            const float hole = std::min(1.7f - std::hypot(px - skyAt.x, pz - skyAt.z) +
                                             0.55f * noise(px * 0.9f, py * 0.6f, pz * 0.9f, seed + 34),
                                         py - hall.y - 4.5f);
             d = std::max(d, hole);
@@ -877,7 +877,9 @@ private:
           const float px = (x + 0.5f) * CELL, py = (y + 0.5f) * CELL, pz = (z + 0.5f) * CELL;
           float s = r - length(V{ px, py, pz } - c);
           if (s <= -1) continue;
-          s += r * (0.14f * noise(px * 5, py * 5, pz * 5, seed + 30) + 0.08f * noise(px * 11, py * 11, pz * 11, seed + 31));
+          // the stone breaks off in facets with sharp edges between them
+          s += r * (0.18f * (std::fabs(noise(px * 3.6f, py * 4.4f, pz * 3.6f, seed + 30)) - 0.25f) +
+                    0.07f * (std::fabs(noise(px * 8, py * 8, pz * 8, seed + 31)) - 0.25f));
           const float shell = std::min({ px, size[0] - px, py, size[1] - py, pz, size[2] - pz }) - SHELL - CELL / 2;
           const size_t i = x + size_t(X) * (z + size_t(Z) * y);
           const int was = cells[i] & 255, now = code(std::min(s, shell));
