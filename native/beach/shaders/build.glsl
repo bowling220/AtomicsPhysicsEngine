@@ -12,8 +12,8 @@ void kindBounds(int kind, float pose, out vec3 low, out vec3 high) {
   low = vec3(-1.52, 0.0, -0.19);
   high = vec3(1.52, 2.52, 0.19);
   if (kind == BK_LEANTO) {
-    low = vec3(-1.42, 0.0, -1.12);
-    high = vec3(1.42, 1.58, 1.05);
+    low = vec3(-1.46, 0.0, -1.14);
+    high = vec3(1.46, 1.62, 1.05);
   } else if (kind == BK_DEBRIS) {
     low = vec3(-1.0, 0.0, -1.34);
     high = vec3(1.0, 1.24, 1.26);
@@ -149,24 +149,41 @@ float cobble(vec3 q, vec3 h, vec3 r) {
   return d;
 }
 
-// Rough stones laid in courses over the face x-y, half as thick as zh. edge: how near the next stone can come.
+// Rough stones laid in courses over the face x-y, half as thick as zh. No two alike: the courses wander, the stones differ in
+// length, some places are filled by two small ones, and every face is broken off at a slant. clip takes away
 void courses(vec3 q, float zh, float high_, float wide, float seed, float clip) {
-  float j = floor(q.y / high_);
+  float y = q.y + 0.030 * sin(q.x * 2.3 + seed) + 0.017 * sin(q.x * 5.9 + 2.0 * seed);
+  float j = floor(y / high_);
   vec3 row = gearRand(seed, 200 + int(j + 16.0));
-  float off = row.x * wide, i = floor((q.x + off) / wide);
-  vec3 r = hash3(ivec2(int(i) + 64, int(j) + 64 + int(fract(seed * 0.1031) * 500.0) * 128), 1411);
-  // the joint between two stones of a course leans, so that no two are alike
-  float mid = (i + 0.5) * wide - off;
-  vec3 c = vec3(mid + (r.x - 0.5) * 0.05, (j + 0.5) * high_ + (r.y - 0.5) * 0.02, (r.z - 0.5) * 0.03);
-  vec3 u = q - c;
-  u.xy = turned(u.xy, (r.z - 0.5) * 0.16);
-  vec3 h = vec3(0.5 * wide - 0.022 - 0.025 * r.y, 0.5 * high_ - 0.014 - 0.012 * r.x, zh - 0.012 - 0.02 * r.y);
-  float d = cobble(u, h, r);
-  if (d < 0.05) d += 0.030 * (n3(q * 8.0 + seed) - 0.5) + 0.010 * (n3(q * 29.0) - 0.5);
-  float edge = min(0.5 * wide - abs(q.x - mid), 0.5 * high_ - abs(q.y - (j + 0.5) * high_)) + 0.014;
+  float W = wide * (0.8 + 0.45 * row.y), off = row.x * W, i = floor((q.x + off) / W);
+  int salt = int(j) + 64 + int(fract(seed * 0.1031) * 500.0) * 128;
+  vec3 r = hash3(ivec2(int(i) + 64, salt), 1411), r2 = hash3(ivec2(int(i) + 64, salt), 1413);
+  // the cell of this stone: from a to b, its ends shifted so that the joints are not evenly spaced
+  vec2 a = vec2(i * W - off, j * high_), b = a + vec2(W, high_);
+  if (r2.x < 0.22) {  // two flat ones on each other
+    float m = a.y + high_ * (0.4 + 0.2 * r2.y);
+    if (y < m) b.y = m;
+    else a.y = m;
+    r = fract(r + step(m, y) * 0.37);
+  } else if (r2.x < 0.48) {  // a long and a short one
+    float m = a.x + W * (0.32 + 0.36 * r2.y);
+    if (q.x < m) b.x = m;
+    else a.x = m;
+    r = fract(r + step(m, q.x) * 0.53);
+  }
+  vec2 mid = 0.5 * (a + b), half_ = 0.5 * (b - a);
+  vec3 u = vec3(q.x - mid.x, y - mid.y, q.z - (r.z - 0.5) * 0.04);
+  u.xy = turned(u.xy, (r.z - 0.5) * 0.10);
+  vec3 h = vec3(half_.x - 0.008 - 0.012 * r.y, half_.y - 0.007 - 0.008 * r.x, zh - 0.008 - 0.03 * r.y);
+  float d = boxTo(u, h, 0.012 + 0.030 * r2.z);
+  // knocked off with a hammer: corners and faces cut at a slant
+  vec3 n1 = normalize(r - vec3(0.5, 0.5, 0.3)), n2 = normalize(vec3(r2.y - 0.5, r2.z - 0.5, r.x - 0.2));
+  d = max(d, max(dot(u, n1) - 0.80 * dot(abs(n1), h), dot(u, n2) - 0.86 * dot(abs(n2), h)));
+  if (d < 0.05) d += 0.026 * (n3(q * 9.0 + seed) - 0.5) + 0.016 * abs(n3(q * 19.0) - 0.5) - 0.004;
+  float edge = min(half_.x - abs(q.x - mid.x), half_.y - abs(y - mid.y)) + 0.007;
   float next = length(max(vec2(edge, abs(q.z) - zh), 0.0));
   float k = max(min(d, max(next, abs(q.z) - zh)), clip);
-  put(k * 0.8, MT_STONE, vec3(1.0, 0.0, 0.0), 0.0, r.x + 3.0 * r.y);
+  put(k * 0.75, MT_STONE, vec3(1.0, 0.0, 0.0), 0.0, r.x + 3.0 * r.y);
 }
 
 // ---- walls
@@ -278,13 +295,18 @@ void wattle(vec3 p, float seed, int kind) {
   pole(p, vec3(-1.5, 2.40, 0.0), vec3(1.5, 2.42, 0.0), 0.062, MT_BARK, seed + 3.0);
   lash(m, vec3(1.43, 2.40, 0.0), vec3(0.707, 0.707, 0.0), 0.085, 0.04);
   lash(m, vec3(1.43, 2.40, 0.0), vec3(-0.707, 0.707, 0.0), 0.085, 0.04);
-  // the daub: trodden clay and grass smeared on from below, crumbling at its edge
-  float edge = 0.95 + 0.75 * (n3(vec3(p.x * 1.7, seed, 2.0)) - 0.35) + 0.55 * smoothstep(0.7, 1.45, abs(p.x)) +
-               0.14 * (n3(p * 8.0) - 0.5);
-  float daub = max(abs(p.z) - 0.060, max(p.y - edge, max(abs(p.x) - 1.42, -hole + 0.02))) * 0.8;
-  if (daub < 0.04) daub += 0.016 * (n3(p * vec3(9.0, 9.0, 9.0) + seed) - 0.5) + 0.006 * (n3(p * 31.0) - 0.5) +
-                           0.004 * sin(p.x * 70.0 + 9.0 * n3(p * 5.0));
-  put(daub * 0.85, MT_CLAY, vec3(1.0, 0.0, 0.0), 0.0, 0.0);
+  // the daub: trodden clay and grass smeared on from below by hand, cracked in drying, crumbling at its edge
+  float lean = gearRand(seed, 5).x - 0.5;
+  float edge = 0.92 + 0.85 * (n3(vec3(p.x * 1.3, seed, 2.0)) - 0.4) + 0.45 * lean * p.x + 0.30 * (n3(p * 4.5) - 0.5) +
+               0.13 * (n3(p * 14.0) - 0.5);
+  float daub = max(abs(p.z) - 0.058, max(p.y - edge, max(abs(p.x) - 1.42, -hole + 0.02))) * 0.7;
+  if (daub < 0.04) {
+    // finger strokes, sweeping one way here and another there
+    vec2 v = turned(p.xy, 1.6 * (n3(vec3(floor(p.x * 2.6), floor(p.y * 2.6 + 0.5 * floor(p.x * 2.6)), seed)) - 0.5) + 0.5);
+    daub += 0.016 * (n3(vec3(v.x * 5.0, v.y * 34.0, seed)) - 0.5) + 0.018 * (n3(p * 8.0 + seed) - 0.5) +
+            0.007 * (n3(p * 31.0) - 0.5) + 0.010 * gearCrack(p * 2.3, seed);
+  }
+  put(daub * 0.75, MT_CLAY, vec3(1.0, 0.0, 0.0), 0.0, 0.0);
   if (kind == BK_WATTLEDOOR) {
     pole(m, vec3(0.66, 0.0, 0.0), vec3(0.66, 2.42, 0.0), 0.052, MT_BARK, seed + 5.0 + step(0.0, p.x));
     pole(p, vec3(-0.75, 2.17, 0.0), vec3(0.75, 2.19, 0.0), 0.046, MT_BARK, seed + 7.0);
@@ -317,9 +339,9 @@ void stoneWall(vec3 p, float seed, int kind) {
   }
   if (kind != BK_STONEWALL) hole = max(abs(p.x) - x0 - 0.04, max(p.y - b - 0.1, a - 0.08 - p.y));
   float clip = max(max(abs(p.x) - 1.5, p.y - 2.5), -hole);
-  courses(p, 0.165, 0.278, 0.47, seed, clip);
+  courses(p, 0.165, 0.25, 0.44, seed, clip);
   // the clay between them, pushed in and smoothed with a thumb
-  float m = max(abs(p.z) - 0.10, clip);
+  float m = max(abs(p.z) - 0.115, clip);
   if (m < 0.04) m += 0.018 * (n3(p * 13.0 + seed) - 0.5) + 0.007 * (n3(p * 47.0) - 0.5);
   put(m * 0.85, MT_MORTAR, vec3(1.0, 0.0, 0.0), 0.0, 0.0);
   if (kind == BK_STONEWALL) return;
@@ -468,20 +490,25 @@ void rafters(vec3 p, float along, float e, float seed) {
 void thatch(vec3 p, float seed) {
   vec2 q = vec2(abs(p.z), p.y - 1.14);
   float along = dot(q, SLOPE_DOWN), e = dot(q, SLOPE_OUT), side = step(0.0, p.z);
-  // bundles side by side, each its own length, so the lower edge of every course is ragged
-  float b = p.x * 7.0 + 0.5 * n3(vec3(p.x * 2.0, along * 3.0, seed));
-  float bundle = fract(b) - 0.5;
-  float jag = hash3(ivec2(int(floor(b)) + 64, int(side)), 1419).x;
-  float row = fract(along * 2.9 + 0.30 * jag + 0.25 * n3(vec3(p.x * 2.5, seed, side * 7.0)));
-  float tuft = n3(vec3(p.x * 34.0, along * 4.5, e * 30.0 + seed)) - 0.5;
-  float top = e - 0.055 * min(row * 1.15, 8.0 * (1.0 - row)) + 0.030 * bundle * bundle * 2.0 - 0.020 * tuft;
-  float ragged = 0.10 * (n3(vec3(p.x * 15.0, seed, side * 9.0)) - 0.5) + 0.07 * (jag - 0.5);
+  // courses whose lower ends are shaggy: straw by straw longer or shorter
+  float wander = 0.55 * n3(vec3(p.x * 7.0, seed, side * 7.0)) + 0.28 * n3(vec3(p.x * 29.0, along * 2.0, seed)) +
+                 0.12 * n3(vec3(p.x * 83.0, along * 3.0, seed));
+  float row = fract(along * 2.7 + wander);
+  float top = e - 0.048 * min(row * 1.1, 5.0 * (1.0 - row));
+  float ragged = 0.11 * (n3(vec3(p.x * 13.0, seed, side * 9.0)) - 0.5) + 0.08 * (n3(vec3(p.x * 47.0, seed, side * 3.0)) - 0.5);
+  if (top < 0.06) {
+    // bundles, and the single straws on them
+    top -= 0.030 * (n3(vec3(p.x * 13.0, along * 2.2, seed)) - 0.5) + 0.020 * (n3(vec3(p.x * 48.0, along * 5.0, seed)) - 0.5) +
+           0.008 * (n3(vec3(p.x * 125.0, along * 13.0, seed)) - 0.5);
+  }
   float straw = max(max(top, -0.10 - e), max(along - 1.83 - ragged, abs(p.x) - 1.59 - 0.35 * ragged));
-  put(max(straw, -along - 0.1) * 0.65, MT_THATCH, vec3(0.0, -0.555, 0.832 * sign(p.z + 1e-4)), row, jag);
+  put(max(straw, -along - 0.1) * 0.55, MT_THATCH, vec3(0.0, -0.555, 0.832 * sign(p.z + 1e-4)), row,
+      n3(vec3(p.x * 13.0, floor(along * 2.7 + wander), side)));
   // the ridge: a roll of straw bent over, held down by crossed pegs and two rods on each slope
-  float roll = max(length((q - vec2(0.0, 0.015)) * vec2(1.0, 1.15)) - 0.092 - 0.02 * tuft + 0.012 * sin(p.x * 25.0),
+  float tuft = n3(vec3(p.x * 40.0, p.y * 14.0, p.z * 14.0 + seed)) - 0.5;
+  float roll = max(length((q - vec2(0.0, 0.015)) * vec2(1.0, 1.15)) - 0.092 - 0.028 * tuft + 0.008 * sin(p.x * 25.0),
                    abs(p.x) - 1.62);
-  put(roll * 0.75, MT_THATCH, vec3(0.0, 0.0, 1.0), 0.5, 0.7);
+  put(roll * 0.6, MT_THATCH, vec3(0.0, 0.0, 1.0), 0.5, 0.7);
   vec2 rod = vec2(min(abs(along - 0.20), abs(along - 1.20)), e - 0.045);
   put(max(length(rod) - 0.017, abs(p.x) - 1.56), MT_SPLIT, vec3(1.0, 0.0, 0.0), 0.0, 0.2);
   float px_ = mod(p.x + 0.20, 0.40) - 0.20;
@@ -579,51 +606,68 @@ void litter(vec3 p, vec3 c, vec2 size, float high_, float seed) {
   put(max(d * 0.7, (out_ - 1.0) * min(size.x, size.y)), MT_LEAF, vec3(1.0, 0.0, 0.0), 0.0, 0.3);
 }
 
+// fern fronds laid on a slope in courses, each hanging over the one below. v: across, down the slope, out from it
+void fronds(vec3 v, float len, float seed) {
+  const float ROW = 0.30, COL = 0.17;
+  float row = floor(v.y / ROW);
+  [[dont_unroll]] for (int i = -1; i <= 0; i++) {
+    float j = row + float(i);
+    if (j < -0.5 || j > 5.5) continue;
+    float shift = fract(j * 0.618 + seed * 0.13);
+    float col = floor(v.x / COL + shift);
+    [[dont_unroll]] for (int k = -1; k <= 1; k++) {
+      float c = col + float(k);
+      vec3 r = hash3(ivec2(int(c) + 64, int(j) + 8 + int(fract(seed * 0.1031) * 900.0)), 1433);
+      float long_ = min(0.46 + 0.20 * r.y, len + 0.10 - j * ROW);
+      float t = clamp((v.y - j * ROW + 0.04 * r.z) / max(long_, 0.1), 0.0, 1.0);
+      float x = v.x - (c - shift + 0.5 + 0.5 * (r.x - 0.5)) * COL - (r.z - 0.5) * 0.22 * t;
+      // the leaflets saw out from the middle rib
+      float saw = fract(t * 11.0 - abs(x) * 14.0);
+      float wide = 0.125 * min(1.0, 5.0 * t + 0.15) * (1.0 - t * t * 0.95) * (0.55 + 0.45 * saw);
+      float flat_ = max(abs(x) - wide, max(j * ROW - 0.04 * r.z - v.y, v.y - j * ROW + 0.04 * r.z - long_));
+      // it rises to lie on the next course and droops at its tip and edges
+      float lift = 0.055 + 0.085 * t - 0.05 * t * t * t - 0.5 * abs(x) * 0.6 + 0.02 * r.x;
+      float d = max(flat_, abs(v.z - lift) - 0.009);
+      put(d * 0.65, MT_FERN, vec3(0.0, -0.64, -0.77), saw * (1.0 - smoothstep(0.004, 0.012, abs(x))) + 0.35 * t, r.y * 3.0 + r.x);
+    }
+  }
+}
+
 void leanTo(vec3 p, float seed) {
   const vec3 TOP = vec3(0.0, 1.32, 0.66), FOOT = vec3(0.0, 0.03, -1.0);
   vec3 U = normalize(FOOT - TOP);
   vec3 N = vec3(0.0, -U.z, U.y);
   if (N.y < 0.0) N = -N;
-  vec3 m = vec3(abs(p.x), p.y, p.z);
+  vec3 m = vec3(abs(p.x), p.y, abs(p.z));
   // two forked uprights and the ridge pole lying in them
-  pole(m, vec3(1.18, 0.0, 0.70), vec3(1.16, 1.22, 0.66), 0.050, MT_BARK, seed + step(0.0, p.x));
-  pole(m, vec3(1.16, 1.18, 0.66), vec3(1.09, 1.46, 0.71), 0.027, MT_BARK, seed + 2.0);
-  pole(m, vec3(1.16, 1.18, 0.66), vec3(1.25, 1.49, 0.62), 0.030, MT_BARK, seed + 3.0);
-  pole(p, vec3(-1.36, 1.32, 0.66), vec3(1.36, 1.35, 0.66), 0.046, MT_BARK, seed + 4.0);
-  lash(m, vec3(1.16, 1.31, 0.66), vec3(0.0, 1.0, 0.0), 0.070, 0.035);
-  lash(m, vec3(1.16, 1.33, 0.66), vec3(1.0, 0.0, 0.0), 0.062, 0.05);
+  pole(m, vec3(1.18, 0.0, 0.70), vec3(1.16, 1.24, 0.66), 0.052, MT_BARK, seed + step(0.0, p.x));
+  pole(m, vec3(1.16, 1.17, 0.66), vec3(1.13, 1.55, 0.76), 0.032, MT_BARK, seed + 2.0);
+  pole(m, vec3(1.16, 1.17, 0.66), vec3(1.20, 1.56, 0.56), 0.034, MT_BARK, seed + 3.0);
+  pole(p, vec3(-1.38, 1.32, 0.66), vec3(1.38, 1.35, 0.66), 0.048, MT_BARK, seed + 4.0);
+  lash(m, vec3(1.165, 1.21, 0.665), vec3(0.0, 1.0, 0.0), 0.062, 0.045);
   // the sticks that lean on it
   float i = clamp(floor(p.x / 0.23 + 0.5), -5.0, 5.0);
   vec3 r = gearRand(seed, 520 + int(i));
   vec3 off = vec3(0.23 * i + 0.05 * (r.x - 0.5), 0.0, 0.0);
-  pole(p - off, TOP + vec3(0.0, 0.06 + 0.12 * r.y, 0.0) - U * (0.05 + 0.14 * r.z), FOOT + vec3(0.07 * (r.z - 0.5), 0.0, 0.0),
-       0.022 + 0.008 * r.x, MT_BARK, r.x * 9.0);
-  // fern and bark heaped on them in courses, the upper ones lapping over the lower
+  pole(p - off, TOP + vec3(0.0, 0.05, 0.0) - U * (0.02 + 0.09 * r.z), FOOT + vec3(0.07 * (r.z - 0.5), 0.0, 0.0),
+       0.022 + 0.009 * r.x, MT_BARK, r.x * 9.0);
+  // the fern thatch on them
   vec3 v = p - TOP;
   float s = dot(v, U), e = dot(v, N), len = length(FOOT - TOP);
-  if (e < 0.30 && e > -0.08) {
-    float b = p.x * 4.2 + 1.3 * floor(s * 3.0 + 0.3) + 0.6 * n3(vec3(p.x * 2.0, s * 3.0, seed));
-    float frond = abs(fract(b) - 0.5);
-    float row = fract(s * 3.0 + 0.35 * frond * frond * 4.0);
-    // leaflets saw out from the middle rib of each frond
-    float leaflet = abs(fract(s * 22.0 - frond * 7.0) - 0.5);
-    float top = e - 0.075 - 0.065 * min(row * 1.2, 7.0 * (1.0 - row)) + 0.028 * leaflet - 0.035 * (0.25 - frond * frond * 4.0 * 0.25) -
-                0.035 * (n3(p * 7.0 + seed) - 0.5);
-    float ragged = 0.20 * (n3(vec3(p.x * 9.0, s * 3.0, seed + 2.0)) - 0.5) + 0.08 * leaflet;
-    float d = max(max(top, 0.035 - e), max(max(-s - 0.02 + ragged * 0.6, s - len - 0.03 + ragged), abs(p.x) - 1.30 - ragged * 0.5));
-    put(d * 0.55, MT_FERN, U, leaflet, floor(b) * 0.37 + floor(s * 3.0) * 0.19);
+  float out_ = max(max(e - 0.24, -e), max(abs(p.x) - 1.42, max(-s - 0.10, s - len - 0.12)));
+  if (out_ < 0.05) {
+    fronds(vec3(p.x, s + 0.03, e), len, seed);
+    // old growth packed underneath, so that no sky shows through
+    float ragged = 0.14 * (n3(vec3(p.x * 9.0, s * 5.0, seed + 2.0)) - 0.5);
+    float mat_ = max(abs(e - 0.048 - 0.03 * (n3(p * 13.0) - 0.5)) - 0.012,
+                     max(max(-s + ragged * 0.6, s - len + 0.03 + ragged), abs(p.x) - 1.26 - ragged));
+    put(mat_ * 0.7, MT_LEAF, vec3(1.0, 0.0, 0.0), 0.0, 0.4);
   } else {
-    put(max(e - 0.24, -e), MT_FERN, U, 0.0, 0.0);
+    put(out_, MT_LEAF, U, 0.0, 0.4);
   }
-  // slabs of bark laid on the fern, and two poles to weigh them down
-  float k = clamp(floor(p.x / 0.72 + 0.5), -1.0, 1.0);
-  vec3 w = gearRand(seed, 540 + int(k));
-  vec3 bq = vec3(p.x - 0.72 * k - 0.15 * (w.x - 0.5), e - 0.165 + 0.35 * (p.x - 0.72 * k) * (p.x - 0.72 * k), s - 0.45 - 0.8 * w.y);
-  float slab = boxTo(bq, vec3(0.16 + 0.06 * w.z, 0.012, 0.30 + 0.12 * w.x), 0.008);
-  if (slab < 0.03) slab += 0.008 * (n3(p * vec3(30.0, 8.0, 8.0)) - 0.5);
-  put(slab * 0.8, MT_BARK, U, 0.0, w.x);
-  pole(p, TOP + U * 0.55 + N * 0.21 - vec3(1.3, 0.0, 0.0), TOP + U * 0.62 + N * 0.21 + vec3(1.3, 0.0, 0.0), 0.028, MT_BARK, 6.0);
-  pole(p, TOP + U * 1.55 + N * 0.20 - vec3(1.25, 0.0, 0.0), TOP + U * 1.48 + N * 0.20 + vec3(1.3, 0.0, 0.0), 0.030, MT_SPLIT, 7.0);
+  // two poles to weigh it down
+  pole(p, TOP + U * 0.55 + N * 0.17 - vec3(1.3, 0.0, 0.0), TOP + U * 0.62 + N * 0.17 + vec3(1.3, 0.0, 0.0), 0.027, MT_BARK, 6.0);
+  pole(p, TOP + U * 1.55 + N * 0.17 - vec3(1.25, 0.0, 0.0), TOP + U * 1.48 + N * 0.17 + vec3(1.3, 0.0, 0.0), 0.029, MT_SPLIT, 7.0);
   litter(p, vec3(0.0, 0.0, -0.05), vec2(1.10, 0.75), 0.11, seed);
   // a log along the front of the bed
   pole(p, vec3(-1.08, 0.075, 0.66), vec3(1.08, 0.07, 0.70), 0.075, MT_BARK, seed + 8.0);
@@ -794,12 +838,17 @@ void furnace(vec3 p, float seed) {
   // the body of clay over stone: a squat dome drawn in to the throat
   float prof = mix(0.47, 0.215, smoothstep(0.34, 1.16, p.y));
   float body = max((rr - prof) * 0.85, max(p.y - 1.16, -p.y));
-  if (body < 0.06) body += 0.030 * (n3(p * 5.5 + seed) - 0.5) + 0.012 * (n3(p * 17.0) - 0.5) + 0.004 * sin(diamond(p.xz) * 60.0 + p.y * 30.0);
+  if (body < 0.07) {
+    // fist after fist of clay, the creases between them left open, cracked by the heat
+    float lumps = n3(p * 8.5 + seed);
+    body += 0.050 * (lumps - 0.5) + 0.030 * (0.12 - min(abs(n3(p * 6.0 + seed + 4.0) - 0.5), 0.12)) / 0.12 +
+            0.016 * (n3(p * 19.0) - 0.5) + 0.006 * (n3(p * 47.0) - 0.5) + 0.012 * gearCrack(p * 2.2, seed) - 0.012;
+  }
   // the hollow where it burns
   float hollow = max(length(vec3(p.x, (p.y - 0.34) * 1.1, p.z - 0.02)) - 0.29, 0.11 - p.y);
   float cut = min(hollow, open_);
   float inside = max(body, -cut);
-  put(inside * 0.9, cut < 0.028 && body < -0.01 ? MT_COAL : MT_CLAY, vec3(0.0, 1.0, 0.0), 0.0, cut < 0.028 ? 2.0 : 1.0);
+  put(inside * 0.75, cut < 0.028 && body < -0.01 ? MT_COAL : MT_CLAY, vec3(0.0, 1.0, 0.0), 0.0, cut < 0.028 ? 2.0 : 1.0);
   // the chimney and its rim of clay, a ring of flat stones on top
   float pipe = max(length(vec2(rr - 0.155, 0.0)) - 0.055 - 0.010 * sin(p.y * 24.0 + seed), abs(p.y - 1.29) - 0.17);
   if (pipe < 0.05) pipe += 0.018 * (n3(p * 13.0) - 0.5);
@@ -1111,13 +1160,15 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     likes = 0.4;
   } else if (made == MT_THATCH) {
     float line = streak(w, axis, 95.0, foot), wide = streak(w, axis, 30.0, foot);
-    g.alb = mix(vec3(0.075, 0.054, 0.027), vec3(0.37, 0.28, 0.135), 0.55 * line + 0.3 * wide + 0.15 * cloud) * (0.75 + 0.5 * tone);
-    g.alb *= 0.45 + 0.55 * smoothstep(0.0, 0.35, buildRing);  // under the lap of the course above
-    g.alb = mix(g.alb, vec3(0.12, 0.112, 0.095), 0.65 * smoothstep(0.52, 0.74, n3(w * 1.7)));
+    float one = streak(w, axis, 150.0, foot);
+    g.alb = mix(vec3(0.060, 0.048, 0.030), vec3(0.36, 0.31, 0.19), smoothstep(0.25, 0.75, 0.45 * one + 0.35 * line + 0.2 * wide));
+    g.alb *= 0.80 + 0.4 * buildId;
+    g.alb *= 0.50 + 0.50 * smoothstep(0.0, 0.30, buildRing);  // under the lap of the course above
+    g.alb = mix(g.alb, vec3(dot(g.alb, vec3(0.3, 0.6, 0.1))), 0.35 + 0.5 * smoothstep(0.50, 0.72, n3(w * 1.7)));
     g.rough = 0.9;
-    freq = 85.0;
-    depth = 0.005;
-    likes = 0.85;
+    freq = 110.0;
+    depth = 0.006;
+    likes = 0.45;
     earthy = 0.0;
   } else if (made == MT_SHINGLE) {
     float line = streak(w, axis, 60.0, foot), wide = streak(w, axis, 17.0, foot);
@@ -1143,22 +1194,26 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     likes = 0.85;
   } else if (made == MT_MORTAR || made == MT_CLAY) {
     float fine = gearFine(w, 75.0, foot);
-    g.alb = made == MT_CLAY ? mix(vec3(0.150, 0.088, 0.048), vec3(0.29, 0.20, 0.115), 0.6 * cloud + 0.4 * blot)
+    g.alb = made == MT_CLAY ? mix(vec3(0.085, 0.062, 0.044), vec3(0.215, 0.165, 0.115), 0.6 * cloud + 0.4 * blot)
                             : mix(vec3(0.085, 0.060, 0.038), vec3(0.20, 0.155, 0.10), 0.6 * cloud + 0.4 * grain);
     g.alb *= 0.78 + 0.44 * fine;
     // chopped straw in the mix
-    float straw = smoothstep(0.73, 0.80, n3(vec3(w.x * 90.0 + w.y * 30.0, w.y * 24.0, w.z * 90.0))) * clamp(2.0 - 80.0 * foot, 0.0, 1.0);
-    g.alb = mix(g.alb, vec3(0.36, 0.28, 0.13), straw);
+    float straw = smoothstep(0.71, 0.77, n3(vec3(w.x * 70.0 + w.y * 30.0, w.y * 17.0 - w.x * 9.0, w.z * 70.0)));
+    straw = max(straw, smoothstep(0.73, 0.79, n3(vec3(w.x * 16.0 - w.y * 11.0, w.y * 66.0 + w.x * 20.0, w.z * 70.0 + 5.0))));
+    g.alb = mix(g.alb, vec3(0.34, 0.27, 0.14), straw * clamp(2.0 - 70.0 * foot, 0.0, 1.0));
     // dried cracks
     float crack = gearCrack(p * 2.6, seed) * clamp(2.0 - 60.0 * foot, 0.0, 1.0);
-    g.alb *= 1.0 - 0.65 * crack;
+    g.alb *= 1.0 - 0.75 * crack;
+    // still damp and dark where it is thick and low
+    g.alb *= 1.0 - 0.3 * smoothstep(0.45, 0.65, n3(w * 1.9 + 3.0));
     g.rough = 0.94;
     depth = 0.004;
     freq = 38.0;
     likes = 0.6;
     if (kind == BK_FURNACE) {
       // soot above the mouth and at the throat, heat showing through the cracks near the fire
-      float soot = smoothstep(0.55, 0.0, length((p - vec3(0.0, 0.62, 0.40)) * vec3(1.6, 0.85, 1.0))) + smoothstep(1.22, 1.45, p.y);
+      float soot = smoothstep(0.62, 0.05, length((p - vec3(0.0, 0.66, 0.36)) * vec3(1.9 + 1.2 * (cloud - 0.5), 0.75, 0.9))) * 1.5 +
+                   smoothstep(1.15, 1.45, p.y + 0.25 * (blot - 0.5));
       g.alb = mix(g.alb, vec3(0.018, 0.015, 0.013), clamp(soot * (0.6 + 0.8 * blot), 0.0, 0.92));
       float hot = smoothstep(0.62, 0.20, length((p - vec3(0.0, 0.34, 0.30)) * vec3(1.0, 0.9, 1.0)));
       g.glow = vec3(3.2, 0.60, 0.05) * crack * hot * buildHeat;
@@ -1247,12 +1302,13 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
       if (id < 1.5) {
         // embers breathing among the grey ash
         g.alb = mix(g.alb, vec3(0.19, 0.175, 0.16), 0.55 * smoothstep(0.55, 0.75, n3(w * 23.0)));
-        float live = smoothstep(0.45, 0.72, n3(w * 21.0 + vec3(0.0, t * 0.35, 0.0))) * (0.75 + 0.25 * sin(t * 3.0 + p.x * 30.0));
+        float live = smoothstep(0.50, 0.68, n3(w * 26.0 + vec3(0.0, t * 0.35, 0.0))) * (0.75 + 0.25 * sin(t * 3.0 + p.x * 30.0));
         g.glow = vec3(5.0, 1.15, 0.08) * live * buildHeat * smoothstep(0.34, 0.12, length(p.xz - vec2(0.0, 0.12)));
       } else {
         // the walls of the hollow glow from below
-        float low_ = smoothstep(0.55, 0.14, p.y);
-        g.glow = vec3(1.7, 0.33, 0.025) * low_ * (0.6 + 0.8 * n3(w * 9.0 + vec3(0.0, t * 0.5, 0.0))) * buildHeat;
+        float low_ = smoothstep(0.50, 0.14, p.y);
+        float patchy = smoothstep(0.35, 0.75, n3(w * 13.0 + vec3(0.0, t * 0.4, 0.0)));
+        g.glow = vec3(1.5, 0.27, 0.018) * low_ * low_ * (0.25 + 1.5 * patchy) * buildHeat;
       }
     } else if (kind == BK_WALLTORCH) {
       float ember = smoothstep(0.55, 0.78, n3(w * 70.0 + vec3(0.0, pc.g.time * 0.8, 0.0))) * smoothstep(1.85, 1.90, p.y);
@@ -1290,6 +1346,11 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     likes = 0.0;
     earthy = 0.0;
   }
+
+  // weathered things are darker and greyer than fresh ones
+  g.alb = mix(g.alb, vec3(dot(g.alb, vec3(0.3, 0.6, 0.1))), 0.18) * 0.85;
+  // the floor under a shelter throws light back up into it
+  if (kind <= BK_TARP) g.alb *= 1.0 + 0.9 * max(-n.y, 0.0);
 
   // ---- the weather, as gear.glsl lays it on: dirt at the foot, moss where it stays damp
   bool indoor = kind == BK_CHEST || kind == BK_TABLE || kind == BK_STOOL || kind == BK_WORKBENCH || kind == BK_PLANKFLOOR ||
