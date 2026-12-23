@@ -10,6 +10,11 @@ Atomics Physics Engine is free and open source. Its own code is under the MIT li
 - NVIDIA, DLSS and RTX are trademarks of NVIDIA Corporation. This project is not sponsored or endorsed by NVIDIA.
 - Builders get the SDK themselves from https://github.com/NVIDIA/DLSS and accept NVIDIA's licence there.
 
+## Microsoft Visual C++ runtime
+
+- What: `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in the game download. `shaderc_shared.dll` needs them.
+- Owner: Microsoft Corporation. Files of the Visual C++ Redistributable, distributed under the Visual Studio 2022 licence terms.
+
 ## shaderc
 
 - What: `shaderc_shared.dll` in the game download, the compiler for shader packs. It contains glslang and SPIRV-Tools.
