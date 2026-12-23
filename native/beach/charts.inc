@@ -95,6 +95,7 @@ void Game::planetFrame() {
     aim[0] = aim[1] = aim[2] = 0;
     beach.turned = true;
     cameraTurned(p.turn, p.from[0], p.from[1]);
+    sandboxChartChanged();
     ((float*)beach.state.map)[15 * 4 + 3] = 0;
   }
   if (was && !on && !drop) {

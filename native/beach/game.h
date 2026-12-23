@@ -578,6 +578,14 @@ struct Game {
   planet::D3 toolsAt;
   int visits = 0;
 
+  // ---- sandbox (sandbox.inc): material inventory, sparse bulk records and the live bridge to the engine
+  bool sandboxOn = false, sandboxPrevL = false, sandboxPrevR = false, sandboxReady = false;
+  sandbox::Inventory sandboxInv;
+  sandbox::EditStore sandboxStore;
+  sandbox::RecipeBook sandboxRecipes;
+  sandbox::EngineEdit sandboxPending{};
+  uint64_t sandboxChart = 0;
+
   planet::D3 under() const { return W.chart.dir(eye.x, eye.z); }
 
   // charts.inc
@@ -600,6 +608,16 @@ struct Game {
 
   // charts.inc
   void cameraTurned(float turn, float x0, float z0);
+
+  // sandbox.inc
+  void sandboxInit();
+  void sandboxControl(float dt);
+  void sandboxFrame(Globals& g, float dt);
+  void sandboxChartChanged();
+  void sandboxLocal(const sandbox::PlanetAnchor& a, float out[3]) const;
+  bool sandboxTarget(const sandbox::AnalyticAdapter& world, sandbox::RayHit& out) const;
+  bool sandboxHarvest();
+  bool sandboxPlace();
 
   // frame.inc
   void picturePart(Globals& g, double dt);

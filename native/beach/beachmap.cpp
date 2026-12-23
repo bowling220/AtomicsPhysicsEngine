@@ -42,6 +42,16 @@
 #pragma comment(lib, "vulkan-1.lib")
 #pragma comment(lib, "delayimp.lib")
 
+// The headless sandbox module (native/sandbox) and the live sink header. The sandbox headers are included here, in
+// the global namespace, so their types match the separately compiled sandbox .cpp files.
+#include "../sandbox/adapter.h"
+#include "../sandbox/edit_store.h"
+#include "../sandbox/interaction.h"
+#include "../sandbox/inventory.h"
+#include "../sandbox/raycast.h"
+#include "../sandbox/recipes.h"
+#include "sandbox_sink.h"
+
 namespace beachgame {
 #include "beach.h"
 #include "sound.h"
@@ -72,6 +82,7 @@ namespace beachgame {
 #include "moving.inc"
 #include "space.inc"
 #include "charts.inc"
+#include "sandbox.inc"
 #include "frame.inc"
 
 // the one being played, and the one there is: it stays while the start menu is shown
