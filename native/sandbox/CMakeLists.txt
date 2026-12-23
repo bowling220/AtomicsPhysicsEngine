@@ -1,6 +1,8 @@
 add_library(sandbox STATIC
   adapter.cpp
   edit_store.cpp
+  interaction.cpp
+  raycast.cpp
 )
 
 target_include_directories(sandbox PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

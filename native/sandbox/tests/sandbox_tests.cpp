@@ -1,11 +1,13 @@
-// Standalone console tests for the headless sandbox module (PR 1).
+// Standalone console tests for the headless sandbox module (PR 1 and PR 2).
 // No engine, GPU, window or file access. Exit code 0 means all checks passed.
 #include <cmath>
 #include <cstdio>
 
 #include "adapter.h"
 #include "edit_store.h"
+#include "interaction.h"
 #include "material.h"
+#include "raycast.h"
 
 namespace {
 
@@ -29,7 +31,79 @@ sandbox::PlanetAnchor makeAnchor(double x, double y, double z, double height) {
 
 double len3(const double v[3]) { return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
 
-double dot3(const double a[3], const double b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+double dot3(const double a[3], const double b[3]) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+void unitDir(double v[3]) {
+  const double l = len3(v);
+  if (l > 0) {
+    v[0] /= l;
+    v[1] /= l;
+    v[2] /= l;
+  }
+}
+
+sandbox::PlanetAnchor anchorOfPoint(const sandbox::WorldAdapter& world, const double p[3]) {
+  const double r = len3(p);
+  sandbox::PlanetAnchor a;
+  a.nx = p[0] / r;
+  a.ny = p[1] / r;
+  a.nz = p[2] / r;
+  a.height = r - world.radius();
+  return a;
+}
+
+sandbox::PlanetAnchor offsetGround(const sandbox::WorldAdapter& world, const sandbox::PlanetAnchor& base, double dx,
+                                   double dz) {
+  const sandbox::ChartFrame chart = world.chartOf(base);
+  const sandbox::LocalPoint local = world.toLocal(base);
+  sandbox::PlanetAnchor a = world.anchorAt(chart, local.x + dx, local.z + dz, 0);
+  a.height = world.groundHeight(a);
+  return a;
+}
+
+struct Probe {
+  sandbox::PlanetAnchor origin;
+  double dir[3] = {};
+  sandbox::RayHit hit;
+};
+
+bool shootAt(const sandbox::WorldAdapter& world, double x, double y, double z, Probe& out) {
+  sandbox::PlanetAnchor base = makeAnchor(x, y, z, 0);
+  base.height = world.groundHeight(base);
+  out.origin = base;
+  out.origin.height = base.height + 2.5;
+  double cx[3] = {}, cz[3] = {};
+  world.axesAt(base, cx, cz);
+  double dir[3] = { -base.nx * 0.85 + cx[0] * 0.45 + cz[0] * 0.25, -base.ny * 0.85 + cx[1] * 0.45 + cz[1] * 0.25,
+                    -base.nz * 0.85 + cx[2] * 0.45 + cz[2] * 0.25 };
+  unitDir(dir);
+  for (int i = 0; i < 3; i++) out.dir[i] = dir[i];
+  out.hit = sandbox::raycastGround(world, out.origin, out.dir, 16.0);
+  return out.hit.hit;
+}
+
+Probe findGoodHit(const sandbox::WorldAdapter& world) {
+  static const double probes[][3] = { { 0.9, 0.35, -0.25 },  { 0.35, 0.9, 0.2 },  { -0.5, 0.6, 0.4 }, { 0.2, -0.8, 0.5 },
+                                      { 0.7, 0.2, 0.65 },   { -0.85, 0.25, 0.3 }, { 0.1, 0.55, -0.82 }, { -0.3, -0.4, -0.85 } };
+  Probe best;
+  bool have = false;
+  double bestRadial = -2.0;
+  for (const auto& p : probes) {
+    Probe c;
+    if (!shootAt(world, p[0], p[1], p[2], c)) continue;
+    const double radial[3] = { c.hit.anchor.nx, c.hit.anchor.ny, c.hit.anchor.nz };
+    const double d = dot3(c.hit.normal, radial);
+    if (!have || d > bestRadial) {
+      best = c;
+      bestRadial = d;
+      have = true;
+    }
+    if (d > 0.995 && c.hit.anchor.height > 0.5) break;
+  }
+  return best;
+}
 
 void testMaterials() {
   using sandbox::Material;
@@ -168,6 +242,151 @@ void testRecordsAcrossChartChange() {
         "record keeps its full double anchor across the chart change");
   check(store.removeBulk(edit.id) && store.bulkCount() == 0, "record can be removed after the chart change");
   (void)cz;
+}
+
+void testRaycastGround() {
+  using namespace sandbox;
+  AnalyticAdapter world(0);
+  const Probe p = findGoodHit(world);
+  check(p.hit.hit, "ray hits ground on the curved planet");
+  if (!p.hit.hit) return;
+  check(p.hit.distance > 0 && p.hit.distance <= 16.0, "hit distance lies along the ray");
+
+  double originPoint[3] = {};
+  world.planetPoint(p.origin, originPoint[0], originPoint[1], originPoint[2]);
+  const double onRay[3] = { originPoint[0] + p.dir[0] * p.hit.distance, originPoint[1] + p.dir[1] * p.hit.distance,
+                            originPoint[2] + p.dir[2] * p.hit.distance };
+  check(near(p.hit.point[0], onRay[0], 1e-6) && near(p.hit.point[1], onRay[1], 1e-6) &&
+            near(p.hit.point[2], onRay[2], 1e-6),
+        "hit point lies on the ray");
+  check(near(len3(p.hit.point), world.radius() + p.hit.anchor.height, 1e-3),
+        "hit point lies at radius plus ground height on the curved planet");
+  const PlanetAnchor at = anchorOfPoint(world, p.hit.point);
+  PlanetAnchor flat = at;
+  flat.height = 0;
+  check(near(p.hit.anchor.height, world.groundHeight(flat), 1e-6), "hit anchor height matches the ground height");
+  const double originRadial[3] = { p.origin.nx, p.origin.ny, p.origin.nz };
+  const double hitRadial[3] = { p.hit.anchor.nx, p.hit.anchor.ny, p.hit.anchor.nz };
+  check(dot3(originRadial, hitRadial) < 1.0, "hit direction turns on the curved planet");
+
+  const double upDir[3] = { p.origin.nx, p.origin.ny, p.origin.nz };
+  check(!raycastGround(world, p.origin, upDir, 32.0).hit, "ray that points away from the planet misses");
+}
+
+void testRaycastNormalAndAdjacent() {
+  using namespace sandbox;
+  AnalyticAdapter world(0);
+  const Probe p = findGoodHit(world);
+  check(p.hit.hit, "ray hit for the normal check");
+  if (!p.hit.hit) return;
+
+  check(near(len3(p.hit.normal), 1.0, 1e-9), "surface normal is unit length");
+  const double radial[3] = { p.hit.anchor.nx, p.hit.anchor.ny, p.hit.anchor.nz };
+  check(dot3(p.hit.normal, radial) > 0.0, "surface normal points outward");
+
+  // Expected normal from the ground slope along the local level axes: radial - slope.
+  const double R = world.radius();
+  double cx[3] = {}, cz[3] = {};
+  world.axesAt(p.hit.anchor, cx, cz);
+  const double probe = 0.25;
+  auto groundAt = [&](double ax, double az) {
+    double q[3] = { radial[0] + (cx[0] * ax + cz[0] * az) / R, radial[1] + (cx[1] * ax + cz[1] * az) / R,
+                    radial[2] + (cx[2] * ax + cz[2] * az) / R };
+    unitDir(q);
+    return world.groundHeight(PlanetAnchor{ q[0], q[1], q[2], 0 });
+  };
+  const double sx = (groundAt(probe, 0) - groundAt(-probe, 0)) / (2 * probe);
+  const double sz = (groundAt(0, probe) - groundAt(0, -probe)) / (2 * probe);
+  double expected[3] = { radial[0] - cx[0] * sx - cz[0] * sz, radial[1] - cx[1] * sx - cz[1] * sz,
+                         radial[2] - cx[2] * sx - cz[2] * sz };
+  unitDir(expected);
+  check(dot3(p.hit.normal, expected) > 1.0 - 1e-9, "normal is the radial direction plus the ground slope");
+  const double k = dot3(p.hit.normal, radial);
+  check(near(dot3(p.hit.normal, cx), -sx * k, 1e-9) && near(dot3(p.hit.normal, cz), -sz * k, 1e-9),
+        "normal tilts against the ground slope");
+
+  const double delta[3] = { p.hit.adjacent[0] - p.hit.point[0], p.hit.adjacent[1] - p.hit.point[1],
+                            p.hit.adjacent[2] - p.hit.point[2] };
+  check(near(len3(delta), AdjacentStep, 1e-9) && near(dot3(delta, p.hit.normal), AdjacentStep, 1e-9),
+        "adjacent point is AdjacentStep along the normal");
+  const PlanetAnchor adj = anchorOfPoint(world, p.hit.adjacent);
+  PlanetAnchor adjFlat = adj;
+  adjFlat.height = 0;
+  check(adj.height > world.groundHeight(adjFlat) + 0.05, "adjacent point sits outside the hit surface");
+}
+
+void testHarvestGround() {
+  using namespace sandbox;
+  AnalyticAdapter world(0);
+  const Probe p = findGoodHit(world);
+  check(p.hit.hit, "ray hit for the ground harvest");
+  if (!p.hit.hit) return;
+
+  const Material mats[] = { Material::Sand, Material::Dirt, Material::Gravel, Material::StoneShard, Material::Water };
+  for (Material m : mats) {
+    EditStore store;
+    const HarvestResult h = harvestBulk(world, store, p.hit, m, 0.25);
+    check(h.ok && h.fromGround, "harvest of untouched ground succeeds");
+    check(!h.drops.empty(), "harvest returns drops");
+    bool matches = !h.drops.empty();
+    double total = 0;
+    for (const Drop& d : h.drops) {
+      if (d.material != m) matches = false;
+      total += d.amount;
+    }
+    check(matches, "harvest drops match the ground material");
+    check(near(total, 0.25, 1e-9), "harvest drops keep the requested amount");
+    check(store.bulkCount() == 1, "harvest leaves a removed bulk record");
+  }
+  {
+    EditStore store;
+    const HarvestResult wood = harvestBulk(world, store, p.hit, Material::Wood, 0.25);
+    check(!wood.ok && wood.drops.empty(), "harvest rejects non-bulk wood as ground material");
+  }
+}
+
+void testPlaceAndHarvest() {
+  using namespace sandbox;
+  AnalyticAdapter world(0);
+  const Probe p = findGoodHit(world);
+  check(p.hit.hit, "ray hit for the place and harvest checks");
+  if (!p.hit.hit) return;
+  EditStore store;
+
+  const PlayerCapsule here{ p.hit.anchor, 0.35, 1.8 };
+  const PlaceResult blocked = placeBulk(world, store, p.hit, Material::Sand, 0.4, here);
+  check(!blocked.ok && blocked.error == PlaceError::PlayerOverlap, "placing into the player capsule is rejected");
+  check(store.bulkCount() == 0, "rejected placement stores nothing");
+
+  const PlanetAnchor away = offsetGround(world, p.hit.anchor, 4.0, 0.0);
+  const PlayerCapsule elsewhere{ away, 0.35, 1.8 };
+  const PlaceResult wood = placeBulk(world, store, p.hit, Material::Wood, 0.4, elsewhere);
+  check(!wood.ok && wood.error == PlaceError::NotBulkMaterial, "place rejects wood as bulk material");
+  const PlaceResult zero = placeBulk(world, store, p.hit, Material::Sand, 0.0, elsewhere);
+  check(!zero.ok && zero.error == PlaceError::BadAmount, "place rejects a zero amount");
+
+  const double volume = 0.4;
+  const PlaceResult placed = placeBulk(world, store, p.hit, Material::Gravel, volume, elsewhere);
+  check(placed.ok && placed.error == PlaceError::None, "place outside the player capsule succeeds");
+  check(placed.edit.anchor.nx == p.hit.anchor.nx && placed.edit.anchor.ny == p.hit.anchor.ny &&
+            placed.edit.anchor.nz == p.hit.anchor.nz && placed.edit.anchor.height == p.hit.anchor.height,
+        "placed record keeps the full double ground anchor");
+  check(placed.edit.material == Material::Gravel && placed.edit.amount == volume &&
+            placed.edit.kind == EditKind::Deposited,
+        "placed record keeps material, volume and kind");
+  check(placed.edit.id != 0 && store.bulkCount() == 1, "placed record is stored");
+  const BulkEdit* stored = store.findBulkNear(world, p.hit.anchor, 0.001);
+  check(stored != nullptr && stored->id == placed.edit.id, "placed record is found at the hit anchor");
+
+  const PlaceResult again = placeBulk(world, store, p.hit, Material::Sand, volume, elsewhere);
+  check(!again.ok && again.error == PlaceError::Occupied, "placing again at an occupied point is rejected");
+  check(store.bulkCount() == 1, "rejected occupied placement changes nothing");
+
+  const HarvestResult back = harvestBulk(world, store, p.hit, Material::Sand, 0.1);
+  check(back.ok && !back.fromGround, "harvest takes the placed bulk record");
+  check(back.drops.size() == 1 && back.drops[0].material == Material::Gravel && near(back.drops[0].amount, volume, 0),
+        "place and harvest round-trip returns drops that match material and amount");
+  check(store.bulkCount() == 0, "harvest removes the placed record from the store");
 }
 
 void testBulkStore() {
@@ -347,6 +566,10 @@ int main() {
   testAdapterPlanet();
   testAdapterMoon();
   testRecordsAcrossChartChange();
+  testRaycastGround();
+  testRaycastNormalAndAdjacent();
+  testHarvestGround();
+  testPlaceAndHarvest();
   testBulkStore();
   testLogStore();
   std::printf("sandbox tests: %d checks, %d failures\n", checks, failures);
