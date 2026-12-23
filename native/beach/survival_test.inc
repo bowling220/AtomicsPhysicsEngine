@@ -563,6 +563,8 @@ std::string testSurvival(void (*pump)()) {
     say("a copper pickaxe at the bench", s.have[Sv::COPPER_PICK] == 1);
 
     // forging
+    bool chill = false;  // the bar is let cool, to go back into the fire
+    int reheated = 0;
     auto forge = [&](int item, const wchar_t* name) {
       go(Sv::B_ANVIL);
       s.hand = -1;
@@ -578,6 +580,7 @@ std::string testSurvival(void (*pump)()) {
       go(Sv::B_ANVIL);
       s.hand = Sv::HAMMER;
       int shots = 0, heats = 0, blows = 0;
+      if (chill) s.work.heat = 0.1f;
       float was = s.work.progress;
       for (int i = 0; i < 60 * 80 && s.work.shape >= 0 && s.work.progress < 1; i++) {
         if (s.work.heat < 0.4f) {
@@ -604,6 +607,7 @@ std::string testSurvival(void (*pump)()) {
         }
       }
       in.left = false;
+      reheated = heats;
       note("  %d blows, heated %d times more; progress %.2f\n", blows, heats, s.work.progress);
       say("hammered into shape", s.work.progress >= 1);
       run(20);
@@ -627,7 +631,9 @@ std::string testSurvival(void (*pump)()) {
     say("an iron axe", s.have[Sv::IRON_AXE] == 1 && s.hand == Sv::IRON_AXE && s.work.shape < 0);
     run(10);
     pic(L"f6_axe");
+    chill = true;
     forge(Sv::NAILS, L"f7_nails");
+    say("a cold bar goes back into the furnace and comes out hot", reheated > 0);
     say("eight nails, no handle", s.have[Sv::NAILS] == 8 && s.work.shape < 0);
     // a mark in the grip
     s.have[Sv::SWORD] = 1;
