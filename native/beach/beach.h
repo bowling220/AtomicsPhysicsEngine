@@ -92,8 +92,8 @@ struct Beach {
   static constexpr int THINGS = 384;
   static constexpr int CAVEX = 192, CAVEY = 96, CAVEZ = 192;  // cells of 25 cm
   vk::Buffer GEAR[FRAMES], CAVE, caveStage[FRAMES];
-  VkPipeline gearDraw = nullptr, caveDraw = nullptr;
-  uint32_t things = 0, thingsHeld = 0;  // in GEAR; the first ones are in your hands
+  VkPipeline gearDraw[4] = {}, caveDraw = nullptr;  // gearDraw: one for every family of formulas (gear_family.glsl)
+  uint32_t things = 0, thingsHeld = 0, families = 0;  // in GEAR; the first ones are in your hands
   uint32_t only = ~0u;  // for tests: which of the groups of a picture are drawn, 1 trees, 2 things of the survival game
   bool inCave = false;  // then nothing outside it is worked out or drawn
   cave::Cave* cave_ = nullptr;  // whose changes have to be copied
@@ -134,7 +134,7 @@ struct Beach {
   } packAt;
 
   struct {
-    VkPipeline body = nullptr, treeCover = nullptr, tree = nullptr, prop = nullptr, gear = nullptr, surface = nullptr,
+    VkPipeline body = nullptr, treeCover = nullptr, tree = nullptr, prop = nullptr, gear[4] = {}, surface = nullptr,
                surfFar = nullptr, vox = nullptr, voxFar = nullptr;
   } packDraw;
 
@@ -357,7 +357,7 @@ private:
   void drawInside(VkCommandBuffer c);
   void bringCave(VkCommandBuffer c);
   void drawCave(VkCommandBuffer c);
-  void drawGear(VkCommandBuffer c, VkPipeline p = nullptr);
+  void drawGear(VkCommandBuffer c, const VkPipeline* p = nullptr);
   void finish(VkCommandBuffer c, const Now& now);
 
   // ---- parts of them
@@ -545,7 +545,10 @@ inline void Beach::makePipelines(vk::Context& c) {
   detailed("treecover", treeCover, spv::tree_vert, spv::treecover_frag, { .writeDepth = true, .twice = 1 });
   detailed("treedraw", treeDraw, spv::tree_vert, spv::tree_frag, { .twice = 2 });
   draw(LATER, "props", propDraw, spv::prop_vert, spv::prop_frag, { .writeDepth = true });
-  draw(LATER, "gear", gearDraw, spv::gear_vert, spv::gear_frag, { .writeDepth = true });
+  draw(LATER, "gear", gearDraw[0], spv::gear_vert, spv::gear_frag, { .writeDepth = true });
+  draw(LATER, "gear_build", gearDraw[1], spv::gear_build_vert, spv::gear_build_frag, { .writeDepth = true });
+  draw(LATER, "gear_metal", gearDraw[2], spv::gear_metal_vert, spv::gear_metal_frag, { .writeDepth = true });
+  draw(LATER, "gear_beast", gearDraw[3], spv::gear_beast_vert, spv::gear_beast_frag, { .writeDepth = true });
   draw(LATER, "cave", caveDraw, spv::sky_vert, spv::cave_frag, { .writeDepth = true });
   detailed("bodydraw", bodyDraw[0], spv::body_vert, spv::body_frag, { .writeDepth = true });
   draw(LATER, "dive", diveDraw, spv::sky_vert, spv::dive_frag, {});
@@ -592,7 +595,10 @@ inline void Beach::makePackPipelines(vk::Context& c) {
   draw("pack treecover", packDraw.treeCover, spv::tree_vert, spv::treecover_frag, { .writeDepth = true, .twice = 1 });
   draw("pack tree", packDraw.tree, spv::tree_vert, spv::pack_tree_frag, { .twice = 2 });
   draw("pack prop", packDraw.prop, spv::prop_vert, spv::pack_prop_frag, { .writeDepth = true });
-  draw("pack gear", packDraw.gear, spv::gear_vert, spv::pack_gear_frag, { .writeDepth = true });
+  draw("pack gear", packDraw.gear[0], spv::gear_vert, spv::pack_gear_frag, { .writeDepth = true });
+  draw("pack gear_build", packDraw.gear[1], spv::gear_build_vert, spv::pack_gear_build_frag, { .writeDepth = true });
+  draw("pack gear_metal", packDraw.gear[2], spv::gear_metal_vert, spv::pack_gear_metal_frag, { .writeDepth = true });
+  draw("pack gear_beast", packDraw.gear[3], spv::gear_beast_vert, spv::pack_gear_beast_frag, { .writeDepth = true });
   draw("pack vox", packDraw.vox, spv::sky_vert, spv::pack_vox_frag, { .writeDepth = true });
   draw("pack voxfar", packDraw.voxFar, spv::sky_vert, spv::pack_voxfar_frag, { .writeDepth = true });
   packBuilder->start(c);

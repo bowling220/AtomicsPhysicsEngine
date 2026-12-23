@@ -666,12 +666,14 @@ inline void Beach::bringCave(VkCommandBuffer c) {
 }
 
 // what stands, lies, flies and what you hold. The things in your hands come last and are never inside a wall (gear.vert)
-inline void Beach::drawGear(VkCommandBuffer c, VkPipeline p) {
+inline void Beach::drawGear(VkCommandBuffer c, const VkPipeline* p) {
   if (!p) p = gearDraw;
-  if (!things || !p || !(only & 2)) return;
-  vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
-  if (things > thingsHeld) vkCmdDraw(c, 36, things - thingsHeld, 0, thingsHeld);
-  if (thingsHeld) {
+  if (!things || !(only & 2)) return;
+  for (int f = 0; f < 4; f++) {
+    if (!p[f] || !(families >> f & 1)) continue;  // the box shader leaves out the things of the other families
+    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p[f]);
+    if (things > thingsHeld) vkCmdDraw(c, 36, things - thingsHeld, 0, thingsHeld);
+    if (!thingsHeld) continue;
     constants(c, push(1));
     vkCmdDraw(c, 36, thingsHeld, 0, 0);
     constants(c, push(0));

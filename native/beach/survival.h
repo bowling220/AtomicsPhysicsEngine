@@ -4,7 +4,7 @@
 #include "cave.h"
 
 struct Survival {
-  // ---- what you can carry. From KNIFE on it is held in the hand
+  // ---- what you can carry. The numbers are in the saves: new ones go to the end. held() says what is taken into the hand
   enum Item {
     STICK,
     STONE,
@@ -25,13 +25,46 @@ struct Survival {
     PICK,
     TORCH,
     ROD,
+    // out of the ground and the caves, and what the fire makes of it
+    CLAY,
+    COPPER_ORE,
+    CHARCOAL,
+    COPPER,
+    IRON_BAR,
+    // from animals
+    HIDE,
+    LEATHER,
+    BONE,
+    // for building
+    PLANK,
+    ROPE,
+    NAILS,
+    // better tools
+    CLUB,
+    HAMMER,
+    COPPER_AXE,
+    COPPER_PICK,
+    IRON_KNIFE,
+    IRON_AXE,
+    IRON_PICK,
+    SWORD,
+    IRON_SPEAR,
+    CROSSBOW,
+    LANTERN,
     ITEMS
   };
 
+  static bool held(int item) { return item >= KNIFE && item <= ROD || item >= CLUB && item < ITEMS; }
+
   static constexpr const char* NAME[ITEMS] = { "Stick",      "Stone",         "Flint",       "Fibre",        "Log",
-                                               "Feather",    "Coal",          "Iron",        "Crystal",      "Raw meat",
+                                               "Feather",    "Coal",          "Iron ore",      "Crystal",      "Raw meat",
                                                "Roast meat", "Arrow",         "Flint knife", "Carved spear", "Bow",
-                                               "Stone axe",  "Stone pickaxe", "Torch",       "Fishing rod" };
+                                               "Stone axe",  "Stone pickaxe", "Torch",       "Fishing rod",
+                                               "Clay",       "Copper ore",    "Charcoal",    "Copper bar",   "Iron bar",
+                                               "Hide",       "Leather",       "Bone",        "Plank",        "Rope",
+                                               "Nails",      "Club",          "Hammer",      "Copper axe",   "Copper pickaxe",
+                                               "Iron knife", "Iron axe",      "Iron pickaxe", "Iron sword",  "Iron spear",
+                                               "Crossbow",   "Lantern" };
 
   // the numbers of shaders/gear.glsl and life.glsl
   enum Shape {
@@ -74,6 +107,77 @@ struct Survival {
     S_BLANK,
     S_CHIP
   };
+
+  // construction (shaders/build.glsl): shelters, pieces of a house by what they are made of, things that stand in it
+  enum Build {
+    B_LEANTO = 100,  // sticks and fern against a pole, open to the front
+    B_DEBRIS,        // a low hut under a heap of leaves
+    B_TARP,          // a canvas over a rope
+    B_FOUNDATION = 110,  // stone, 3 x 3
+    B_PLANKFLOOR,
+    B_WATTLE,       // wall of woven sticks
+    B_WATTLEDOOR,
+    B_PLANKWALL,
+    B_PLANKWINDOW,
+    B_PLANKDOOR,
+    B_STONEWALL,
+    B_STONEWINDOW,
+    B_STONEDOOR,
+    B_HALFWALL,
+    B_STAIRS,
+    B_THATCH,    // roof
+    B_SHINGLES,  // roof
+    B_GABLE,     // the triangle under a roof
+    B_POST,
+    B_FENCE,
+    B_LOGWINDOW,
+    B_WORKBENCH = 140,
+    B_FURNACE,
+    B_ANVIL,
+    B_CHEST,
+    B_BED,
+    B_RACK,     // hides dry on it
+    B_WALLTORCH,
+    B_TABLE,
+    B_STOOL
+  };
+
+  // the forge and what comes out of it (shaders/metal.glsl)
+  enum Metal {
+    M_CLUB = 200,
+    M_HAMMER,
+    M_COPPER_AXE,
+    M_COPPER_PICK,
+    M_IRON_KNIFE,
+    M_IRON_AXE,
+    M_IRON_PICK,
+    M_SWORD,
+    M_IRON_SPEAR,
+    M_CROSSBOW,
+    M_LANTERN,
+    M_KNIFE,  // the flint and stone tools, made anew: they take the place of S_KNIFE, S_AXE, S_PICK
+    M_AXE,
+    M_PICK,
+    M_TONGS = 220,
+    M_HOTBAR,    // a bar on the anvil. pose: how far it has been hammered into its shape, plus 2 x what it becomes; glow: heat
+    M_COPPER_ORE,
+    M_IRON_ORE,
+    M_COAL,
+    M_CLAY,
+    M_CHARCOAL,
+    M_COPPER_BAR,
+    M_IRON_BAR,
+    M_NAILS,
+    M_ROPE,
+    M_PLANK,
+    M_LEATHER,
+    M_BONE,
+    M_BOLT,
+    M_PAGE  // a page of the survey's journal, under a stone
+  };
+
+  // animals of the land (shaders/beast.glsl). pose: the step, 0 to 1 a whole stride; 2 + it: a run; 4: grazing; 5: lies dead
+  enum Beast { A_DEER = 300, A_STAG, A_HARE, A_BOAR, A_FOX, A_HIDE };
 
   struct Need {
     int item, n;
@@ -532,7 +636,7 @@ struct Survival {
     health = std::clamp(health, 0.05f, 1.f);
     food = std::clamp(food, 0.f, 1.f);
     drink = std::clamp(drink, 0.f, 1.f);
-    if (hand < KNIFE || hand >= ITEMS || !have[hand]) hand = -1;
+    if (hand < 0 || !held(hand) || !have[hand]) hand = -1;
     return good;
   }
 };

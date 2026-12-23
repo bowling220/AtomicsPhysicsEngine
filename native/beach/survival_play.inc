@@ -846,8 +846,8 @@ void Game::survive(float dt, const Input& mine) {
 
   // ---- choosing: number keys, or the wheel through what you own
   int own[Sv::ITEMS], n = 0;
-  for (int i = Sv::KNIFE; i < Sv::ITEMS; i++)
-    if (s.have[i] > 0) own[n++] = i;
+  for (int i = 0; i < Sv::ITEMS; i++)
+    if (Sv::held(i) && s.have[i] > 0) own[n++] = i;
   const int was = s.hand;
   if (mine.hit['Q'] || mine.hit['0']) s.hand = -1;
   for (int k = 0; k < n && k < 9; k++)
@@ -916,7 +916,7 @@ void Game::survive(float dt, const Input& mine) {
       if (s.can(r)) {
         s.pay(r);
         gain(r.makes, r.n);
-        if (r.makes >= Sv::KNIFE) s.hand = r.makes;
+        if (Sv::held(r.makes)) s.hand = r.makes;
       }
       s.making = -1;
     }
@@ -1221,7 +1221,7 @@ void Game::stage(Globals& g) {
       Vec3 c;
       float turn;
       pieceAt(ghostHouse, ghost, c, turn);
-      put_(c, upright({ 0, 1, 0 }, { std::sin(turn), 0, std::cos(turn) }), ghost.shape, 1, 9, 0, ghostFits ? 0.5f : 1.f);
+      put_(c, upright({ 0, 1, 0 }, { std::sin(turn), 0, std::cos(turn) }), ghost.shape, 1, 9, 0, ghostFits ? -1.f : -2.f);
     }
     for (const Sv::Fire& f : s.fires) {
       const Vec3 p = localOf(f.n, f.y);
@@ -1246,6 +1246,7 @@ void Game::stage(Globals& g) {
       put_(add(o.p, { 0, -0.5f * o.f->size * (1 - in_), 0 }), o.q, k, o.f->size, o.f->seed, k == Sv::S_FIRE ? 1.f : 0.f);
     }
   }
+  for (const Shown& o : gallery) put_(o.p, o.q, o.kind, 1, o.seed, o.pose, o.glow);
   ghostOn = ghostOn && s.building >= 0;
   // near ones first, so that the card need not walk through what they hide. What you hold stays in front
   std::sort(out.begin() + inHand, out.begin() + n, [&](const Out& a, const Out& b) {
@@ -1263,6 +1264,8 @@ void Game::stage(Globals& g) {
   c[0] = s.inCave ? s.cave_.water : -1e9f;
   c[1] = std::clamp((std::sin(sunAngle) + 0.1f) * 3, 0.03f, 1.f);
   c[2] = c[3] = 0;
+  beach.families = 0;
+  for (uint32_t i = 0; i < n; i++) beach.families |= 1u << std::min(out[i].kind / 100, 3u);
   beach.things = n;
   beach.thingsHeld = inHand;
   beach.inCave = s.inCave;
@@ -1298,8 +1301,8 @@ void Game::survivalWords(int w, int h) {
   // what you own, by number
   float x = x0 + bw + 88;
   int k = 0;
-  for (int i = Sv::KNIFE; i < Sv::ITEMS; i++) {
-    if (!s.have[i]) continue;
+  for (int i = 0; i < Sv::ITEMS; i++) {
+    if (!Sv::held(i) || !s.have[i]) continue;
     char t[60];
     if (s.have[i] > 1) snprintf(t, sizeof t, "%d  %s x%d", ++k, Sv::NAME[i], s.have[i]);
     else snprintf(t, sizeof t, "%d  %s", ++k, Sv::NAME[i]);

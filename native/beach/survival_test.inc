@@ -68,6 +68,35 @@ std::string testSurvival(void (*pump)()) {
   note("  ready after %.0f s\n", now() - t0_);
   say("on the small planet", planet::wild && planet::R == planet::RWILD);
 
+  // gallery KIND[:pose[:glow]] ...: each thing from the front, the side and close by: docs\survival_g<kind>_<a|b|c>.png
+  if (const wchar_t* w = wcsstr(GetCommandLineW(), L" gallery")) {
+    G.surv->hand = -1;
+    G.fly = true;
+    G.vel = {};
+    const Vec3 eye0 = G.add(G.eye, { 0, 0.4f, 0 });
+    std::wistringstream words(w + 8);
+    for (std::wstring one; words >> one;) {
+      int kind = 0;
+      float pose = 0, glow = 0;
+      if (swscanf(one.c_str(), L"%d:%f:%f", &kind, &pose, &glow) < 1) break;
+      // sizes: GALLERY metres from the eye by family
+      const float big = kind < 100 ? 1.6f : kind < 200 ? 6.5f : kind < 300 ? 1.6f : 3.2f;
+      for (int v = 0; v < 3; v++) {
+        G.eye = eye0;
+        G.pitch = kind < 200 && kind >= 100 ? -0.12f : -0.25f;
+        const Vec3 f = G.fwd();
+        const float d = v == 2 ? 0.5f * big : big;
+        Vec3 p = G.add(eye0, f, d);
+        if (kind >= 100 && kind < 200 || kind >= 300) p.y = G.groundAt(p.x, p.z);
+        const float a = std::atan2(-f.x, -f.z) + (v == 1 ? 1.5708f : 0.6f);
+        G.gallery = { { p, upright({ 0, 1, 0 }, { std::sin(a), 0, std::cos(a) }), kind, 7, pose, glow } };
+        run(v ? 6 : 25);
+        pic(L"g" + std::to_wstring(kind) + L"_" + wchar_t(L'a' + v));
+      }
+    }
+    G.gallery.clear();
+    return log;
+  }
   if (wcsstr(GetCommandLineW(), L" land")) {
     // the processor's ground against the card's, in the window
     const auto S = ctx.read(G.beach.S[G.beach.s]);

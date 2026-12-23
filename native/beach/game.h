@@ -664,6 +664,16 @@ struct Game {
   float standingOn = -1e9f;  // the floor you were on
   bool ghostOn = false, ghostNew = false, ghostFits = false;
 
+  // --beach-shot terrain survival gallery: things put up to be looked at
+  struct Shown {
+    Vec3 p;
+    Quat q;
+    int kind;
+    float seed, pose, glow;
+  };
+
+  std::vector<Shown> gallery;
+
   // survival.inc
   void mode(bool survival);
   void startSurvival();
