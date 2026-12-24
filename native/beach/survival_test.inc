@@ -1363,7 +1363,7 @@ std::string testSurvival(void (*pump)()) {
       G.lookAt(G.eye, { mid.x, G.groundAt(mid.x, mid.z) + 1.0f, mid.z });
       run(20);
     };
-    const float BACK[] = { 16, 70 }, UP[] = { 2.5f, 9 };
+    const float BACK[] = { 17, 70 }, UP[] = { 11, 22 };  // from above the undergrowth
     double base[2] = {};
     auto measure = [&](const char* name, int kind) {
       double ms[2], draw[2];

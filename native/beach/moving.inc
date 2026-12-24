@@ -16,7 +16,10 @@ void Game::control(float dt) {
     mine = in;
     const bool bare = surv->hand < 0 && surv->building < 0 && surv->making < 0 && !surv->inCave;
     for (const char* k = "OIJYLKGHVRBCXZTMNEQF123456789"; *k; k++)
-      if (*k != 'M' && *k != 'N' && !(testing && *k == 'F')) in.hit[(int)*k] = in.key[(int)*k] = false;
+      if (*k != 'M' && *k != 'N' && !(testing && *k == 'F')) {
+        in.hit[(int)*k] = false;
+        if (*k != 'E') in.key[(int)*k] = false;  // E is held to take something down
+      }
     in.hit[VK_DELETE] = in.hit[VK_MENU] = in.use = false;
     in.wheel = bare && clickHold ? in.wheel : 0;
     if (!bare) in.left = in.right = false;
