@@ -7,6 +7,10 @@ struct News {
 };
 
 static constexpr News NEWS[] = {
+  { "Version 1.8.1", nullptr },
+  { "Real sounds",
+    "Recordings of wind, trees, breaking ice, fire, axes, falling rock, thunder, birds, crickets and frogs. In the cold you may "
+    "hear a frozen lake call. Steps on gravel, grass and moss are silent." },
   { "Version 1.8", nullptr },
   { "New menus",
     "A new start menu, and the settings and the Esc menu made anew: larger letters that grow with the window, and a line that "
