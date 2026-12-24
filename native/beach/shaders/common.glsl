@@ -2,6 +2,7 @@
 // All data is reached through buffer addresses (no descriptor sets): the push constant holds one pointer to Globals.
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
+#include "planet_scale.glsl"
 
 // atan(y, x), which is not defined where both are 0: NVIDIA gives 0 there, another card may give a NaN, and one NaN in the sky
 // ends up in everything the sky lights

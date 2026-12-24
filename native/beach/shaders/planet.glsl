@@ -1,6 +1,6 @@
 // The planet: one set of formulas for its ground, its ocean and its light, from a grain of sand under your feet to the whole
 // globe. Positions near you are metres on a flat chart that touches the globe (x, z) with height y. Floats cannot hold a place on
-// a globe of 120 km to a millimetre, so the program works out in double precision where the chart touches every octave of noise
+// a globe of 600 km to a millimetre, so the program works out in double precision where the chart touches every octave of noise
 // (I: whole cells, F: the rest), and the shaders only ever add the small step `dl` from there, in units of the radius. planet.h
 // holds the same formulas for the processor: change both.
 layout(buffer_reference, scalar) buffer Planet {

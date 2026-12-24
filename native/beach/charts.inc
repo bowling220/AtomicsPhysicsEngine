@@ -71,7 +71,7 @@ void Game::planetFrame() {
   if (bubbled && !bubble) tooled = false;
   const planet::Chart best = planet::Chart::of(n);
   bool drop = false;
-  if (best.id != W.chart.id && (!was || std::hypot(eye.x, eye.z) > 950)) {
+  if (best.id != W.chart.id && (!was || std::hypot(eye.x, eye.z) > planet::chartSwitch())) {
     if (was) {
       closeWindow();
       drop = true;
@@ -97,6 +97,7 @@ void Game::planetFrame() {
     aim[0] = aim[1] = aim[2] = 0;
     beach.turned = true;
     cameraTurned(p.turn, p.from[0], p.from[1]);
+    sandboxChartChanged();
     ((float*)beach.state.map)[15 * 4 + 3] = 0;
   }
   if (was && !on && !drop) {

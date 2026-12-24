@@ -48,6 +48,17 @@
 #pragma comment(lib, "vulkan-1.lib")
 #pragma comment(lib, "delayimp.lib")
 
+// The headless sandbox module (native/sandbox) and the live sink header. The sandbox headers are included here, in
+// the global namespace, so their types match the separately compiled sandbox .cpp files.
+#include "../sandbox/adapter.h"
+#include "../sandbox/edit_store.h"
+#include "../sandbox/geology.h"
+#include "../sandbox/interaction.h"
+#include "../sandbox/inventory.h"
+#include "../sandbox/raycast.h"
+#include "../sandbox/recipes.h"
+#include "sandbox_sink.h"
+
 namespace beachgame {
 #include "beach_globals.h"
 #include "cave.h"
@@ -83,6 +94,7 @@ namespace beachgame {
 #include "survival.inc"
 #include "survival_play.inc"
 #include "charts.inc"
+#include "sandbox.inc"
 #include "frame.inc"
 
 // the one being played, and the one there is: it stays while the start menu is shown
@@ -318,7 +330,7 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool chang
       const std::wstring saves = docs + L"\\..\\saves";
       CreateDirectoryW(saves.c_str(), nullptr);
       if (!test)
-        g->W.load(saves + L"\\planet_5_5f3759df.bin" /* the number goes up when the land changes its shape: what was dug in the old land does not fit the new one */);
+        g->W.load(saves + L"\\planet_7_5f3759df.bin" /* the number goes up when the land changes its shape: what was dug in the old land does not fit the new one */);
       if (!test)
         g->beach.cells = dx12::on ? 768 : Settings::cellsFor(set_[Settings::AREA]); /* the other shaders are made for 768 */
       else if (wcsstr(GetCommandLineW(), L" tour") &&

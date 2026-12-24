@@ -1,0 +1,87 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # native/build.bat needs Visual Studio 2022 (vcvars64.bat). The windows-latest
+    # image ships Visual Studio 2026, so use the image that has Visual Studio 2022.
+    runs-on: windows-2022
+
+    env:
+      DLSS_TAG: v310.9.16
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install the Vulkan SDK (contains glslc)
+        uses: jakoch/install-vulkan-sdk-action@v1.8.2
+        with:
+          vulkan_version: 1.4.370.0
+          install_runtime: false
+          stripdown: true
+          cache: true
+
+      # The NVIDIA DLSS files are not in this repository (see README, "Build it yourself").
+      - name: Cache the NVIDIA DLSS SDK files
+        id: dlss
+        uses: actions/cache@v4
+        with:
+          path: native/dlss
+          key: dlss-${{ env.DLSS_TAG }}
+
+      - name: Download the NVIDIA DLSS SDK files
+        if: steps.dlss.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $sdk = "$env:RUNNER_TEMP\dlss-sdk"
+          git clone --depth 1 --filter=blob:none --sparse --branch $env:DLSS_TAG https://github.com/NVIDIA/DLSS.git $sdk
+          git -C $sdk sparse-checkout set --no-cone 'include/' 'lib/Windows_x86_64/x64/nvsdk_ngx_s.lib' 'lib/Windows_x86_64/rel/nvngx_dlss.dll'
+          New-Item -ItemType Directory -Force native/dlss | Out-Null
+          Copy-Item "$sdk\include\*.h" native/dlss
+          Copy-Item "$sdk\lib\Windows_x86_64\x64\nvsdk_ngx_s.lib" native/dlss
+          Copy-Item "$sdk\lib\Windows_x86_64\rel\nvngx_dlss.dll" native/dlss
+
+      - name: Build Release
+        shell: cmd
+        run: native\build.bat
+
+      - name: Copy the Visual C++ runtime DLLs next to the program
+        shell: pwsh
+        run: |
+          $crt = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw 'Visual C++ runtime DLLs not found' }
+          Copy-Item "$($crt.FullName)\*.dll" native/bin
+
+      # Shaders (beach/shaders) and menu pictures (menu/*.jpg) are compiled into the exe.
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AtomicsPhysicsEngine-windows-x64
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            Play.bat
+            native/bin/AtomicsVoxelEngine.exe
+            native/bin/*.dll
+
+  sandbox:
+    name: Headless sandbox tests
+    runs-on: windows-2022
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Configure the sandbox
+        run: cmake -S . -B build-sandbox -A x64
+
+      - name: Build the sandbox
+        run: cmake --build build-sandbox --config Release
+
+      - name: Run the sandbox tests
+        run: ctest --test-dir build-sandbox -C Release --output-on-failure

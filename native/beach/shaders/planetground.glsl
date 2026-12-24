@@ -144,7 +144,7 @@ float fallWater(vec2 uv) {
 #define VOXFN
 #include "voxland.glsl"
 // radius, and how far the ground lies above it, so that nothing is ever below the level the sea would have
-const float RMOON = 31700.0, MOONUP = 2200.0;
+const float RMOON = ATOMICS_MOON_RADIUS, MOONUP = ATOMICS_MOON_UP;
 const int CRAT[11] = int[](4, 5, 6, 15, 16, 17, 18, 19, 20, 21, 22);
 const float MF[24] = float[](3.52, 9.06, 24.4, 63.4, 1.585, 3.96, 9.9, 792.5, 2641.7, 6604.0, 26417.0, 191.0, 38.0, 11321.0,
                              4403.0, 24.77, 62.2, 154.6, 386.6, 960.6, 2438.0, 6096.0, 15095.0, 13.8);
@@ -669,13 +669,15 @@ float cragOf(float y, float grade) { return LUNA ? 0.0 : smoothstep(0.42, 0.68, 
 // about 4.83 m
 const vec2 PLOT = vec2(12.0, 16.0);
 const float SQUARE = 4.83;
+// squares to a quarter turn (Wood::M in planet.h): 195000 at 600000 m, so a square stays about 4.83 m
+const float FARM_TURN = ATOMICS_WOOD_M * 0.63661977;
 
 vec2 farmCell(vec3 dl, out ivec2 whole) {
-  // 39000 squares to a quarter turn
+  // ATOMICS_WOOD_M squares to a quarter turn
   int ax = PL.farmI.x;
   float s = PL.farmI.y == 1 ? -1.0 : 1.0, d0 = dl[ax] * s, n0 = PL.N[ax] * s + d0;
   vec2 q0 = PL.farm.xy, dq = (vec2(dl[(ax + 1) % 3], dl[(ax + 2) % 3]) - q0 * d0) / n0, t = dq / (1.0 + (q0 + dq) * q0),
-       c = PL.farm.zw + (t - t * t * t / 3.0) * 24828.171;
+       c = PL.farm.zw + (t - t * t * t / 3.0) * FARM_TURN;
   vec2 f = floor(c);
   whole = PL.farmI.zw + ivec2(f);
   return c - f;

@@ -15,7 +15,7 @@ void Game::mode(bool survival) {
   if (survival) planet::survive();
   else planet::thrive();
   for (Lost& l : lost) l = {};
-  if (!testing) W.load(docs + (survival ? L"\\..\\saves\\survival_1.bin" : L"\\..\\saves\\planet_5_5f3759df.bin"));
+  if (!testing) W.load(docs + (survival ? L"\\..\\saves\\survival_1.bin" : L"\\..\\saves\\planet_7_5f3759df.bin"));
   if (!survival && surv) {
     delete surv;
     surv = nullptr;

@@ -392,6 +392,7 @@ void Game::frame(double dt) {
   g.ctl[1] = (float)slot;
   g.ctl[2] = fly || testing ? 0.f : 1.f;
   g.ctl[3] = editing ? 1.f : 0.f;
+  sandboxFrame(g, dt);
   if (aim[0] == 0 && aim[1] == 0 && aim[2] == 0) {
     aim[0] = d.x;
     aim[1] = d.y;

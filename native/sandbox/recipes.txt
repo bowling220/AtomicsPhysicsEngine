@@ -1,0 +1,13 @@
+# Sandbox recipes for the headless inventory.
+# Format: <recipe id>: <count> <material> [+ <count> <material> ...] -> <count> <material> [+ ...]
+# Material names: sand, dirt, gravel, stone_shard, water, wood.
+# Text after '#' is a comment.
+
+# Crush one stone shard into two gravel pieces.
+gravel_from_stone: 1 stone_shard -> 2 gravel
+
+# Break gravel down into sand.
+sand_from_gravel: 2 gravel -> 3 sand
+
+# Mix sand and gravel to get dirt.
+dirt_mix: 1 sand + 1 gravel -> 2 dirt

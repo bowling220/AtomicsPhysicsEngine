@@ -35,7 +35,10 @@ vec3 bodyLook(int which, vec3 n, vec3 S, vec3 d, float t, float angle) {
            mix(0.45, 1.0, PL.dark);
   }
   // the planet: land, sea, snow and clouds out of the same noise as its ground
-  const float F[7] = float[](3.0, 6.0, 12.0, 24.0, 118.0, 257.0, 598.0),
+  // the same frequencies as FPLANET in planet.h: 0-3 by ATOMICS_MACRO_GROWTH, 4-6 by ATOMICS_DETAIL_GROWTH
+  const float F[7] = float[](3.0 * ATOMICS_MACRO_GROWTH, 6.0 * ATOMICS_MACRO_GROWTH, 12.0 * ATOMICS_MACRO_GROWTH,
+                             24.0 * ATOMICS_MACRO_GROWTH, 118.0 * ATOMICS_DETAIL_GROWTH, 257.0 * ATOMICS_DETAIL_GROWTH,
+                             598.0 * ATOMICS_DETAIL_GROWTH),
               A[7] = float[](170.667, 85.333, 42.667, 21.333, 28.0, 10.0, 3.0);
   float foot = t * angle / facing, y = 0.0, o[7];
   for (int k = 0; k < 7; k++) {
@@ -50,10 +53,11 @@ vec3 bodyLook(int which, vec3 n, vec3 S, vec3 d, float t, float angle) {
   vec3 sea = mix(vec3(0.010, 0.040, 0.085), vec3(0.030, 0.150, 0.170), smoothstep(-18.0, 0.0, y)),
        alb = mix(sea, land, smoothstep(-1.0, 1.0, y));
   alb = mix(alb, vec3(0.80), cold);
+  const float CF[3] = float[](14.0 * ATOMICS_DETAIL_GROWTH, 80.0 * ATOMICS_DETAIL_GROWTH, 161.0 * ATOMICS_DETAIL_GROWTH);
   vec3 c = w + pc.g.drift.xyz;
-  float n0 = 0.5 + 0.42 * latNoise(ivec3(0), c * 14.0, 14.0, OSEED[15]).x +
-             0.36 * latNoise(ivec3(0), c * 80.0, 80.0, OSEED[16]).x * clamp(1.0 / (240.0 * foot) - 0.6, 0.0, 1.0) +
-             0.187 * latNoise(ivec3(0), c * 161.0, 161.0, OSEED[17]).x * clamp(1.0 / (480.0 * foot) - 0.6, 0.0, 1.0);
+  float n0 = 0.5 + 0.42 * latNoise(ivec3(0), c * CF[0], CF[0], OSEED[15]).x +
+             0.36 * latNoise(ivec3(0), c * CF[1], CF[1], OSEED[16]).x * clamp(1.0 / (3.0 * CF[1] * foot) - 0.6, 0.0, 1.0) +
+             0.187 * latNoise(ivec3(0), c * CF[2], CF[2], OSEED[17]).x * clamp(1.0 / (3.0 * CF[2] * foot) - 0.6, 0.0, 1.0);
   alb = mix(alb, vec3(0.78), 0.9 * smoothstep(0.55, 0.85, n0 + 0.35 * pc.g.opt[3].y));
   float day = smoothstep(-0.12, 0.15, mu);
   vec3 sun = 19.0 * vec3(1.0, 0.93 - 0.35 * (1.0 - smoothstep(0.0, 0.35, mu)), 0.85 - 0.6 * (1.0 - smoothstep(0.0, 0.35, mu))) *
