@@ -70,10 +70,13 @@ void Game::lookRound() {
         case Sv::S_ROCK:
           if (f.size > 1.4f) solid(o.p, turn, 0.17f * f.size, 0.17f * f.size, y - 1, y + 0.24f * f.size);
           break;
-        case Sv::S_MOUTH: {  // the rock on both sides of the way in, and behind it
+        case Sv::S_MOUTH: {  // the rock on both sides of the way in, and behind it (shaders/mouth.glsl: the three forms)
           const Vec3 x = o.q.turn({ 1, 0, 0 });
-          for (float k : { -1.f, 1.f }) solid(add(add(o.p, x, 1.95f * k), z, -1.0f), turn, 0.85f, 1.6f, y - 2, y + 2.4f);
-          solid(add(o.p, z, -2.3f), turn, 2.4f, 0.5f, y - 2, y + 2.4f);
+          const int form = int(f.seed) % 3;
+          const float half_ = form == 0 ? 2.6f : form == 1 ? 2.0f : 1.9f;
+          for (float k : { -1.f, 1.f })
+            solid(add(add(o.p, x, (half_ + 2.1f) * k), z, -1.0f), turn, 1.95f, 1.7f, y - 2, y + 3.0f);
+          solid(add(o.p, z, -4.0f), turn, half_ + 1.6f, 1.3f, y - 2, y + 3.0f);
           break;
         }
       }
@@ -431,107 +434,6 @@ void Game::flyThings(float dt) {
   }
 }
 
-// ---- caves
-
-void Game::enterCave(uint64_t id, Vec3 mouth, Vec3 outward) {
-  Sv& s = *surv;
-  if (s.caveReady != 2 || s.caveIs != id) {
-    tell("The dark in there opens slowly...", 1);
-    return;
-  }
-  caveBack = add(mouth, outward, 2.4f);
-  caveBackYaw = std::atan2(outward.x, outward.z);
-  s.inCave = true;
-  s.dark = 1;
-  s.lumps.clear();
-  cave::Cave& c = s.cave_;
-  c.place({ 0, 0, 0 });
-  const cave::V m = c.mouth;
-  c.place({ eye.x - m.x - 1.5f, eye.y - 1.7f + 1.3f - m.y, eye.z - m.z });  // you stand a step inside the way in
-  s.caveEye = { eye.x, c.mouth.y + 0.4f, c.mouth.z };
-  s.caveFall = 0;
-  yaw = 1.5707963f;
-  hadFrame = false;
-  if (!s.have[Sv::TORCH]) tell("It is dark in here. A torch would help: a stick and two fibres.", 5);
-}
-
-void Game::leaveCave() {
-  Sv& s = *surv;
-  s.digs[s.caveIs] = s.cave_.edits();
-  s.inCave = false;
-  s.dark = 1;
-  s.lumps.clear();
-  std::erase_if(s.shots, [](const Sv::Shot& o) { return o.cave; });
-  eye.x = caveBack.x;
-  eye.z = caveBack.z;
-  yaw = caveBackYaw;
-  hadFrame = false;
-  saveSurvival();
-}
-
-// the cave of the way in you are near is made before you get there
-void Game::prepareCave() {
-  Sv& s = *surv;
-  if (s.inCave || s.caveReady == 1) return;
-  const Near* best = nullptr;
-  for (const Near& o : near_)
-    if (o.f->shape == Sv::S_MOUTH && o.far_ < 60 && (!best || o.far_ < best->far_)) best = &o;
-  if (!best) return;
-  const uint64_t id = best->f->id;
-  if (s.caveIs != id) {
-    if (s.digger.joinable()) s.digger.join();
-    s.caveReady = 1;
-    s.caveIs = id;
-    const auto old = s.digs.find(id);
-    std::vector<uint32_t> e = old == s.digs.end() ? std::vector<uint32_t>{} : old->second;
-    s.digger = std::thread([&s, id, e] {
-      s.cave_.make(uint32_t(id * 0x9e3779b97f4a7c15ull >> 40) + 1);
-      s.cave_.redo(e);
-      s.caveReady = 2;
-    });
-  }
-  // in through the hole
-  const Vec3 z = best->q.turn({ 0, 0, 1 }), x = best->q.turn({ 1, 0, 0 }), d = add(eye, best->p, -1);
-  const float a = d.x * z.x + d.z * z.z, b = d.x * x.x + d.z * x.z;
-  // you have to walk in
-  if (!fly && vel.x * z.x + vel.z * z.z < -0.2f && std::fabs(b) < 1.1f && a < 0.9f && a > -2 &&
-      std::fabs(eye.y - 1.6f - best->p.y) < 2)
-    enterCave(id, best->p, unit({ z.x, 0, z.z }));
-}
-
-void Game::caveOn(float dt) {  // instead of walking outside
-  Sv& s = *surv;
-  const float f = float(in.key['W']) - float(in.key['S']), r = float(in.key['D']) - float(in.key['A']),
-              n = std::max(1.f, std::hypot(f, r)),
-              sp = crouching()        ? 0.9f
-                   : in.key[VK_SHIFT] ? 3.6f
-                                      : 1.9f;
-  const float cx = std::sin(yaw), cz = std::cos(yaw), wx = (cx * f - cz * r) / n * sp, wz = (cz * f + cx * r) / n * sp;
-  const float m = 0.0016f * set_[Settings::MOUSE] * std::min(1.f, tan_() / 0.58f);
-  yaw -= in.dx * m;
-  pitch = std::clamp(pitch - in.dy * m * (set_.on(Settings::INVERT) ? -1 : 1), -1.5f, 1.5f);
-  roll = 0;
-  const cave::V c = s.cave_.corner;
-  const float fell = s.caveFall;
-  const cave::V q = s.cave_.walk({ s.caveEye.x - c.x, s.caveEye.y - c.y, s.caveEye.z - c.z }, { wx, 0, wz }, dt, s.caveFall,
-                                 in.hit[VK_SPACE], crouching() ? 1.05f : 1.7f);
-  const float went = std::hypot(q.x + c.x - s.caveEye.x, q.z + c.z - s.caveEye.z);
-  const float up = q.y + c.y;
-  s.caveEye = { q.x + c.x, s.caveEye.y + (up - s.caveEye.y) * (s.caveFall != 0 ? 1.f : 1 - std::exp(-14 * dt)), q.z + c.z };
-  if (fell > 7.5f && s.caveFall == 0) hurt((fell - 7.5f) * 0.10f, "You fell");
-  stride += went;
-  if (stride > 0.72f) {
-    stride = 0;
-    const int rock = s.cave_.rockAt({ q.x, q.y - 1.75f, q.z });
-    sound.stepWet = up - 1.6f < s.cave_.water;
-    sound.stepOn = rock == 2 ? synth::Steps::EARTH : rock == 3 ? synth::Steps::GRAVEL : synth::Steps::ROCK;
-    sound.stepLeft = leftFoot;
-    sound.step = 0.5f;
-    leftFoot = !leftFoot;
-  }
-  if (q.x < 0.55f) leaveCave();
-}
-
 // ---- hands
 
 // a blow lands: what does it do?
@@ -611,12 +513,14 @@ void Game::strike() {
       return;
     }
     static constexpr int GIVES[cave::ROCKS] = { Sv::STONE, Sv::STONE, -1,          Sv::FLINT, Sv::COAL,
-                                                Sv::IRON,  Sv::FLINT, Sv::CRYSTAL, Sv::STONE,  Sv::COPPER_ORE };
-    if (tool.mine < 2) got[cave::IRON] = 0;
+                                                Sv::IRON,  Sv::FLINT, Sv::CRYSTAL, Sv::STONE, Sv::COPPER_ORE };
+    if (tool.mine < 2) got[cave::IRON] = 0;  // (a stone pick breaks it up and nothing of it can be used)
     for (int k = 0; k < cave::ROCKS; k++) {
       if (GIVES[k] < 0 || got[k] <= 0) continue;
       caveGot[k] += got[k];
-      const float each = k == 3 ? 40.f : k >= 4 && k <= 7 || k == cave::COPPER ? 9.f : 16.f;  // litres to a lump
+      // the veins hold just as much rock as they shall give lumps (cave.h)
+      const bool ore = k == cave::COAL || k == cave::IRON || k == cave::CRYSTAL || k == cave::COPPER;
+      const float each = k == cave::GRAVEL ? 40.f : ore ? cave::LUMP : 16.f;  // litres to a lump
       while (caveGot[k] > each) {
         caveGot[k] -= each;
         Sv::Lump l;
@@ -1160,7 +1064,22 @@ void Game::stage(Globals& g) {
       put_(add(o.p, { 0, -0.1f * o.size, 0 }), Quat{ std::sin(a), 0, 0, std::cos(a) },
            o.item == Sv::FLINT || o.item == Sv::COPPER_ORE || o.item == Sv::IRON || o.item == Sv::COAL ? Sv::shapeOf(o.item)
                                                                                                        : Sv::S_ROCK,
-           o.size, o.seed, 0, 0);
+           o.size, o.seed, o.item == Sv::CRYSTAL ? 4.f : 0.f, 0);
+    }
+  if (s.inCave)  // what the Hollow Survey left in there
+    for (const cave::Prop& o : s.cave_.camp) {
+      const cave::V c = s.cave_.corner;
+      static constexpr int SHAPE[] = { Sv::S_DRUM, Sv::S_CRATE, Sv::S_PACK, Sv::S_RIFLE };
+      const Vec3 p{ o.x + c.x, o.y + c.y - 0.03f, o.z + c.z };
+      if (seen(p, 1)) put_(p, upright({ 0, 1, 0 }, { std::sin(o.turn), 0, std::cos(o.turn) }), SHAPE[o.what], 1, 11.f + o.what);
+    }
+  if (s.inCave)  // the crystals in their hollow, as long as the rock under them holds
+    for (const cave::Cave::Shard& o : s.cave_.shards) {
+      const cave::V c = s.cave_.corner;
+      const Vec3 p{ o.at.x + c.x, o.at.y + c.y, o.at.z + c.z };
+      if (s.cave_.at(o.at - o.n * 0.12f) <= 0 && seen(p, 1))
+        put_(p, upright({ o.n.x, o.n.y, o.n.z }, std::fabs(o.n.z) < 0.9f ? Vec3{ 0, 0, 1 } : Vec3{ 1, 0, 0 }), Sv::S_ROCK, o.size,
+             31.f + o.size * 7, 5.f);
     }
   if (!s.inCave) {
     for (const Sv::Bird& b : s.birds) {
@@ -1207,13 +1126,13 @@ void Game::stage(Globals& g) {
                          : k == Sv::S_ROCK                        ? 26 * o.f->size
                          : k == Sv::S_FERN                        ? 25.f
                                                                   : 34.f;
-      if (o.far_ > till || !seen(add(o.p, { 0, 0.6f, 0 }), k == Sv::S_MOUTH                    ? 4.2f
+      if (o.far_ > till || !seen(add(o.p, { 0, 0.6f, 0 }), k == Sv::S_MOUTH                    ? 8.f
                                                            : k <= Sv::S_TENT || k == Sv::S_LOG ? 2.1f
                                                                                                : 1))
         continue;
       // no popping: at the edge it sinks into the ground
       const float in_ = std::clamp((till - o.far_) / (0.12f * till), 0.f, 1.f);
-      put_(add(o.p, { 0, -0.5f * o.f->size * (1 - in_), 0 }), o.q, k, o.f->size, o.f->seed, k == Sv::S_FIRE ? 1.f : 0.f);
+      put_(add(o.p, { 0, -0.5f * o.f->size * (1 - in_), 0 }), o.q, k, o.f->size, o.f->seed, k == Sv::S_MOUTH ? std::hypot(o.f->lean[0], o.f->lean[1]) : k == Sv::S_FIRE ? 1.f : 0.f);
     }
   }
   for (const Thing& o : forgeThings()) {
