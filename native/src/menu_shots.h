@@ -30,11 +30,16 @@ struct MenuShots {
     Gdiplus::GdiplusStartupInput in;
     Gdiplus::GdiplusStartup(&token, &in, nullptr);
     next = first % COUNT;
+    for (int k = 0; k < 2; k++) cards[k] = std::async(std::launch::async, unpack, 30 + k);
     ask();
   }
 
   // to be called with the UI begun
-  void draw(UI& ui, int W, int H, double now) {
+  void draw(UI& ui, double now) {
+    const int W = ui.screenW, H = ui.screenH;
+    for (int k = 0; k < 2; k++)
+      if (cards[k].valid() && cards[k].wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        if (const Dots d = cards[k].get(); !d.bgra.empty()) ui.backTex[2 + k] = texture(d);
     if (now - since > STANDS || !shot[1].tex) take(now);
     for (int k = 0; k < 2; k++) {
       const Shot& s = shot[k];
@@ -45,7 +50,7 @@ struct MenuShots {
       const double age = (now - s.shown) / (STANDS + FADES), wide = double(W) * s.h / (double(H) * s.w), zoom = 1.03 + 0.05 * age;
       const float w = float(std::min(1.0, wide) / zoom), h = float(std::min(1.0, 1 / wide) / zoom),
                   x = 0.5f - w / 2 + float((s.n & 1 ? 1 : -1) * (age - 0.5) * 0.02), y = 0.5f - h / 2;
-      ui.backdrop(k, W, H, x, y, x + w, y + h, in * in * (3 - 2 * in));
+      ui.backdrop(k, x, y, x + w, y + h, in * in * (3 - 2 * in));
     }
   }
 
@@ -80,7 +85,7 @@ private:
   int next = 0;
   ULONG_PTR token = 0;
   // unpacked beside the menu, so that it does not stop for it
-  std::future<Dots> coming;
+  std::future<Dots> coming, cards[2];  // cards: the pictures of the two games, 31 and 32 in menu.rc
 
   static Dots unpack(int n) {
     Dots d;
@@ -123,14 +128,20 @@ private:
     shot[0] = shot[1];
     Shot& s = shot[1];
     s = { 0, d.n, d.w, d.h, now };
-    glGenTextures(1, &s.tex);
-    glBindTexture(GL_TEXTURE_2D, s.tex);
+    s.tex = texture(d);
+    since = now;
+  }
+
+  static GLuint texture(const Dots& d) {
+    GLuint t = 0;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, d.w, d.h, 0, GL_BGRA, GL_UNSIGNED_BYTE, d.bgra.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    since = now;
+    return t;
   }
 };

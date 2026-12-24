@@ -32,7 +32,7 @@ int segOf(int s, int ring) {
 
 // k = 1: the sea floor only
 float height(vec2 p) {
-  if (!inWin(p) || edgeOf(p) < 1.6) earthHere(p);
+  if (!inWin(p) || edgeOf(p) < SEAM) earthHere(p);
   float b = sandAt(p).x;
   return pc.k == 1u ? b : b + waterAt(p, b).x;
 }

@@ -21,7 +21,7 @@ void main() {
   if (p.w > 5.9) {  // dust: slows down at once, then drifts with the wind and fades
     v.w -= pc.dt;
     if (v.w <= 0.0) p.w = 0.0;
-    if (LUNA) v.y -= GRAV * pc.dt;
+    if (AIRLESS) v.y -= GRAV * pc.dt;
     else {
       vec2 w = windAt(p.xz) * (p.w > 6.92 ? 0.16 : 0.11);
       v.xyz = mix(vec3(w.x, p.w > 6.92 ? -0.30 : 0.05, w.y), v.xyz, exp(-2.6 * pc.dt));

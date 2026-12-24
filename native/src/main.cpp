@@ -1,11 +1,15 @@
 // AtomicsVoxelEngine: the window, the start menu and the test runs. The planet itself is beach/beachmap.cpp, which draws with
 // Vulkan in a window of its own over this one; this one draws the menu with OpenGL.
 #include "glload.h"
+#include <intrin.h>
+#include "data_dir.h"
 #include "ui.h"
 #include "../menu/places.h"
 #include "menu_shots.h"
 #include "start_menu.h"
 #include "../beach/beachmap.h"
+#include "graphics_api.h"
+#include "shader_pack.h"
 #include <shellapi.h>
 #include <algorithm>
 #include <chrono>
@@ -24,6 +28,17 @@ __declspec(dllexport) unsigned long NvOptimusEnablement = 1;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 
+// the program is made for processors with AVX: on an older one it says so before anything else runs, instead of closing silently
+#pragma warning(disable : 4073)
+#pragma init_seg(lib)
+static const bool newEnough = [] {
+  int r[4];
+  __cpuid(r, 1);
+  if ((r[2] >> 27 & 3) == 3 && (_xgetbv(0) & 6) == 6) return true;  // the processor has it, and Windows keeps its registers
+  MessageBoxA(nullptr, "This processor is too old for the game: it has no AVX.", "AtomicsVoxelEngine", MB_ICONERROR);
+  ExitProcess(1);
+}();
+
 static double now() {
   using namespace std::chrono;
   return duration<double>(steady_clock::now().time_since_epoch()).count();
@@ -31,6 +46,7 @@ static double now() {
 
 static HWND hwnd;
 static HDC hdc;
+static HGLRC menuContext = nullptr;
 static int winW = 1600, winH = 900;
 static UI ui;
 static MenuShots shots;
@@ -120,15 +136,8 @@ static void writePNG(const std::wstring& path, int W, int H, const std::vector<u
   fclose(f);
 }
 
-static std::wstring exeDir() {
-  wchar_t p[MAX_PATH];
-  GetModuleFileNameW(nullptr, p, MAX_PATH);
-  std::wstring s = p;
-  return s.substr(0, s.find_last_of(L"\\/"));
-}
-
 static std::wstring docsDir() {
-  std::wstring d = exeDir() + L"\\..\\..\\docs";
+  std::wstring d = DataDir::get().root + L"\\docs";
   CreateDirectoryW(d.c_str(), nullptr);
   return d;
 }
@@ -155,8 +164,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       beachmap::resize();
       return 0;
     case WM_MOUSEMOVE:
-      ui.mx = (short)LOWORD(l);
-      ui.my = (short)HIWORD(l);
+      ui.px = (short)LOWORD(l);
+      ui.py = (short)HIWORD(l);
       return 0;
     case WM_LBUTTONDOWN:
       SetCapture(h);
@@ -168,6 +177,18 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       ui.mReleased = true;
       return 0;
     case WM_MOUSEWHEEL: ui.wheel += (short)HIWORD(w) / WHEEL_DELTA; return 0;
+    case WM_DROPFILES: {
+      // shader packs: into their folder
+      wchar_t p[MAX_PATH];
+      for (UINT i = 0; DragQueryFileW((HDROP)w, i, p, MAX_PATH); i++) {
+        const std::filesystem::path f = p;
+        std::error_code e;
+        if (_wcsicmp(f.extension().c_str(), L".zip") == 0) std::filesystem::copy_file(f, shaderpack::choice.folder / f.filename(), e);
+        if (!e || e == std::errc::file_exists) startMenu.open(StartMenu::PACKS_PAGE);
+      }
+      DragFinish((HDROP)w);
+      return 0;
+    }
     case WM_KEYDOWN:
       if (!(l & (1 << 30))) startMenu.key = (int)w;
       return 0;
@@ -191,6 +212,11 @@ static bool createWindow(HINSTANCE inst) {
   AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
   hwnd = CreateWindowExW(0, L"AVE", TITLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left,
                          r.bottom - r.top, nullptr, nullptr, inst, nullptr);
+  // a screen that the window does not fit on
+  RECT room{};
+  SystemParametersInfoW(SPI_GETWORKAREA, 0, &room, 0);
+  if (!testRun && (r.right - r.left > room.right - room.left || r.bottom - r.top > room.bottom - room.top)) ShowWindow(hwnd, SW_MAXIMIZE);
+  DragAcceptFiles(hwnd, !testRun);
   hdc = GetDC(hwnd);
   PIXELFORMATDESCRIPTOR pfd{ sizeof pfd, 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 32 };
   pfd.cDepthBits = 24;
@@ -206,17 +232,18 @@ static bool createWindow(HINSTANCE inst) {
   if (!ctx) return false;
   // the menu waits for the screen: it needs no more
   wglMakeCurrent(hdc, ctx);
+  menuContext = ctx;
   wglDeleteContext(tmp);
   if (auto every = (PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT")) every(testRun ? 0 : 1);
   return glLoadAll();
 }
 
-static void play() {
+static void play(bool survival) {
   std::string e;
   SetCursor(LoadCursor(nullptr, IDC_WAIT));
   // before, because the planet looks how much memory is free
   shots.release();
-  if (beachmap::enter(hwnd, docsDir(), testRun, startMenu.changed, e)) {
+  if (beachmap::enter(hwnd, docsDir(), testRun, startMenu.changed, survival, e)) {
     playing = true;
     startMenu.changed = false;
   } else {
@@ -232,18 +259,24 @@ static void stopPlaying() {
 }
 
 static void menu() {
+  // the planet has a context of its own when it is drawn with OpenGL
+  if (wglGetCurrentContext() != menuContext) wglMakeCurrent(hdc, menuContext);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glViewport(0, 0, winW, winH);
   glClearColor(0.04f, 0.05f, 0.07f, 1);
   glClear(GL_COLOR_BUFFER_BIT);
+  if (const float s = UI::scaleFor(winW, winH, set_[Settings::UISIZE]); s != ui.scale && !ui.mDown) {
+    ui.scale = s;
+    ui.letters(hdc);
+  }
   ui.begin(winW, winH);
-  shots.draw(ui, winW, winH, now());
+  shots.draw(ui, now());
   const int go =
-      startMenu.draw(ui, winW, winH, now(), beachmap::loaded(), now() < msgTill ? msg.c_str() : nullptr, shots.place());
+      startMenu.draw(ui, now(), beachmap::loaded(), now() < msgTill ? msg.c_str() : nullptr, shots.place());
   ui.end();
   SwapBuffers(hdc);
   if (go == StartMenu::QUIT) running = false;
-  if (go == StartMenu::PLAY) play();
+  if (go == StartMenu::PLAY || go == StartMenu::SURVIVAL) play(go == StartMenu::SURVIVAL);
 }
 
 static void pump() {
@@ -271,9 +304,9 @@ static void frames(int n) {
 }
 
 static void click(int button) {
-  const StartMenu::Box b = StartMenu::Layout(winW, winH).button(button);
-  ui.mx = b.x + b.w / 2;
-  ui.my = b.y + b.h / 2;
+  const StartMenu::Box b = StartMenu::Layout(ui.wide(), ui.tall()).button(button);
+  ui.px = int((b.x + b.w / 2) * ui.scale);
+  ui.py = int((b.y + b.h / 2) * ui.scale);
   ui.mDown = ui.mPressed = true;
   frames(1);
   ui.mDown = false;
@@ -286,15 +319,46 @@ static void shootMenu() {
   auto wait = [](double seconds) {
     for (const double till = now() + seconds; now() < till;) frames(1);
   };
-  wait(2.5);
+  auto at = [](float x, float y) {
+    ui.px = int(x * ui.scale);
+    ui.py = int(y * ui.scale);
+  };
+  wait(0.7);
+  screenshot(L"native_menu_falling");
+  wait(2);
   screenshot(L"native_menu");
-  click(StartMenu::NEWS_PAGE);
-  wait(0.5);
-  screenshot(L"native_menu_news");
-  click(StartMenu::SETTINGS_PAGE);
-  wait(0.5);
-  screenshot(L"native_menu_settings");
-  startMenu.key = VK_ESCAPE;
+  const StartMenu::Layout l(ui.wide(), ui.tall());
+  at(l.left + 150.f, l.title + 40.f);
+  wait(0.6);
+  screenshot(L"native_menu_title");
+  at(l.button(StartMenu::SURVIVAL).x + 60.f, l.cards + 60.f);
+  wait(0.4);
+  screenshot(L"native_menu_card");
+  const struct {
+    int page;
+    const wchar_t* name;
+  } P[] = { { StartMenu::NEWS_PAGE, L"native_menu_news" }, { StartMenu::PACKS_PAGE, L"native_menu_packs" }, { StartMenu::SETTINGS_PAGE, L"native_menu_settings" } };
+  for (auto& p : P) {
+    click(p.page);
+    const UI::Page o = l.open();
+    at(o.left() + 120.f, o.y + 300.f);
+    wait(0.4);
+    screenshot(p.name);
+    if (p.page == StartMenu::SETTINGS_PAGE)
+      for (int k = 2; k < 8; k++) {  // the other pages of the rail
+        at(o.x + 60.f, o.y + 24.f + 44 * k + 20);
+        ui.mDown = ui.mPressed = true;
+        frames(1);
+        ui.mDown = false;
+        ui.mReleased = true;
+        frames(1);
+        at(o.left() + 120.f, o.y + 190.f);
+        wait(0.4);
+        screenshot(std::wstring(p.name) + std::to_wstring(k));
+      }
+    startMenu.key = VK_ESCAPE;
+    frames(1);
+  }
   wait(MenuShots::STANDS);
   screenshot(L"native_menu_next");
 }
@@ -336,7 +400,7 @@ static void runTests(const wchar_t* line) {
       frames(3);
       screenshot(L"screen_main");
       click(StartMenu::PLAY);
-      std::string log = playing ? t.run(at + wcslen(t.word)) : "The planet FAILED: " + msg;
+      std::string log = playing ? wcsstr(line, L" modes") ? "" : t.run(at + wcslen(t.word)) : "The planet FAILED: " + msg;
       if (playing) stopPlaying();
       frames(3);
       screenshot(L"screen_back");
@@ -348,6 +412,15 @@ static void runTests(const wchar_t* line) {
                  playing && now() - from < 5 ? "ok" : "FAILED");
         log += b;
         if (playing) stopPlaying();
+        // the other game, and back
+        for (int go : { StartMenu::SURVIVAL, StartMenu::PLAY }) {
+          const double t0 = now();
+          click(go);
+          snprintf(b, sizeof b, "%s after %.2f s %s\n", go == StartMenu::SURVIVAL ? "Into Survival" : "Back to the Sandbox", now() - t0,
+                   playing && beachmap::wild() == (go == StartMenu::SURVIVAL) ? "ok" : "FAILED");
+          log += b;
+          if (playing) stopPlaying();
+        }
       }
       report(t.file, log);
       return;
@@ -363,8 +436,10 @@ static void complain(const char* text) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
   testRun = cmd && wcsstr(cmd, L"-shot");
+  // the dots of the screen as they are, not a stretched picture
+  if (!testRun) SetProcessDPIAware();
   if (!createWindow(inst)) {
-    complain("OpenGL 4.5 is not available.");
+    complain("OpenGL 4.5 is not available. Please install the graphics driver from NVIDIA, AMD or Intel. Over Remote Desktop the game does not run.");
     return 1;
   }
   if (!ui.init(hdc)) {
@@ -377,6 +452,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     const std::wstring saves = docsDir() + L"\\..\\saves";
     CreateDirectoryW(saves.c_str(), nullptr);
     startMenu.settingsFile = saves + L"\\settings.txt";
+    startMenu.read();
+    graphics::choice.load(saves);
+    shaderpack::choice.load(saves);
   }
   try {
     if (const wchar_t* t = cmd ? wcsstr(cmd, L"--beach-shot") : nullptr) {
@@ -396,7 +474,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     if (playing) stopPlaying();
     beachmap::end();
   } catch (const std::exception& e) {
-    complain((std::string("The game had to stop: ") + e.what()).c_str());
+    std::string s = std::string("The game had to stop: ") + e.what();
+    auto& api = graphics::choice;
+    const int was = api.now;
+    api.failed(was);  // the note first: the box may stay open for long
+    if (!testRun && !api.want && was && api.found != was) s += std::string(". The next start will use ") + graphics::NAME[api.found];
+    complain(s.c_str());
     ExitProcess(1);
   }  // the graphics card gave up, mostly
   return 0;

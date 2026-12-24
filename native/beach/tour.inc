@@ -10,7 +10,7 @@ struct Tour {
   Game& G;
   void (*pump)();
   bool draft = false, still = false;
-  float rate = 60, dt = 1 / 60.f, t = 0, length = 0;
+  float rate = 60, dt = 1 / 60.f, t = 0, length = 0, fadeIn = 0.45f, fadeOut = 0.45f;
   std::string log;
   std::wstring dir;
   Settings keep;
@@ -24,7 +24,7 @@ struct Tour {
     G.control(dt);
     if (cam) cam(t);
     if (filmer.on) {
-      filmer.fade = std::clamp(std::min(t, length - t) / 0.45f, 0.f, 1.f);
+      filmer.fade = std::clamp(std::min(fadeIn > 0 ? t / fadeIn : 1, fadeOut > 0 ? (length - t) / fadeOut : 1), 0.f, 1.f);
       filmNext = 0;
       filmFrame();
       t += dt;
@@ -379,6 +379,15 @@ struct Tour {
   void wild();
   void space();
   void meadows();
+
+  // action.inc
+  D3 flowers;
+  D3 meadow();
+  Act glide(Way w, double speed, double pitch0, double pitch1, double turn0, double turn1, double rise = 0);
+  void lens(float open, float sharp);
+  void cut(float in_, float out);
+  void puff(Vec3 p, float strength);
+  void action();
 };
 
 std::string Tour::run() {
@@ -389,7 +398,9 @@ std::string Tour::run() {
   side = planet::cross(start, sea);
   dir = docs + L"\\..\\recordings";
   CreateDirectoryW(dir.c_str(), nullptr);
-  dir += draft ? L"\\tour_draft" : L"\\tour";
+  const bool fast = wcsstr(GetCommandLineW(), L" action") != nullptr;
+  dir += fast ? L"\\action" : L"\\tour";
+  if (draft) dir += L"_draft";
   CreateDirectoryW(dir.c_str(), nullptr);
   keep = set_;
   const int mode = picture.mode;
@@ -413,11 +424,14 @@ std::string Tour::run() {
 
   srand(7);
   wait(0.5);
-  beaches();
-  lands();
-  wild();
-  space();
-  if (still) meadows();
+  if (fast) action();
+  else {
+    beaches();
+    lands();
+    wild();
+    space();
+    if (still) meadows();
+  }
   cam = act = {};
   set_ = keep;
   G.give();
@@ -1054,6 +1068,8 @@ void Tour::space() {
     });
   }
 }
+
+#include "action.inc"
 
 std::string filmTour(void (*pump)()) {
   Tour t{ *game, pump };

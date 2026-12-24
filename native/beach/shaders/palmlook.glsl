@@ -67,6 +67,7 @@ vec4 palmLit() {
   vec2 lit = landLight(vP.xz);
   float d = dot(N, S), v = S.y > 0.01 ? vS * lit.x * reliefSun : 0.0, up = vP.y - vH.w;
   if (part == 0) v *= mix(1.0, woodShade(vP.xz), smoothstep(1.2, 0.2, up));
+  packSeen(N, v, part == 2 || part == 3 ? 1.0 : 0.0);
   vec3 sunC = sunlight(), amb = ambient() * lit.y;
   // light thrown up by the sand
   vec3 ground = flatColour(vec3(0.0)) * (sunC * max(S.y, 0.0) * 0.75 * lit.x + amb) * 0.42 * max(0.0, 0.5 - 0.5 * N.y) *

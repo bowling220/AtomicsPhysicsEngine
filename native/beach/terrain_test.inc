@@ -11,11 +11,14 @@ std::string testTerrain(void (*pump)()) {
   if (wcsstr(GetCommandLineW(), L" terrain things")) return testThings(pump);
   if (wcsstr(GetCommandLineW(), L" terrain gas")) return testGas(pump);
   if (wcsstr(GetCommandLineW(), L" terrain sea")) return testSea(pump);
+  if (wcsstr(GetCommandLineW(), L" terrain cove")) return testCove(pump);
   if (wcsstr(GetCommandLineW(), L" terrain scan")) return testScan(pump);
   if (wcsstr(GetCommandLineW(), L" terrain forest")) return testForest(pump);
   if (wcsstr(GetCommandLineW(), L" terrain fire")) return testFire(pump);
   if (wcsstr(GetCommandLineW(), L" terrain ice ")) return testIce(pump);
   if (wcsstr(GetCommandLineW(), L" terrain moon")) return testMoon(pump);
+  if (wcsstr(GetCommandLineW(), L" terrain survival")) return testSurvival(pump);
+  if (wcsstr(GetCommandLineW(), L" terrain worlds")) return testWorlds(pump);
   if (wcsstr(GetCommandLineW(), L" terrain drift")) return testFields(pump);
   if (wcsstr(GetCommandLineW(), L" terrain blobs")) return testBlobs(pump);
   if (wcsstr(GetCommandLineW(), L" palm")) return testPalms(pump);

@@ -106,6 +106,7 @@ void leafLit() {
     vec2 lit = landLight(vP.xz);
     float v = S.y > 0.01 ? lit.x * woodShade(vP.xz) : 0.0, d = dot(N, S), deep = mix(0.42, 1.0, low);
     if (v > 0.0 && inWinBy(vP.xz, DX, DX) && pc.g.opt[1].x > 0.0) v *= uintBitsToFloat(pc.g.SHD.d[idx(ivec2(floor(vP.xz / DX)))]);
+    packSeen(N, v * deep, 0.0);
     vec3 sunC = sunlight() * v * deep, amb = ambient() * lit.y, H = normalize(S + V),
          col = alb / PI *
                (sunC * max(d, 0.0) + amb * (0.35 + 0.65 * low) * (0.70 + 0.30 * abs(N.y)) +
@@ -122,7 +123,10 @@ void main() {
 #ifdef COVER
   if (vBlend != 0.0) {  // the other level of detail has the rest of the pixels, others in each frame
     float n = fract(52.9829189 * fract(dot(vec2(speckle(gl_FragCoord.xy)), vec2(0.06711056, 0.00583715))));
-    if (vBlend > 0.0 ? n >= vBlend : n < -vBlend) discard;
+    if (vBlend > 0.0 ? n >= vBlend : n < -vBlend) {
+      discard;
+      return;
+    }
   }
 #endif
   leafLit();

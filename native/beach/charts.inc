@@ -20,6 +20,7 @@ void Game::startPlanet() {
 
 void Game::placeOn(planet::D3 n, planet::D3 look, double above) {
   if (beach.world && beach.live()) closeWindow();
+  planet::above = 0;
   const planet::Chart to = planet::Chart::of(n);
   if (to.id != W.chart.id) tooled = false;  // the tools come along: where they lay was measured on another chart
   W.chart = to;
@@ -50,6 +51,7 @@ void Game::closeWindow() {
 
 // before every frame: which chart, how high its zero is, and where the window lies
 void Game::planetFrame() {
+  planet::above = eye.y + W.datum - 1.0;
   planet::Gpu& p = beach.pg;
   memcpy(p.old, p.win, 16);
   p.win[3] = 0;
@@ -149,7 +151,8 @@ void Game::planetFrame() {
       beach.liveFrames = 0;
       const planet::D3 q = toolsAt - n;
       if (!bubble && (!tooled || !drop && std::sqrt(planet::dot(q, q)) * planet::R > 150)) {
-        tooled = beach.toolsNew = true;
+        tooled = true;
+        beach.toolsNew = !planet::wild;  // there everything has to be made by hand
         toolsAt = n;
         held = false;
       }

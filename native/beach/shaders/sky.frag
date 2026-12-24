@@ -1,6 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 #include "shade.glsl"
+#include "voxball.glsl"
 layout(location = 0) in vec3 vD;
 layout(location = 0) out vec4 o;
 
@@ -9,10 +11,18 @@ vec3 toWorld(vec3 v) { return PL.cx * v.x + PL.cn * v.y + PL.cz * v.z; }
 
 // n: the place on it, as a direction from its middle; S: the sun and d: the way you look, t: how far, in widths of the ball, all
 // in its own frame
-vec3 ballLook(vec3 n, vec3 S, vec3 d, float t, float angle) {
+// which: the body it is
+vec3 bodyLook(int which, vec3 n, vec3 S, vec3 d, float t, float angle) {
   float facing = max(-dot(n, d), 0.12), mu = dot(n, S);
   vec3 w = normalize(toWorld(n)), Sw = toWorld(S);
-  if (!LUNA) {  // the moon
+  if (which >= 2) {
+    vec3 alb, N, glow;
+    voxBall(which, w, Sw, t * angle * VOXR / facing, alb, N, glow);
+    float day = smoothstep(-0.15, 0.12, mu), haze = raised(1.0 - facing, 2.5);
+    vec3 air = which == 2 ? vec3(0.55, 0.85, 1.25) : vec3(1.10, 0.42, 0.16);
+    return mix(alb / PI * (19.0 * max(dot(N, Sw), 0.0) * smoothstep(-0.05, 0.05, mu) + 1.0 * day) + glow, air * 1.8 * day, 0.08 + 0.72 * haze);
+  }
+  if (which == 1) {  // the moon
     Earth e = moonAt(true, w, t * angle * RMOON / facing);
     vec3 g = e.g / RMOON;
     g -= w * dot(w, g);
@@ -59,14 +69,16 @@ vec3 ballLook(vec3 n, vec3 S, vec3 d, float t, float angle) {
   return mix(col, vec3(0.30, 0.62, 1.35) * 2.2 * day, 0.12 + 0.75 * haze);
 }
 
+vec3 ballLook(vec3 n, vec3 S, vec3 d, float t, float angle) { return bodyLook(LUNA ? 0 : 1, n, S, d, t, angle); }
+
 #include "doom.glsl"
 
-vec4 otherBall(vec3 d, vec3 M, float wide) {
+vec4 otherBall(int which, vec3 d, vec3 M, float wide) {
   float angle = 2.0 / (pc.g.fy * pc.g.res.y), away = length(cross(d, M));
   if (dot(d, M) <= 0.0 || away > wide + 2.0 * angle) return vec4(0.0);
   float D = 1.0 / wide, b = dot(d, M) * D, q = max(1.0 - away * away * D * D, 0.0), t = b - sqrt(q),
         edge = smoothstep(wide + angle, wide - angle, away);
-  return vec4(ballLook(normalize(d * t - M * D), pc.g.day.xyz, d, t, angle), edge);
+  return vec4(bodyLook(which, normalize(d * t - M * D), pc.g.day.xyz, d, t, angle), edge);
 }
 
 vec3 blueRim(vec3 d, vec3 M, float wide) {
@@ -128,7 +140,7 @@ void main() {
     vec3 w = PL.cx * d.x + PL.cn * d.y + PL.cz * d.z, g = w * 260.0;
     ivec3 i = ivec3(floor(g));
     vec3 h = hash3(i.xy, i.z + 4000), f = fract(g) - 0.5 - (h.yzx - 0.5) * 0.5;
-    float space = LUNA ? 1.0 : smoothstep(8000.0, 50000.0, PL.alt);
+    float space = AIRLESS ? 1.0 : smoothstep(8000.0, 50000.0, PL.alt);
     if (h.x > mix(0.988, 0.965, space))
       c += (1.0 + 7.0 * space) * T * vec3(0.9 + 0.2 * h.y, 1.0, 1.1 - 0.2 * h.y) * 0.9 * raised(h.z, 3.0) *
            smoothstep(0.22, 0.05, length(f)) * smoothstep(0.35, 0.0, dot(c, vec3(0.4)));
@@ -138,10 +150,33 @@ void main() {
     {
       vec3 glow = vec3(0.0);
       bool broken = pc.g.gone.x > 0.0;
-      vec4 b = broken ? brokenBall(d, M, wide, glow) : otherBall(d, M, wide);
-      if (b.a > 0.0) c = mix(c, (LUNA || PL.alt > 12000.0 ? vec3(0.0) : airAlong(d, 1e7, 8, T)) + T * b.rgb, b.a);
+      vec4 b = broken ? brokenBall(d, M, wide, glow) : vec4(0.0);
+      if (b.a > 0.0) c = mix(c, (AIRLESS || PL.alt > 12000.0 ? vec3(0.0) : airAlong(d, 1e7, 8, T)) + T * b.rgb, b.a);
       if (LUNA && !broken) c += blueRim(d, M, wide);
       if (broken) c += T * glow + vec3(1.0, 0.9, 0.75) * pc.g.gone.z * (0.25 + 1.2 * raised(max(mm, 0.0), 6.0));
+    }
+    // the moon or the planet, and the other worlds
+    [[dont_unroll]] for (int i = pc.g.gone.x > 0.0 ? 1 : 0; i < 3; i++) {
+      vec4 q = i == 0 ? vec4(M, wide) : PL.worlds[i - 1];
+      if (dot(d, q.xyz) <= 0.0) continue;
+      vec4 b = otherBall(i == 0 ? (LUNA ? 0 : 1) : PL.voxOn[i], d, q.xyz, q.w);
+      if (b.a > 0.0) c = mix(c, (AIRLESS || PL.alt > 12000.0 ? vec3(0.0) : airAlong(d, 1e7, 8, T)) + T * b.rgb, b.a);
+    }
+    if (PL.falls.w == 2) {
+      // northern lights over Rime: curtains that wander, green below and violet above
+      float night = smoothstep(0.05, -0.12, pc.g.day.y) * smoothstep(0.02, 0.22, d.y) * smoothstep(9000.0, 5000.0, PL.alt);
+      if (night > 0.0) {
+        vec2 q = d.xz / (d.y + 0.12);
+        float s = pc.g.time * 0.03, sum = 0.0, hue = 0.0;
+        for (int i = 0; i < 3; i++) {
+          vec2 u = q * (0.55 + 0.25 * float(i)) + vec2(3.0 * float(i), s);
+          float bend_ = 1.6 * vnoise(u * 0.8 + s) + 0.6 * vnoise(u * 2.3 - s), l = abs(fract(u.x * 0.45 + 0.35 * bend_) - 0.5),
+                rays_ = 0.55 + 0.45 * vnoise(vec2(u.x * 14.0 + bend_ * 9.0, u.y * 0.6 + 4.0 * s)), a = smoothstep(0.16, 0.0, l) * rays_;
+          sum += a * smoothstep(0.35, 0.65, vnoise(u * 0.5 + 9.0));
+          hue += a * l * 6.0;
+        }
+        c += night * T * sum * mix(vec3(0.05, 0.62, 0.28), vec3(0.34, 0.12, 0.52), clamp(hue + 0.5 * d.y, 0.0, 1.0)) * 0.75;
+      }
     }
     c += (LUNA ? 0.0 : 1.0) * T * vec3(0.5, 0.6, 0.8) * 0.10 * raised(max(mm, 0.0), 700.0) * (pc.g.gone.x > 0.0 ? 0.0 : 1.0) *
          smoothstep(0.1, -0.1, pc.g.day.y);

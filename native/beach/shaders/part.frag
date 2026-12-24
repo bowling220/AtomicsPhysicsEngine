@@ -19,19 +19,25 @@ void main() {
     float m = (vKind - 6.0), lit, at, od = puffGas(vC, vR, d, vec3(float(vI) * 3.1, float(vI) * 1.7, 0.0), 0.6 * vA, 4, lit, at),
           a = (1.0 - exp(-1.5 * od)) * smoothstep(0.0, 0.06, vA) * raised(1.0 - clamp(vA, 0.0, 1.0), 1.5) *
               (vKind > 6.92 ? 0.65 : 0.45);
-    if (a < 0.004) discard;
+    if (a < 0.004) {
+      discard;
+      return;
+    }
     vec3 c = m > 0.92   ? vec3(0.85)
              : m < 0.1  ? (mix(vec3(0.62, 0.50, 0.35), vec3(0.82, 0.86, 0.92),
                                max(snowHere(vP.y - PL.sea), smoothstep(0.4, 0.7, PL.clime.w))))
              : m < 0.45 ? vec3(0.36, 0.26, 0.17)
                         : vec3(0.42, 0.39, 0.35);
-    if (LUNA) c = vec3(0.24);
+    if (LUNA) c = PL.falls.w == 2 ? vec3(0.80, 0.86, 0.93) : PL.falls.w == 3 ? vec3(0.13, 0.115, 0.105) : vec3(0.24);
     px = 0.05;
     o = veiled(vec4(finish(c / PI * (sunlight() * sunVisible(vC.xz, vC.y, -1) * lit + ambient()), pc.g.cam + d * at), a));
     return;
   }
   float far_ = distance(vP, pc.g.cam);
-  if (roomAlong((vP - pc.g.cam) / far_) < far_ - 0.01) discard;
+  if (roomAlong((vP - pc.g.cam) / far_) < far_ - 0.01) {
+    discard;
+    return;
+  }
   px = max(length(dFdx(vP)), length(dFdy(vP))) * pc.g.jit.z;
   bool water = vKind < 1.5;
   float n = water ? 3.5 : 3.0;
@@ -60,9 +66,15 @@ void main() {
            : vKind < 4.5                                ? mix(vec3(0.24, 0.23, 0.22), vec3(0.42, 0.38, 0.33), h.x)
                                                         : mix(DIRT, MOSS, step(0.45, h.x))) *
           (0.7 + 0.6 * h.y) / PI * (sun * 0.7 * sunVisible(vP.xz, vP.y, -1) + amb);
-  if (LUNA && !water) col = vec3(dot(col, vec3(0.3, 0.6, 0.1))) * 0.55;
+  if (LUNA && !water) {
+    float g = dot(col, vec3(0.3, 0.6, 0.1));
+    col = PL.falls.w == 2 ? vec3(1.6, 2.0, 2.4) * g : PL.falls.w == 3 ? vec3(0.36, 0.32, 0.30) * g : vec3(g * 0.55);
+  }
   // red hot
   if (!water && fract(vKind) > 0.3 && fract(vKind) < 0.45) { col += vec3(9.0, 2.4, 0.35) * (0.5 + 0.8 * h.y); }
-  if (a < 0.01) discard;
+  if (a < 0.01) {
+    discard;
+    return;
+  }
   o = veiled(vec4(finish(col, vP), a));
 }

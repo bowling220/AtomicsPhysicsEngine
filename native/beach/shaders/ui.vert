@@ -8,6 +8,6 @@ layout(location = 1) out vec4 vC;
 void main() {
   vec4 a = pc.g.UIV.d[2 * gl_VertexIndex];
   vC = pc.g.UIV.d[2 * gl_VertexIndex + 1];
-  vT = a.zw * vec2(1024.0, 512.0);
+  vT = a.zw * vec2(2048.0, 1024.0);
   gl_Position = vec4(a.xy, 1.0, 1.0);
 }

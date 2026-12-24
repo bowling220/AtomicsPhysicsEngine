@@ -2,6 +2,8 @@
 #pragma once
 #include "vk_barrier.h"
 #include "dlss.h"
+#include "dx12.h"
+#include "gl.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -82,6 +84,7 @@ struct Device {
   bool canAsync = false;
   bool simStamps = false;  // it can write timestamps
   bool careful = false;  // the card has given up before (vk_flight.h): everything on one queue
+  bool simple = false;  // and once more after that: without the longest shaders, and so without trees
 
   bool coarse = false;  // can the card shade two pixels at once?
   bool faults = false;  // can it say which address went wrong? (VK_EXT_device_fault)
@@ -97,9 +100,9 @@ struct Device {
 
   void openDevice(HINSTANCE hi, HWND hw, bool validate) {
     Names dlssInstance, dlssDevice;
-    Dlss::wants(dlssInstance, dlssDevice);
-    checking = validate;
-    makeInstance(dlssInstance, validate);
+    if (realVulkan()) Dlss::wants(dlssInstance, dlssDevice);
+    checking = validate && realVulkan();
+    makeInstance(dlssInstance, checking);
     makeSurface(hi, hw);
     pickCard();
     pickSimQueue();
@@ -188,7 +191,11 @@ private:
       props = p;
       memp = mp;
     }
-    if (best < 0) die("No graphics card with Vulkan 1.3 found. A newer driver from NVIDIA, AMD or Intel may bring it.");
+    if (best < 0)
+      die(dx12::on     ? "No graphics card found that can do it."
+          : opengl::on ? "The graphics driver does not know OpenGL 4.6. A newer one may."
+
+                       : "No graphics card with Vulkan 1.3 found. A newer driver from NVIDIA, AMD or Intel may bring it.");
   }
 
   void pickSimQueue() {
@@ -247,7 +254,8 @@ private:
     f12.bufferDeviceAddress = f12.scalarBlockLayout = f12.hostQueryReset = f12.timelineSemaphore = VK_TRUE;
     f12.pNext = &f13;
     VkPhysicalDeviceFeatures f10{};
-    f10.shaderStorageImageExtendedFormats = f10.multiDrawIndirect = f10.drawIndirectFirstInstance = VK_TRUE;
+    f10.independentBlend = f10.shaderStorageImageExtendedFormats = f10.multiDrawIndirect = f10.drawIndirectFirstInstance =
+        VK_TRUE;
 
     const float priority[2] = { 1, 1 };
     const bool sameFamily = canAsync && simFamily == family;

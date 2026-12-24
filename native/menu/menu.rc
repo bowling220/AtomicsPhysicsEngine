@@ -1,3 +1,4 @@
+1 24 "app.manifest"
 1 10 "1.jpg"
 2 10 "2.jpg"
 3 10 "3.jpg"
@@ -7,3 +8,10 @@
 7 10 "7.jpg"
 8 10 "8.jpg"
 9 10 "9.jpg"
+31 10 "sandbox.jpg"
+32 10 "survival.jpg"
+#ifdef REAL_SOUNDS
+20 10 "../sound/real.pack"
+#endif
+DXIL 10 "../obj/dxil.pack"
+GLSPIRV 10 "../obj/gl.pack"

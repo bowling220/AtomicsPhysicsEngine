@@ -64,7 +64,13 @@ Sd load(ivec2 c) {
       o.q *= 1.0 - r;
     }
   }
-  if (PL.falls.z == 1) {
+  if (VOXEL) {
+    // the cubes stand whatever is dug away beside them. Only what has come loose lies as steep as it can
+    float r = smoothstep(0.03, 0.0, o.y - m.w);
+    o.stand = mix(o.stand, 200.0, r);
+    o.stir *= 1.0 - r;
+    o.q *= 1.0 - r;
+  } else if (PL.falls.z == 1) {
     float r = cragCell(c, o.y - m.w);
     o.stand = mix(o.stand, 60.0, r);
     o.stir *= 1.0 - r;

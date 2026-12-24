@@ -58,6 +58,7 @@ struct Globals {
   float gone[4];
   VkDeviceAddress GRS, FIR;  // grass, fire
   float boom[4], lens[4];  // light of a blast, depth of field
+  VkDeviceAddress GEAR, CAVE;  // things of the survival game, the cave you are in
 };
 
-static_assert(sizeof(Globals) == 2528);
+static_assert(sizeof(Globals) == 2544);

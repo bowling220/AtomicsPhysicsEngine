@@ -1,0 +1,32 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Keeps the columns of a voxel world round you on the card (voxmarch.glsl). k < 24: one level of one face, only the columns that
+// have come in since the last frame. k >= 32: of each 8 x 8 of them the highest, the highest
+// ground and the lowest thing that hangs over it.
+#include "common.glsl"
+#include "voxmarch.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+  ivec2 x = ivec2(gl_GlobalInvocationID.xy);
+  int n = int(pc.k & 31u), s = n >> 3, k = n & 7;
+  ivec4 now = PL.voxNow[n];
+  if (pc.k < 32u) {
+    ivec2 c = now.xy + ((x - now.xy) & 511), was = c - now.zw;
+    if (now.z >= 0 && all(greaterThanEqual(was, ivec2(0))) && all(lessThan(was, ivec2(VOXS)))) return;
+    int mid = (1 << k) >> 1;
+    voxStore().d[voxAt(s, k, c)] = voxPack(voxColumn(PL.falls.w, PL.voxI[s].z, (c.x << k) + mid, (c.y << k) + mid, k));
+    return;
+  }
+  if (x.x > 63 || x.y > 63) return;
+  uint top = 0u, ground = 0u, low = 65535u;
+  for (int j = 0; j < 8; j++)
+    for (int i = 0; i < 8; i++) {
+      uvec2 e = voxStore().d[voxAt(s, k, x * 8 + ivec2(i, j))];
+      ground = max(ground, e.x & 65535u);
+      if (e.y >> 16 == 0u) continue;
+      top = max(top, (e.y >> 16) * 2u);
+      low = min(low, (e.y & 65535u) * 2u);
+    }
+  voxStore().d[voxTopAt(s, k, x)] = uvec2(max(top, ground), ground | low << 16);
+}

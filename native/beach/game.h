@@ -1,6 +1,36 @@
 // struct Game: everything that is known about the game while it runs, with its small functions. The large ones are only named
 // here; the line above them says in which file they are. The order of the data is the order in which it is set up.
 
+// how a thing is turned, x y z w
+struct Quat {
+  float x = 0, y = 0, z = 0, w = 1;
+
+  // from where its three axes point
+  static Quat of(Vec3 X, Vec3 Y, Vec3 Z) {
+    const float t = X.x + Y.y + Z.z;
+    Quat q;
+    if (t > 0) {
+      const float s = 2 * std::sqrt(t + 1);
+      q = { (Y.z - Z.y) / s, (Z.x - X.z) / s, (X.y - Y.x) / s, s / 4 };
+    } else if (X.x > Y.y && X.x > Z.z) {
+      const float s = 2 * std::sqrt(std::max(1e-9f, 1 + X.x - Y.y - Z.z));
+      q = { s / 4, (Y.x + X.y) / s, (Z.x + X.z) / s, (Y.z - Z.y) / s };
+    } else if (Y.y > Z.z) {
+      const float s = 2 * std::sqrt(std::max(1e-9f, 1 + Y.y - X.x - Z.z));
+      q = { (Y.x + X.y) / s, s / 4, (Z.y + Y.z) / s, (Z.x - X.z) / s };
+    } else {
+      const float s = 2 * std::sqrt(std::max(1e-9f, 1 + Z.z - X.x - Y.y));
+      q = { (Z.x + X.z) / s, (Z.y + Y.z) / s, s / 4, (X.y - Y.x) / s };
+    }
+    return q;
+  }
+
+  Vec3 turn(Vec3 v) const {
+    const Vec3 a{ y * v.z - z * v.y + w * v.x, z * v.x - x * v.z + w * v.y, x * v.y - y * v.x + w * v.z };
+    return { v.x + 2 * (y * a.z - z * a.y), v.y + 2 * (z * a.x - x * a.z), v.z + 2 * (x * a.y - y * a.x) };
+  }
+};
+
 struct Game {
   Beach beach;
   float eyeWide = 0;
@@ -20,6 +50,7 @@ struct Game {
   int slot = 97;
   float spawn[4] = {}, spawnV[4] = {}, grab = 0;
   float seen[3] = {};
+  float focusAt = 0;  // m: what the lens is sharp on, for films; 0: on what you look at
   float discBest = -1.f;
   int discStatus = 0;
 
@@ -77,7 +108,7 @@ struct Game {
   void options(Globals& g);
 
   // what pulls at you: the number from the menu, less on the moon
-  float grav() const { return bubble ? 0.f : set_[Settings::GRAVITY] * (planet::body ? (float)planet::MOONG : 1.f); }
+  float grav() const { return bubble ? 0.f : set_[Settings::GRAVITY] * (float)planet::PULL[planet::body]; }
 
   // ---- weather. Each kind is a handful of numbers; what is now runs slowly after them. By itself it goes from one to the next
   // after a minute or more
@@ -110,7 +141,11 @@ struct Game {
   void weather(float dt);
 
   // metres per second
-  float windy() const { return planet::body || bubble ? 0.f : sky.wind * set_[Settings::WIND]; }
+  float windy() const {
+    return planet::voxel() && !bubble ? 4.5f * set_[Settings::WIND]
+           : planet::body || bubble   ? 0.f
+                                      : sky.wind * set_[Settings::WIND];
+  }
 
   // weather.inc
   void skyNumbers(Globals& g);
@@ -390,7 +425,7 @@ struct Game {
     int said = 0;
   };
 
-  Lost lost[2];
+  Lost lost[planet::BODIES];
   static constexpr float SPLIT = 1.6f;
   static constexpr float PULL_LATE = 1.3f;  // s until the sea feels it: gravity is as fast as light, over the way from our moon
   static constexpr int FALLING = 5;
@@ -399,7 +434,7 @@ struct Game {
   bool seaTold = false;
   double arrives = -1;
 
-  bool gone() const { return lost[1 - planet::body].on; }
+  bool gone() const { return lost[planet::partner()].on; }
 
   // powers.inc
   float offTarget() const;
@@ -473,6 +508,7 @@ struct Game {
 
   // menu.inc
   void menu(int W, int H);
+  bool recordPage(bool& changed);
   void showcase();
 
   float saidFilm = 0;  // seconds the news of a finished film stays
@@ -553,7 +589,21 @@ struct Game {
   planet::D3 standAt() const { return under() * (planet::R + eye.y + W.datum); }
 
   // from you to the middle of the other one
-  planet::D3 other() const { return moonWay() * (planet::body ? -planet::MOONWAY : planet::MOONWAY) - standAt(); }
+  planet::D3 other() const { return wayTo(planet::partner()); }
+
+  // where a body is, from the middle of the planet; the way from you to its middle
+  planet::D3 middle(int b) const {
+    if (b == 1) return moonWay() * planet::MOONWAY;
+    if (b == 0) return {};
+    const planet::D3 d = b == 2 ? planet::D3{ -0.62, 0.40, -0.55 } : planet::D3{ 0.70, 0.34, -0.48 };
+    return planet::unit(home[0] * d.x + home[1] * d.y + home[2] * d.z) * (b == 2 ? 3.0e6 : 3.8e6);
+  }
+
+  planet::D3 wayTo(int b) const { return middle(b) - middle(planet::body) - standAt(); }
+
+  // to one of the bodies, onto a place worth seeing
+  void travel(int b);
+  void travelPage();
 
   struct Frame3 {
     planet::D3 F, U, R, V;
@@ -594,6 +644,71 @@ struct Game {
   // charts.inc
   void startPlanet();
   void placeOn(planet::D3 n, planet::D3 look, double above);
+
+  // ---- the survival game (survival.h); null in the sandbox
+  Survival* surv = nullptr;
+  static inline Survival* clearedBy = nullptr;
+
+  // something you cannot walk through, or can stand on: a box, turned; x and z of c are its middle
+  struct Solid {
+    Vec3 c;
+    float sn, cs, hx, hz, low, high;
+  };
+
+  struct Near {  // a thing the formulas put near you
+    const Survival::Find* f;
+    Vec3 p;
+    Quat q;
+    float far_;
+    bool gone;
+  };
+
+  std::vector<Solid> solids;
+  std::vector<Vec3> trunks;
+  std::vector<Near> near_;
+  std::unordered_map<uint64_t, int> blows_;  // of the axe into a log
+  float caveGot[cave::ROCKS] = {}, roastFor = 0, caveBackYaw = 0;
+  Vec3 caveBack;
+  std::string prompt;
+  Survival::Piece ghost;
+  Survival::House ghostHouse;
+  float standingOn = -1e9f;  // the floor you were on
+  bool ghostOn = false, ghostNew = false, ghostFits = false;
+
+  // survival.inc
+  void mode(bool survival);
+  void startSurvival();
+  std::wstring survivalFile() const;
+  void saveSurvival();
+  Vec3 localOf(planet::D3 n, float y) const;
+  void poseOf(const Survival::Find& f, Vec3& p, Quat& q) const;
+  bool blocked(Vec3 a, Vec3 b, Vec3& at, int& what);
+  float standing(float x, float z, float foot) const;
+  void bump();
+  void pieceAt(const Survival::House& h, const Survival::Piece& p, Vec3& at, float& turn) const;
+  Survival::Piece snapped(int shape, Survival::House& house, bool& fresh, bool& fits, const char*& why);
+
+  // survival_play.inc
+  void gain(int item, int n);
+  void hurt(float much, const char* why);
+  void lookRound();
+  void flyBirds(float dt);
+  void swimFish(float dt);
+  void flyThings(float dt);
+  void enterCave(uint64_t id, Vec3 mouth, Vec3 outward);
+  void leaveCave();
+  void prepareCave();
+  void caveOn(float dt);
+  void strike();
+  bool reachFor(bool doIt, std::string& words);
+  void drinkUp();
+  void craft(int i);
+  void survive(float dt, const Input& mine);
+  void stage(Globals& g);
+  void survivalWords(int w, int h);
+  void craftPage();
+
+  // charts.inc
   void closeWindow();
 
   // moving.inc
@@ -624,6 +739,7 @@ struct Game {
   bool sandboxPlace();
 
   // frame.inc
+  void packPart(Globals& g);
   void picturePart(Globals& g, double dt);
   Vec3 planetSun(Vec3 s) const;
   void hear();

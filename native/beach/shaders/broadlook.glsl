@@ -395,6 +395,7 @@ vec4 broadLit() {
   if (vL.x == 0 && up < 1.2) v *= mix(1.0, woodShade(vP.xz), smoothstep(1.2, 0.2, up));
   if (vL.x == 0) v *= smoothstep(-0.10, 0.12, dot(normalize(vN), S));  // the walls of fissures do not catch it round the corner
   v *= reliefSun;
+  packSeen(N, v, vL.x == 0 ? 0.0 : 1.0);
   vec3 sunC = sunlight(), amb = ambient() * lit.y;
   float wrap = vL.x == 0 ? max(d, 0.0) : clamp((d + 0.30) / 1.30, 0.0, 1.0);
   vec3 ground = flatColour(vec3(0.2, 0.0, 0.7)) * (sunC * max(S.y, 0.0) * 0.6 * lit.x + amb) * 0.5 * max(0.0, 0.5 - 0.5 * N.y);

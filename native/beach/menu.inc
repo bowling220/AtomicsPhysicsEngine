@@ -37,8 +37,8 @@ void Game::setMenu(bool on) {
     POINT p;
     GetCursorPos(&p);
     ScreenToClient(hwnd, &p);
-    ui.mx = p.x - ctx.boxX;
-    ui.my = p.y - ctx.boxY;
+    ui.px = p.x - ctx.boxX;
+    ui.py = p.y - ctx.boxY;
   } else {
     give();
     set_.save();
@@ -47,7 +47,8 @@ void Game::setMenu(bool on) {
 }
 
 void Game::options(Globals& g) {
-  const Settings& s = set_;
+  Settings s = set_;
+  if (planet::wild && !cine) s.soften();
   using S = Settings;
   const float steps = std::max(1.f, s[S::SHADOWS]), reach = s[S::GRASS];
   const float o[8][4] = { { grav(), s[S::SLOPE], s[S::DUST], s[S::THROW] },
@@ -59,7 +60,18 @@ void Game::options(Globals& g) {
                           { blastAt.x, blastAt.y, blastAt.z, blast },
                           { s[S::CONTRAST], s[S::COLOUR], s[S::WARM], s[S::VIGNETTE] } };
   memcpy(g.opt, o, sizeof o);
+  if (planet::wild) {  // the survival game: damp air, light in shafts, colours of an overcast wood. The horizon is close
+    g.opt[2][2] *= 1.7f;
+    g.opt[3][0] *= 2.6f;
+    g.opt[3][1] = std::min(g.opt[3][1] + 0.35f, 2.6f);
+    g.opt[4][2] = std::min(g.opt[4][2], 330.f);
+    g.opt[7][0] *= 1.05f;
+    g.opt[7][1] *= 0.80f;
+    g.opt[7][2] -= 0.10f;
+    g.opt[7][3] = std::min(1.f, g.opt[7][3] + 0.35f);
+  }
   g.lens[0] = 0.014f * s[S::FOCUS];
+  g.lens[1] = focusAt;
   g.opt[8][2] = waveHigh;
   g.opt[8][3] = s[S::CLOUDS];
   blast = 0;
@@ -78,7 +90,7 @@ void Game::options(Globals& g) {
   skyNumbers(g);
   beach.SEG = (int)s[S::MESH];
   beach.maxSteps = (int)s[S::STEPS];
-  beach.treesTo = s[S::TREES];
+  beach.treesTo = g.opt[4][2];
   beach.grassGroups = (int)std::ceil(reach / 0.28f / 4);
   beach.bushGroups = (int)std::ceil(s[S::BUSHES] / 0.8f / 4);
 }
@@ -104,106 +116,123 @@ void Game::menu(int W, int H) {
   using S = Settings;
   Settings& s = set_;
   const Settings was = s;
-  const int w = std::min(700, W - 16), h = std::min(21 * (ui.lineH + 7) + 34, H - 16), x = 8, y = std::max(8, (H - h) / 2),
-            rail = 150;
-  ui.panel(x, y, w, h);
-  ui.rect((float)x + rail, (float)y + 14, 1, h - 28.f, UI::LINE.r, UI::LINE.g, UI::LINE.b);
-  bool changed = false;
-  ui.text(x + 16.f, y + 13.f, "SETTINGS", 0.95f, 0.97f, 0.99f, 1, 1.2f, 1);
-  ui.divider(x + 16.f, y + 43.f, rail - 32.f);
-  for (int p = 0; p < S::PAGES; p++) {
-    ui.cx = x + 14;
-    ui.cy = y + 58 + p * (ui.lineH + 11);
-    if (ui.button(S::PAGE[p], p == menuPage, rail - 28)) menuPage = p;
+  const int edge = std::clamp(H / 26, 10, 36);
+  const UI::Page p{ edge, edge, std::min(W - 2 * edge, 960), std::min(H - 2 * edge, 880) };
+  static constexpr int PLAY[] = { S::POWERPAGE, S::SHOWCASE, S::WORLDPAGE, S::RECORDPAGE },
+                       WILD[] = { S::POWERPAGE, S::RECORDPAGE }, SET[] = { S::PICTURE, S::PACKPAGE,    S::DETAIL,  S::DISTANCE,
+                                                                           S::LOOK,    S::WEATHERPAGE, S::PHYSICS, S::CONTROLS };
+  auto name = [&](int k) { return surv && k == S::POWERPAGE ? "Make things" : S::PAGE[k]; };
+  static int lastPage = -1;
+  if (lastPage != menuPage) {
+    lastPage = menuPage;
+    menuScroll = 0;
   }
-  ui.cx = x + 14;
-  ui.cy = y + h - 2 * (ui.lineH + 11) - 10;
-  if (ui.button("Main menu", false, rail - 28)) {
-    setMenu(false);
-    capture(false);
-    wantMenu = true;
-    return;
-  }
-  ui.cx = x + 14;
-  ui.cy = y + h - (ui.lineH + 11) - 10;
-  if (ui.button("Resume (Esc)", true, rail - 28)) {
-    setMenu(false);
-    return;
-  }
-  ui.panelX = x + rail + 4;
-  ui.cx = ui.cx0();
-  ui.cw = w - rail - 36;
-  ui.cy = y + 16;
-  ui.labelW = 214;
-  changed |= levelRow(ui, s);
+  ui.pageBegin(p, name(menuPage), menuScroll);
+  char t[300];
   const int l = s.level();
-  ui.labelf("%s   %u x %u shown at %u x %u   %.0f fps   card %.1f ms", l < 0 ? "Your own mixture" : S::LEVEL[l], ctx.low.width,
-            ctx.low.height, ctx.size.width, ctx.size.height, fps, ctx.ms[0] + ctx.ms[1] + ctx.ms[2] + ctx.ms[3] + ctx.ms[4]);
-  ui.cy += 6;
-  if (menuPage == S::PICTURE) ui.label(scan.words().c_str());
-  changed |= settingsRows(ui, s, menuPage, beach.N,
-                          ctx.dlss.ready ? "DLSS by NVIDIA. Native is DLAA; it draws no larger than the window."
-                                         : ("No DLSS: " + ctx.dlss.why + ". Using the first kind.").c_str());
-  if (menuPage == S::RECORDPAGE) {
-    int q = (int)s[S::RECRATE], z = (int)s[S::RECSIZE];
-    static const std::vector<std::string> rates{ "24", "30", "60", "120" },
-        sizes(Recorder::SIZE, Recorder::SIZE + Recorder::SIZES);
-    if (ui.choice("Frames a second", q, rates)) {
-      s.v[S::RECRATE] = (float)q;
-      changed = true;
-    }
-    if (ui.choice("Size of the film", z, sizes)) {
-      s.v[S::RECSIZE] = (float)z;
-      changed = true;
-    }
-    {
-      int at = filmPlace.now_();
-      if (ui.dropdown("Save to", at, filmPlace.names, filmPlace.open) && !testing) {
-        filmPlace.pick(hwnd, at);
-        ui.mDown = ui.mPressed = ui.mReleased = false;
-      }
-      ui.labelf("  %s   %.0f GB free", FilmPlace::shown(filmPlace.at).c_str(), filmPlace.freeGB);
-    }
-    ui.cy += 6;
-    if (ui.button(filmer.busy ? "Finishing the last film..." : "RECORD (F9)", true, 230) && !filmer.busy) {
-      setMenu(false);
-      filmAsked = true;
-      return;
-    }
-    if (ui.button("Open the folder", false, 150)) {
-      const std::wstring& d = filmPlace.at;
-      CreateDirectoryW(d.c_str(), nullptr);
-      ShellExecuteW(nullptr, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    }
-    ui.newline();
-    ui.label("The game slows down while it records, and waits for every picture.");
-    ui.label("The film plays at full speed and never stutters. F9 or Esc stops.");
-    ui.label("You hear nothing meanwhile: the sound is in the film.");
-    if (const std::string t = filmer.said(); !t.empty()) {
-      ui.cy += 4;
-      ui.label(t.c_str());
-    }
+  snprintf(t, sizeof t,
+           "%s quality, drawn at %u x %u, shown at %u x %u. %.0f frames a second, the card works %.1f ms on each. %s",
+           l < 0 ? "Your own" : S::LEVEL[l], ctx.low.width, ctx.low.height, ctx.size.width, ctx.size.height, fps,
+           ctx.ms[0] + ctx.ms[1] + ctx.ms[2] + ctx.ms[3] + ctx.ms[4], scan.card.empty() ? "" : scan.words().c_str());
+  bool changed = false;
+  if (menuPage == S::LOOK) {
+    ui.labelW = 236;
+    ui.rowH = 40;
+    ui.cw -= 30;
+    const int y = ui.cy;
+    changed = ui.sliderF("Time of day", sunAngle, 0.f, 6.28f);
+    ui.cw += 30;
+    if (ui.over(ui.cx - 10.f, (float)y, ui.cw + 20.f, 40)) ui.tip = "Moves the sun round the sky: morning, noon, evening, night.";
   }
-  if (menuPage == S::LOOK) changed |= ui.sliderF("Time of day", sunAngle, 0.f, 6.28f);
-  if (menuPage == S::WEATHERPAGE) {
-    ui.labelf("Now: %s, wind %.0f m/s", S::SKIES[kind], windy());
-    ui.label("K goes to the next kind of weather while you play.");
-  }
+  if (menuPage == S::PACKPAGE) shaderpack::page(ui, realVulkan());
+  else
+    changed |= settingsRows(ui, s, menuPage, beach.N,
+                           ctx.dlss.ready ? "DLSS by NVIDIA. Native is DLAA; it draws no larger than the window."
+                                          : ("No DLSS: " + ctx.dlss.why + ". Using the first kind.").c_str());
+  if (menuPage == S::RECORDPAGE && recordPage(changed)) return;
+  if (menuPage == S::WEATHERPAGE)
+    ui.labelf("Now: %s, wind %.0f m/s. K goes to the next kind while you play.", S::SKIES[kind], windy());
   if (menuPage == S::SHOWCASE) showcase();
-  else if (menuPage == S::POWERPAGE) powerPage();
-  else if (menuPage != S::DISTANCE) {
-    ui.cy += 4;
-    if (ui.button("Put this page back to normal", false)) {
-      s.normal((S::Page)menuPage);
-      changed = true;
+  else if (menuPage == S::POWERPAGE) surv ? craftPage() : powerPage();
+  else if (menuPage == S::WORLDPAGE) travelPage();
+  if (!menuOpen) return;
+  ui.pageEnd(p, menuScroll, t);
+
+  // the rail: what to do, the settings, and the ways out
+  const int nPlay = surv ? (int)std::size(WILD) : (int)std::size(PLAY), n = nPlay + (int)std::size(SET);
+  const int tall = std::clamp((p.h - 156) / n - 2, 24, 40);
+  auto tabs = [&](const int* k, int many) {
+    for (int i = 0; i < many; i++) {
+      ui.cx = p.x + 14;
+      if (ui.tab(name(k[i]), surv && k[i] == S::POWERPAGE ? UI::HAMMER : pageSign<UI>(k[i]), k[i] == menuPage, p.rail - 28, tall))
+        menuPage = k[i];
     }
-  }
-  ui.labelW = 130;
+  };
+  ui.cy = p.y + 18;
+  tabs(surv ? WILD : PLAY, nPlay);
+  ui.rect(p.x + 24.f, ui.cy + 6.f, p.rail - 48.f, 1, UI::LINE);
+  ui.cy += 14;
+  tabs(SET, (int)std::size(SET));
+  ui.cx = p.x + 14;
+  ui.cy = p.y + p.h - 100;
+  const bool resume = ui.button("Resume (Esc)", true, p.rail - 28, 40);
+  ui.cx = p.x + 14;
+  ui.cy = p.y + p.h - 54;
+  const bool leave = ui.button("Main menu", false, p.rail - 28, 40);
   if (changed) {
     follow(was);
     s.dirty = true;
     give();
   }
+  if (resume || leave) setMenu(false);
+  if (leave) {
+    capture(false);
+    wantMenu = true;
+  }
+}
+
+// what is on the page beside the numbers. True: the menu is closed and the recording begins
+bool Game::recordPage(bool& changed) {
+  using S = Settings;
+  Settings& s = set_;
+  ui.labelW = 236;
+  ui.rowH = 40;
+  int q = (int)s[S::RECRATE], z = (int)s[S::RECSIZE];
+  static const std::vector<std::string> rates{ "24", "30", "60", "120" }, sizes(Recorder::SIZE, Recorder::SIZE + Recorder::SIZES);
+  if (ui.choice("Frames a second", q, rates)) {
+    s.v[S::RECRATE] = (float)q;
+    changed = true;
+  }
+  if (ui.choice("Size of the film", z, sizes)) {
+    s.v[S::RECSIZE] = (float)z;
+    changed = true;
+  }
+  int at = filmPlace.now_();
+  if (ui.dropdown("Save to", at, filmPlace.names, filmPlace.open) && !testing) {
+    filmPlace.pick(hwnd, at);
+    ui.mDown = ui.mPressed = ui.mReleased = false;
+  }
+  ui.labelW = 130;
+  ui.rowH = 28;
+  ui.labelf("%s, %.0f GB free", FilmPlace::shown(filmPlace.at).c_str(), filmPlace.freeGB);
+  ui.cy += 10;
+  if (ui.button(filmer.busy ? "Finishing the last film" : "Record (F9)", true, 230, 44, UI::FILM) && !filmer.busy) {
+    setMenu(false);
+    filmAsked = true;
+    return true;
+  }
+  if (ui.button("Open the folder", false, 226, 44, UI::FOLDER)) {
+    const std::wstring& d = filmPlace.at;
+    CreateDirectoryW(d.c_str(), nullptr);
+    ShellExecuteW(nullptr, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+  }
+  ui.cx = ui.cx0();
+  ui.cy += 58;
+  ui.words(
+      "The game slows down while it records and waits for every picture. The film plays at full speed and never stutters. "
+      "You hear nothing meanwhile: the sound is in the film. F9 or Esc stops.");
+  if (const std::string t = filmer.said(); !t.empty()) ui.words(t.c_str(), UI::ACCENT);
+  return false;
 }
 
 void Game::showcase() {
@@ -211,55 +240,49 @@ void Game::showcase() {
     ui.label("Come down to the ground first.");
     return;
   }
-  ui.label("These happen at the spot you look at.");
+  ui.words("These happen at the spot you look at.");
+  ui.cy += 6;
   auto go = [&](const char* n, int what) {
-    if (ui.button(n, true, 168)) {
+    if (ui.button(n, false, 200, 40)) {
       setMenu(false);
       show(what);
     }
   };
-  go("Row of blasts", BLASTS);
-  go("Giant wave", TIDE);
-  ui.newline();
-  go("Crate tower", TOWER);
-  go("Crate wall", WALL);
-  ui.newline();
-  go("Rain of rocks", ROCKRAIN);
-  go("Rain of balls", BALLRAIN);
-  ui.newline();
-  go("Clear it all away", CLEARALL);
-  ui.newline();
+
+  const struct {
+    const char* n;
+    int what;
+  } A[] = { { "Row of blasts", BLASTS },      { "Giant wave", TIDE },        { "Crate tower", TOWER },
+            { "Crate wall", WALL },           { "Rain of rocks", ROCKRAIN }, { "Rain of balls", BALLRAIN },
+            { "Clear it all away", CLEARALL } };
+
+  for (auto& a : A) {
+    if (ui.cx + 200 > ui.cx0() + ui.cw) {
+      ui.cx = ui.cx0();
+      ui.cy += 48;
+    }
+    go(a.n, a.what);
+    if (!menuOpen) return;
+  }
+  ui.cx = ui.cx0();
+  ui.cy += 52;
   Settings& s = set_;
   bool c = false;
-  ui.label("Time:");
-
-  const struct {
-    const char* n;
-    float v;
-  } T[] = { { "Normal", 1 }, { "Slow", 0.25f }, { "Very slow", 0.08f } };
-
-  for (auto& t : T)
-    if (ui.button(t.n, std::fabs(speedOfTime - t.v) < 0.01f, 96)) {
-      s.v[Settings::SPEED] = t.v;
+  static constexpr const char *T[] = { "Normal", "Slow", "Very slow" }, *GN[] = { "Earth", "Moon", "None" };
+  static constexpr float TV[] = { 1, 0.25f, 0.08f }, GV[] = { 9.81f, 1.62f, 0 };
+  auto pick = [&](const char* title, const char* const* names, const float* values, int id) {
+    ui.heading(title);
+    int now = -1;
+    for (int k = 0; k < 3; k++)
+      if (std::fabs(s[id] - values[k]) < 0.02f) now = k;
+    if (const int k = ui.segments(names, 3, now); k >= 0) {
+      s.v[id] = values[k];
       c = true;
     }
-  ui.newline();
-  ui.label("Gravity:");
-
-  const struct {
-    const char* n;
-    float v;
-  } Gv[] = { { "Earth", 9.81f }, { "Moon", 1.62f }, { "None", 0 } };
-
-  for (auto& t : Gv)
-    if (ui.button(t.n, std::fabs(s[Settings::GRAVITY] - t.v) < 0.02f, 96)) {
-      s.v[Settings::GRAVITY] = t.v;
-      c = true;
-    }
-  ui.newline();
-  ui.sliderF("Blast strength", s.v[Settings::BLAST], 0.2f, 3);
-  ui.label("H blast   B ball   C crate   R rock   G wave");
-  ui.label("Alt with a clump in your hand: pull it out long");
+  };
+  pick("Time", T, TV, Settings::SPEED);
+  pick("Gravity", GN, GV, Settings::GRAVITY);
+  ui.words("H blast, B ball, C crate, R rock, G wave. Alt with a clump in your hand pulls it out long.");
   if (c) {
     s.dirty = true;
     give();

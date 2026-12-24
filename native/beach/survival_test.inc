@@ -1,0 +1,609 @@
+// --beach-shot terrain survival [part ...]: the survival planet and what you do there. Writes docs\terrain.txt and
+// docs\survival_<n>.png. Included by beachmap.cpp.
+std::string testSurvival(void (*pump)()) {
+  using planet::D3;
+  std::string log;
+  char b[400];
+  Game& G = *game;
+  G.hint = -1;
+  set_.file.clear();
+  set_.preset(3);
+  set_.v[Settings::WEATHER] = 1;
+  G.give();
+  auto note = [&](auto... a) {
+    snprintf(b, sizeof b, a...);
+    log += b;
+  };
+  auto say = [&](const char* what, bool good) { note("%-60s %s\n", what, good ? "ok" : "FAILED"); };
+  auto run = [&](int n) {
+    for (int i = 0; i < n; i++) {
+      pump();
+      G.control(1 / 60.f);
+      G.frame(1 / 60.0);
+    }
+  };
+  auto pic = [&](const std::wstring& n) {
+    G.shot = docs + L"\\survival_" + n + L".png";
+    run(1);
+  };
+  auto speed = [&](const char* n) {
+    vkDeviceWaitIdle(ctx.dev);
+    const double t0 = now();
+    run(60);
+    vkDeviceWaitIdle(ctx.dev);
+    const double ms = (now() - t0) * 1000 / 60;
+    note("  %-28s %5.1f ms a frame, %.0f fps | gpu before %.1f steps %.1f after %.1f draw %.1f picture %.1f\n", n, ms, 1000 / ms,
+         ctx.ms[0], ctx.ms[1], ctx.ms[2], ctx.ms[3], ctx.ms[4]);
+  };
+  auto passes = [&] {
+    auto& B = G.beach;
+    B.profile = true;
+    run(60);
+    const std::pair<VkPipeline, const char*> N[] = {
+      { B.tiles, "tiles" }, { B.treeC, "trees" }, { B.lit, "land light" }, { B.shadow, "shadow" }, { B.water, "water" },
+      { B.sand, "sand" },   { B.foam, "foam" },   { B.derive, "derive" },  { B.grass, "grass" },   { B.sky_, "sky" },
+      { B.body, "body" },   { B.splat, "splat" }, { B.splash, "splash" },  { B.part, "part" },     { B.fire, "fire" },
+      { B.page, "page" },   { B.cover, "cover" }, { B.rings, "rings" },    { B.voxC, "columns" }
+    };
+    std::map<std::string, double> sum;
+    for (size_t i = 0; i < B.names.size(); i++) {
+      const char* n = "other";
+      for (auto& q : N)
+        if (q.first == B.names[i]) n = q.second;
+      sum[n] += ctx.ms[i];
+    }
+    const size_t m = B.names.size();
+    static const char* const D[] = { "draw bodies", "draw plants", "draw land and water", "draw sky", "draw particles" };
+    for (int i = 0; i < 5; i++) sum[D[i]] = ctx.ms[m + i];
+    log += "   ";
+    for (auto& [n, ms] : sum)
+      if (ms > 0.05) note(" %s %.2f,", n.c_str(), ms);
+    log += "\n";
+    B.profile = false;
+    run(5);
+  };
+  const double t0_ = now();
+  G.mode(true);
+  run(90);
+  note("  ready after %.0f s\n", now() - t0_);
+  say("on the small planet", planet::wild && planet::R == planet::RWILD);
+
+  if (wcsstr(GetCommandLineW(), L" land")) {
+    // the processor's ground against the card's, in the window
+    const auto S = ctx.read(G.beach.S[G.beach.s]);
+    const auto& p = G.beach.pg;
+    double worst = 0, sum = 0;
+    int n = 0;
+    for (int i = 0; i < 4000; i++) {
+      const int x = p.win[0] + rand() % 768, z = p.win[1] + rand() % 768;
+      const float* c = S.data() + 4 * ((size_t)((x % 768 + 768) % 768) + 768 * (size_t)((z % 768 + 768) % 768));
+      const double card = c[0] - p.sea, here = planet::height(G.W.chart.dir((x + 0.5) * 0.05, (z + 0.5) * 0.05));
+      if (here < -7) continue;
+      worst = std::max(worst, std::fabs(card - here));
+      sum += std::fabs(card - here);
+      n++;
+    }
+    note("  ground, card against processor: %.4f m on average, %.3f m at worst, of %d\n", sum / std::max(n, 1), worst, n);
+    say("both know the same ground", n > 0 && sum / n < 0.03);
+    int land = 0, marsh = 0, river = 0, woods = 0, high = 0, pools = 0;
+    double top = 0;
+    for (int i = 0; i < 20000; i++) {
+      const double y = 2 * ((i + 0.5) / 20000 - 0.5), r = std::sqrt(1 - y * y), a = i * 2.399963;
+      const D3 q{ r * std::cos(a), y, r * std::sin(a) };
+      const double h = planet::height(q, true), w = planet::swamp(q, 99);
+      top = std::max(top, h);
+      land += h > 0;
+      marsh += h > 0 && w > 0.5;
+      pools += h < 0 && h > -2.5 && w > 0.5;
+      river += h < 0 && h > -2 && planet::riverGate(q) > 0.5 && w < 0.1;
+      woods += h > 0 && planet::Wood::density(q, h) > 0.2;
+      high += h > 30;
+    }
+    note("  land %.0f %%, woods %.0f, swamp %.1f, pools %.1f, shallow water %.1f, over 30 m %.1f, highest %.0f m\n", land / 200.0,
+         woods / 200.0, marsh / 200.0, pools / 200.0, river / 200.0, high / 200.0, top);
+    pic(L"1_start");
+    speed("in the woods");
+    passes();
+    G.yaw += 2.1f;
+    run(40);
+    pic(L"2_start");
+    // the best place of a kind
+    auto go = [&](const wchar_t* name, auto good, double up, float tilt) {
+      double best = -1e9;
+      D3 at = G.home[1];
+      for (int i = 0; i < 12000; i++) {
+        const double y = 1.4 * ((i + 0.5) / 12000 - 0.5), r = std::sqrt(1 - y * y), a = i * 2.399963;
+        const D3 q{ r * std::cos(a), y, r * std::sin(a) };
+        const double s = good(q);
+        if (s > best) {
+          best = s;
+          at = q;
+        }
+      }
+      const D3 h = std::fabs(at.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 };
+      G.placeOn(at, planet::unit(h - at * planet::dot(h, at)), up);
+      G.fly = up > 3;
+      G.pitch = tilt;
+      run(80);
+      pic(name);
+      speed("there");
+      G.fly || (passes(), true);
+    };
+    go(
+        L"3_swamp",
+        [](D3 q) {
+          const double h = planet::height(q, true);
+          return h > 0.15 && h < 0.7 ? planet::swamp(q, 99) - 4 * std::fabs(planet::noise(25, q) - 0.55) : -9;
+        },
+        1.7, -0.08f);
+    go(L"4_ridge", [](D3 q) { return planet::height(q, true); }, 1.7, -0.12f);
+    go(L"5_above", [&](D3 q) { return planet::dot(q, G.home[1]); }, 60, -0.45f);
+    go(
+        L"6_coast",
+        [](D3 q) {
+          const double h = planet::height(q, true);
+          return h > 0.8 && h < 1.6
+                     ? 1 - planet::riverGate(q) - planet::swamp(q, 99) - planet::clime(q).cold - 3 * planet::grade(q)
+                     : -9;
+        },
+        1.7, -0.06f);
+  }
+
+  if (wcsstr(GetCommandLineW(), L" owner")) {  // everything at the end of its scale, as somebody may well have it
+    set_.preset(5);
+    set_.v[Settings::FOV] = 90;
+    G.give();
+    for (bool on : { false, true }) {
+      Settings::soft = on;
+      run(60);
+      speed(on ? "Max, kept light" : "Max as in the sandbox");
+      pic(on ? L"o2" : L"o1");
+      if (wcsstr(GetCommandLineW(), L" auto")) note("  render scale %.2f\n", wildPicture.now);
+    }
+    G.yaw += 1.6f;
+    run(200);
+    speed("the same, another way");
+    if (wcsstr(GetCommandLineW(), L" auto")) note("  render scale %.2f\n", wildPicture.now);
+  }
+  if (wcsstr(GetCommandLineW(), L" cost")) {
+    // what the plants and the things cost, here and at the nearest camp
+    run(60);
+    for (float turn : { 0.f, 1.6f, 1.6f }) {
+      G.yaw += turn;
+      run(30);
+      pic(L"q" + std::to_wstring(int(turn * 10) + (G.yaw > 3)));
+      note("  -- %d things drawn\n", (int)G.beach.things);
+      for (uint32_t k : { ~0u, ~2u, ~1u }) {
+        G.beach.only = k;
+        speed(k == ~0u ? "all" : k == ~2u ? "without things" : "without trees");
+        passes();
+      }
+      G.beach.only = ~0u;
+      set_.v[Settings::SCALE] = 0.4f;
+      run(30);
+      speed("a quarter of the pixels");
+      passes();
+      set_.v[Settings::SCALE] = 0.77f;
+      run(30);
+      const auto d = ctx.read(G.beach.TDR);
+      const uint32_t* u = (const uint32_t*)d.data();
+      note("  trees and plants:");
+      uint64_t tri = 0;
+      for (int i = 0; i < 120; i++)
+        if (u[5 * i + 1]) {
+          tri += (uint64_t)u[5 * i] * u[5 * i + 1] / 3;
+          note(" %d:%ux%u", i, u[5 * i + 1], u[5 * i] / 3);
+        }
+      note("\n  %.2f million triangles\n", tri / 1e6);
+    }
+  }
+  if (wcsstr(GetCommandLineW(), L" play")) {
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    auto press = [&](int k) {
+      in.hit[k] = true;
+      run(1);
+    };
+    auto near_ = [&](int shape) -> const Game::Near* {
+      const Game::Near* q = nullptr;
+      for (auto& o : G.near_)
+        if (o.f->shape == shape && (!q || o.far_ < q->far_)) q = &o;
+      return q;
+    };
+    auto look = [&](Vec3 at, float back = 1.5f, float side = 0) {  // stand beside it and look at it
+      G.eye.x = at.x - back;
+      G.eye.z = at.z + side;
+      G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+      run(12);
+      G.lookAt(G.eye, at);
+      run(2);
+    };
+    run(60);
+    int kinds[40] = {};
+    for (auto& o : G.near_) kinds[std::clamp(o.f->shape, 0, 39)]++;
+    note("  near you: %d things: sticks %d, ferns %d, logs %d, stumps %d, stones %d, flint %d, reeds %d; birds %d, fish %d\n",
+         (int)G.near_.size(), kinds[Sv::S_STICK], kinds[Sv::S_FERN], kinds[Sv::S_LOG], kinds[Sv::S_STUMP], kinds[Sv::S_ROCK],
+         kinds[Sv::S_FLINT], kinds[Sv::S_REEDS], (int)s.birds.size(), (int)s.fish.size());
+    say("there is something to gather", kinds[Sv::S_STICK] > 0 && G.near_.size() > 20);
+    if (auto o = near_(Sv::S_STICK)) {
+      const Vec3 at = o->p;
+      look(at);
+      pic(L"p1_stick");
+      const int had = s.have[Sv::STICK];
+      press('E');
+      say("E takes the stick", s.have[Sv::STICK] == had + 1);
+    }
+    const bool short_ = wcsstr(GetCommandLineW(), L" quick");  // the tools are given
+    // carving
+    for (int i = 0; i < Sv::KNIFE; i++) s.have[i] = 60;
+    auto make = [&](int item) {
+      const int had = s.have[item];
+      for (int i = 0; i < Sv::RECIPES; i++)
+        if (Sv::BOOK[i].makes == item) {
+          G.craft(i);
+          break;
+        }
+      if (item == Sv::SPEAR && s.making >= 0) {
+        in.left = true;
+        int shot = 0;
+        for (int i = 0; i < 700 && s.making >= 0; i++) {
+          const float a = s.makeT / Sv::STROKE;
+          in.left = true;
+          if (shot < 4 && a > (shot == 0 ? 2.75f : shot == 1 ? 7.8f : shot == 2 ? 12.7f : 17.6f))
+            pic(L"k" + std::to_wstring(++shot));
+          run(1);
+        }
+        in.left = false;
+        note("  %d shavings on the ground\n", (int)s.chips.size());
+        const float p0 = G.pitch;
+        G.pitch = -1.25f;
+        run(90);
+        pic(L"k5");
+        G.pitch = p0;
+      } else
+        for (int i = 0; i < 800 && s.making >= 0; i++) {
+          in.left = true;
+          run(1);
+        }
+      in.left = false;
+      run(2);
+      return s.have[item] > had;
+    };
+    say("no spear without a knife", !make(Sv::SPEAR));
+    say("a knife", make(Sv::KNIFE));
+    if (wcsstr(GetCommandLineW(), L" carve")) {
+      make(Sv::SPEAR);
+      return log;
+    }
+    bool all = true;
+    if (short_)
+      for (int i = Sv::KNIFE; i < Sv::ITEMS; i++) s.have[i] = i == Sv::ARROW ? 40 : 1;
+    else
+      for (int i : { Sv::SPEAR, Sv::AXE, Sv::PICK, Sv::BOW, Sv::ARROW, Sv::TORCH, Sv::ROD }) all = make(i) && all;
+    say("spear, axe, pickaxe, bow, arrows, torch, rod", all);
+    // the bow: at a bird that sits
+    G.placeOn(G.home[1], G.home[0], 1.7);
+    run(20);
+    s.birds.clear();
+    Sv::Bird b_;
+    b_.shape = Sv::S_CROW;
+    b_.does = Sv::Bird::SITS;
+    b_.t = 100;
+    G.pitch = 0;
+    const Vec3 d0 = G.fwd();
+    b_.p = { G.eye.x + d0.x * 11, 0, G.eye.z + d0.z * 11 };
+    b_.p.y = G.groundAt(b_.p.x, b_.p.z) + 0.15f;
+    note("  a bird %.1f m away\n", std::hypot(b_.p.x - G.eye.x, b_.p.z - G.eye.z));
+    b_.seed = 77;
+    s.birds.push_back(b_);
+    s.birdIn = 100;
+    s.hand = Sv::BOW;
+    G.lookAt(G.eye, { b_.p.x, b_.p.y + 0.25f, b_.p.z });
+    in.left = true;
+    for (int i = 0; i < 70; i++) {
+      in.left = true;
+      run(1);
+    }
+    in.left = true;
+    pic(L"p3_bow");
+    note("  the bird: %.1f m away, does %d, %d solids, %d trunks\n",
+         std::hypot(s.birds[0].p.x - G.eye.x, s.birds[0].p.z - G.eye.z), (int)s.birds[0].does, (int)G.solids.size(),
+         (int)G.trunks.size());
+    in.left = false;
+    const int arrows = s.have[Sv::ARROW];
+    run(1);
+    say("the arrow is off", s.shots.size() == 1 && s.have[Sv::ARROW] == arrows - 1);
+    run(120);
+    if (!s.shots.empty())
+      note("  the arrow: stuck %d, %.1f m away, %.2f over the ground; bird does %d\n", s.shots[0].stuck,
+           std::hypot(s.shots[0].p.x - G.eye.x, s.shots[0].p.z - G.eye.z),
+           s.shots[0].p.y - G.groundAt(s.shots[0].p.x, s.shots[0].p.z), (int)s.birds[0].does);
+    say("the bird is hit", !s.birds.empty() && s.birds[0].does >= Sv::Bird::FALLS);
+    if (!s.birds.empty()) {
+      const Vec3 at = s.birds[0].p;
+      look(at);
+      pic(L"p4_bird");
+      const int had = s.have[Sv::MEAT];
+      press('E');
+      press('E');
+      press('E');
+      say("meat and feathers from it", s.have[Sv::MEAT] > had);
+    }
+    // each thing in the hand
+    G.placeOn(G.home[1], G.home[0], 1.7);
+    G.pitch = -0.1f;
+    run(20);
+    int k = 0;
+    for (int i : { Sv::KNIFE, Sv::SPEAR, Sv::AXE, Sv::PICK, Sv::TORCH, Sv::ROD }) {
+      s.hand = i;
+      run(4);
+      pic(L"h" + std::to_wstring(++k));
+    }
+    // a house
+    s.have[Sv::LOG] = 200;
+    auto build = [&](int what) {
+      for (int i = 0; i < Sv::RECIPES; i++)
+        if (Sv::BOOK[i].makes == what) s.building = i;
+      s.hand = -1;
+      in.left = false;
+      run(2);
+      const size_t had = s.pieces.size();
+      in.left = true;
+      run(1);
+      in.left = false;
+      run(1);
+      if (s.pieces.size() == had)
+        note("  not built: %s | cell %d %d %d side %d fits %d\n", G.told, G.ghost.i, G.ghost.j, G.ghost.k, G.ghost.side,
+             G.ghostFits);
+      return s.pieces.size() > had;
+    };
+    G.pitch = -0.35f;
+    run(2);
+    const bool first = build(Sv::FLOOR);
+    say("a floor", first);
+    if (first) {
+      Vec3 c;
+      float turn;
+      G.pieceAt(s.houses[0], s.pieces[0], c, turn);
+      auto stand = [&](float u, float v, float to) {  // on the house's own axes
+        const float sn = std::sin(turn), cs = std::cos(turn);
+        G.eye.x = c.x + u * cs + v * sn;
+        G.eye.z = c.z + v * cs - u * sn;
+        G.eye.y = c.y + 0.2f + 1.6f;
+        G.yaw = turn + to;
+        G.pitch = -0.45f;
+        run(3);
+      };
+      stand(0, -0.6f, 0);
+      say("you stand on it", std::fabs(G.eye.y - c.y - 1.8f) < 0.12f);
+      int walls = 0;
+      for (float a : { 0.f, 1.5708f, 3.1416f }) {
+        stand(-0.6f * std::sin(a), -0.6f * std::cos(a), a);
+        walls += build(Sv::WALL);
+      }
+      stand(0.6f, 0, -1.5708f);
+      walls += build(Sv::DOOR);
+      note("  walls and a door: %d of 4\n", walls);
+      say("walls snap to its edges", walls == 4);
+      say("not twice in the same place", !build(Sv::DOOR));
+      stand(0, 0, 0);
+      say("a roof", build(Sv::ROOF));
+      // you cannot walk through a wall
+      s.building = -1;
+      stand(0, 0.8f, 0);
+      in.key['W'] = true;
+      run(120);
+      in.key['W'] = false;
+      const float gone_ = std::hypot(G.eye.x - c.x, G.eye.z - c.z);
+      note("  walked against the wall: %.2f m from the middle\n", gone_);
+      say("a wall holds you", gone_ < 1.35f);
+      G.eye.x = c.x - 6 * std::cos(turn) - 4 * std::sin(turn);
+      G.eye.z = c.z + 6 * std::sin(turn) - 4 * std::cos(turn);
+      G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+      run(30);
+      G.lookAt(G.eye, { c.x, c.y + 1.2f, c.z });
+      run(30);
+      pic(L"p5_house");
+      speed("beside the house");
+    }
+    // saved and read again
+    const std::wstring file = docs + L"\\survival_test.txt";
+    s.save(file);
+    Survival again;
+    say("it can be saved and read", again.load(file) && !memcmp(again.have, s.have, sizeof s.have) &&
+                                        again.pieces.size() == s.pieces.size() && again.taken.size() == s.taken.size());
+    DeleteFileW(file.c_str());
+  }
+  if (wcsstr(GetCommandLineW(), L" fish")) {
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    run(30);
+    // the nearest water one can fish in
+    float bx = 0, bz = 0, near_ = 1e9f;
+    for (int i = 0; i < 200; i++)
+      for (int j = 0; j < 72; j++) {
+        const float a = j * 0.0873f, r = 1.f + i, x = G.eye.x + r * std::sin(a), z = G.eye.z + r * std::cos(a);
+        if (r < near_ && planet::height(G.W.chart.dir(x, z)) < -0.9) near_ = r, bx = x, bz = z;
+      }
+    note("  water %.0f m away\n", near_);
+    if (near_ < 1e8f) {
+      const float dx = (G.eye.x - bx) / near_, dz = (G.eye.z - bz) / near_;
+      float back = 0;
+      while (back < 30 && planet::height(G.W.chart.dir(bx + dx * back, bz + dz * back)) < 0.15) back += 0.25f;
+      G.eye.x = bx + dx * back;
+      G.eye.z = bz + dz * back;
+      G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+      run(20);
+      G.lookAt(G.eye, { bx - 2 * dx, float(-G.W.datum), bz - 2 * dz });
+      run(180);
+      note("  %d fish, %.1f m from the bank\n", (int)s.fish.size(), back);
+      say("fish live there", !s.fish.empty());
+      s.have[Sv::ROD] = 1;
+      s.hand = Sv::ROD;
+      run(5);
+      in.left = true;
+      run(1);
+      in.left = false;
+      run(40);
+      say("the float is out", s.cast);
+      pic(L"f1_fishing");
+      const int had = s.have[Sv::MEAT];
+      int waited = 0;
+      for (; waited < 60 * 45 && !s.bites && s.cast; waited++) run(1);
+      note("  it bit after %.0f s\n", waited / 60.f);
+      if (s.bites) {
+        in.left = true;
+        run(1);
+        in.left = false;
+        run(1);
+      }
+      say("a fish on the bank", s.have[Sv::MEAT] > had);
+      // and with the spear
+      if (!s.fish.empty()) {
+        G.lookAt(G.eye, s.fish[0].p);
+        run(3);
+        pic(L"f2_fish");
+      }
+      const float thirst = s.drink = 0.3f;
+      G.pitch = -0.9f;
+      run(2);
+      in.hit['E'] = true;
+      run(2);
+      note("  water %.2f\n", s.drink);
+      say("you can drink", s.drink > thirst);
+    }
+  }
+  if (wcsstr(GetCommandLineW(), L" sites") || wcsstr(GetCommandLineW(), L" cave")) {
+    // the nearest place of each kind
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    int count[4] = {};
+    const Sv::Site* best[4] = {};
+    for (int f = 0; f < 6; f++)
+      for (int i = 0; i < Sv::LARGE; i++)
+        for (int j = 0; j < Sv::LARGE; j++) {
+          const Sv::Site& q = s.siteAt(f, i, j);
+          count[q.what]++;
+          if (q.what && (!best[q.what] || planet::dot(q.n, G.home[1]) > planet::dot(best[q.what]->n, G.home[1])))
+            best[q.what] = &q;
+        }
+    note("  ruins %d, camps %d, caves %d on the whole planet\n", count[Sv::RUIN], count[Sv::CAMP], count[Sv::CAVE]);
+    auto visit = [&](const Sv::Site& q, float far_, const wchar_t* name) {
+      const Vec3 p = G.localOf(q.n, q.y);
+      G.placeOn(q.n, G.home[0], 1.7);
+      run(5);
+      Vec3 at;
+      Quat turn;
+      G.poseOf(q.parts[0], at, turn);
+      const Vec3 z = turn.turn({ 0, 0, 1 });
+      G.eye.x += far_ * z.x + 0.35f * far_ * z.z;
+      G.eye.z += far_ * z.z - 0.35f * far_ * z.x;
+      G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+      run(50);
+      G.poseOf(q.parts[0], at, turn);
+      G.lookAt(G.eye, { at.x, at.y + 0.9f, at.z });
+      run(30);
+      pic(name);
+      (void)p;
+      speed("there");
+      passes();
+    };
+    if (wcsstr(GetCommandLineW(), L" sites")) {
+      if (best[Sv::RUIN]) visit(*best[Sv::RUIN], 7, L"s1_ruin");
+      if (best[Sv::CAMP]) visit(*best[Sv::CAMP], 6, L"s2_camp");
+    }
+    if (best[Sv::CAVE] && wcsstr(GetCommandLineW(), L" cave")) {
+      const Sv::Site& q = *best[Sv::CAVE];
+      visit(q, 7, L"c1_mouth");
+      const double t0 = now();
+      while (s.caveReady != 2 && now() - t0 < 10) run(1);
+      note("  the cave was ready after %.2f s more\n", now() - t0);
+      Vec3 at;
+      Quat turn;
+      G.poseOf(q.parts[0], at, turn);
+      const Vec3 z = turn.turn({ 0, 0, 1 });
+      G.eye.x = at.x + 2.4f * z.x;
+      G.eye.z = at.z + 2.4f * z.z;
+      G.lookAt(G.eye, { at.x, at.y + 1, at.z });
+      in.key['W'] = true;
+      for (int i = 0; i < 240 && !s.inCave; i++) run(1);
+      in.key['W'] = false;
+      say("walking into the hole leads into the cave", s.inCave);
+      if (s.inCave) {
+        s.have[Sv::TORCH] = 2;
+        s.have[Sv::PICK] = 1;
+        s.hand = Sv::TORCH;
+        run(40);
+        pic(L"c2_way_in");
+        // along the way in, by whichever side is open
+        auto walk = [&](int n) {
+          for (int i = 0; i < n; i++) {
+            const cave::V c = s.cave_.corner;
+            float far_ = -1, a = G.yaw;
+            for (int k = -4; k <= 4; k++) {
+              float t = 12;
+              cave::V nn;
+              const float y = G.yaw + k * 0.22f;
+              if (!s.cave_.ray({ s.caveEye.x - c.x, s.caveEye.y - 0.3f - c.y, s.caveEye.z - c.z },
+                               { std::sin(y), 0, std::cos(y) }, 12, t, nn))
+                t = 12;
+              if (t - 0.5f * std::abs(k) > far_) {
+                far_ = t - 0.5f * std::abs(k);
+                a = y;
+              }
+            }
+            G.yaw += std::clamp(a - G.yaw, -0.03f, 0.03f);
+            in.key['W'] = true;
+            run(1);
+          }
+          in.key['W'] = false;
+          run(4);
+        };
+        const Vec3 e0 = s.caveEye;
+        walk(420);
+        note("  walked %.1f m into the cave\n", std::hypot(s.caveEye.x - e0.x, s.caveEye.z - e0.z));
+        pic(L"c3_inside");
+        speed("in the cave");
+        walk(420);
+        pic(L"c4_deeper");
+        speed("deeper");
+        passes();
+        // the pickaxe
+        s.hand = Sv::PICK;
+        G.pitch = -0.2f;
+        const size_t e = s.cave_.edits().size();
+        const int stone = s.have[Sv::STONE];
+        auto ahead = [&] {
+          const cave::V c = s.cave_.corner;
+          const Vec3 d = G.fwd();
+          float t = 9;
+          cave::V nn;
+          return s.cave_.ray({ s.caveEye.x - c.x, s.caveEye.y - c.y, s.caveEye.z - c.z }, { d.x, d.y, d.z }, 9, t, nn) ? t : 9.f;
+        };
+        for (int i = 0; i < 400 && ahead() > 1.5f; i++) {
+          in.key['W'] = true;
+          run(1);
+        }
+        in.key['W'] = false;
+        note("  rock %.2f m ahead\n", ahead());
+        for (int i = 0; i < 14 * 36; i++) {
+          in.left = true;
+          in.key['W'] = ahead() > 1.6f;
+          run(1);
+        }
+        in.key['W'] = false;
+        pic(L"c5_dig");
+        in.left = false;
+        run(60);
+        note("  %d blows into the rock, %d lumps broke off, %d stones in the bag\n", int(s.cave_.edits().size() - e) / 2,
+             (int)s.lumps.size(), s.have[Sv::STONE] - stone);
+        say("the pickaxe breaks rock", s.cave_.edits().size() > e);
+        G.leaveCave();
+        run(30);
+        say("out again, on the ground", !s.inCave && std::fabs(G.eye.y - 1.6f - G.groundAt(G.eye.x, G.eye.z)) < 0.6f);
+        pic(L"c6_out");
+      }
+    }
+  }
+  return log;
+}

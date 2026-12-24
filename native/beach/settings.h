@@ -11,6 +11,7 @@ struct Settings {
     AUTO,
     TARGET,
     CAP,
+    EASY,
     VSYNC,
     FOV,
     SHADOWS,
@@ -54,6 +55,7 @@ struct Settings {
     INVERT,
     SHAKE,
     SHOWFPS,
+    UISIZE,
     WEATHER,
     WIND,
     RAINQ,
@@ -65,14 +67,28 @@ struct Settings {
     COUNT
   };
 
-  enum Page { PICTURE, DETAIL, DISTANCE, PHYSICS, LOOK, WEATHERPAGE, CONTROLS, SHOWCASE, POWERPAGE, RECORDPAGE, PAGES };
+  enum Page {
+    PICTURE,
+    PACKPAGE,
+    DETAIL,
+    DISTANCE,
+    PHYSICS,
+    LOOK,
+    WEATHERPAGE,
+    CONTROLS,
+    SHOWCASE,
+    POWERPAGE,
+    RECORDPAGE,
+    WORLDPAGE,
+    PAGES
+  };
 
   enum Kind { SLIDER, WHOLE, CHECK, PERCENT, CHOICE };
 
   static constexpr int LEVELS = 6;
   static constexpr const char* LEVEL[LEVELS] = { "Potato", "Low", "Medium", "High", "Ultra", "Max" };
-  static constexpr const char* PAGE[PAGES] = { "Picture", "Detail",        "Distance", "Physics", "Look",
-                                               "Weather", "Sound & mouse", "Showcase", "Powers",  "Record" };
+  static constexpr const char* PAGE[PAGES] = { "Picture", "Shader packs",    "Detail",   "Distance", "Physics", "Look",
+                                               "Weather", "Sound and mouse", "Showcase", "Powers",   "Record",  "Worlds" };
 
   struct Def {
     const char *key, *name;
@@ -85,13 +101,15 @@ struct Settings {
 
   static constexpr Def D[COUNT] = {
     // scan.h
-    { "auto_pick", "Choose the quality for this PC by itself", PICTURE, CHECK, 0, 1, 1, false, {} },
+    { "auto_pick", "Automatic quality", PICTURE, CHECK, 0, 1, 1, false, {} },
     { "scale", "3D render scale", PICTURE, PERCENT, 0.25f, 2, 0.77f, true, { 0.40f, 0.50f, 0.67f, 0.77f, 1, 1.5f } },
     { "upscaler", "Upscaler", PICTURE, CHOICE, 0, 3, 0, true, { 0, 0, 0, 0, 0, 0 } },
     { "sharpness", "Sharpness", PICTURE, SLIDER, 0, 2, 1, false, {} },
-    { "auto_scale", "Change the scale by itself to hold the target", PICTURE, CHECK, 0, 1, 0, true, { 0, 0, 0, 0, 0, 0 } },
+    { "auto_scale", "Hold the target by itself", PICTURE, CHECK, 0, 1, 0, true, { 0, 0, 0, 0, 0, 0 } },
     { "target", "Target (fps)", PICTURE, WHOLE, 30, 500, 100, false, {} },
     { "cap", "Frame cap (0 = off)", PICTURE, WHOLE, 0, 500, 0, false, {} },
+    // framesWanted in beachmap.cpp
+    { "easy", "Go easy on the PC", PICTURE, CHECK, 0, 1, 1, false, {} },
     { "vsync", "Vertical sync", PICTURE, CHECK, 0, 1, 0, false, {} },
     { "fov", "Field of view", PICTURE, WHOLE, 40, 110, 60, false, {} },
 
@@ -103,7 +121,7 @@ struct Settings {
     { "rays", "Sun rays", DETAIL, SLIDER, 0, 2, 1, true, { 0, 0, 1, 1, 1, 1 } },
     { "ray_samples", "Sun ray samples", DETAIL, WHOLE, 6, 64, 20, true, { 6, 8, 14, 20, 32, 56 } },
     { "mist", "Mist", DETAIL, SLIDER, 0, 4, 1, false, {} },
-    { "clouds", "Clouds with a body", DETAIL, CHECK, 0, 1, 1, true, { 0, 1, 1, 1, 1, 1 } },
+    { "clouds", "Volumetric clouds", DETAIL, CHECK, 0, 1, 1, true, { 0, 1, 1, 1, 1, 1 } },
     { "cloud_steps", "Cloud steps", DETAIL, WHOLE, 16, 160, 56, true, { 16, 28, 40, 56, 84, 140 } },
     { "ground", "Ground detail", DETAIL, SLIDER, 0.2f, 2, 1, true, { 0.25f, 0.5f, 0.8f, 1, 1.3f, 1.8f } },
     { "water_half", "Cheap far water", DETAIL, CHECK, 0, 1, 1, true, { 1, 1, 1, 1, 0, 0 } },
@@ -138,9 +156,11 @@ struct Settings {
 
     { "volume", "Volume", CONTROLS, PERCENT, 0, 1.5f, 1, false, {} },
     { "mouse", "Mouse speed", CONTROLS, SLIDER, 0.2f, 4, 1, false, {} },
-    { "invert", "Turn up and down round", CONTROLS, CHECK, 0, 1, 0, false, {} },
+    { "invert", "Turn up and down around", CONTROLS, CHECK, 0, 1, 0, false, {} },
     { "shake", "Camera shake", CONTROLS, SLIDER, 0, 2, 1, false, {} },
     { "show_fps", "Show the frame rate", CONTROLS, CHECK, 0, 1, 0, false, {} },
+    // UI::scaleFor
+    { "ui_size", "Interface size", CONTROLS, PERCENT, 0.8f, 1.4f, 1, false, {} },
 
     { "weather", "Weather", WEATHERPAGE, CHOICE, 0, 4, 0, false, {} },
     { "wind", "Wind strength (x)", WEATHERPAGE, SLIDER, 0, 3, 1, false, {} },
@@ -149,10 +169,15 @@ struct Settings {
 
     { "record_rate", "Frames a second", RECORDPAGE, CHOICE, 0, 3, 2, false, {} },
     { "record_size", "Size of the film", RECORDPAGE, CHOICE, 0, 3, 1, false, {} },
-    { "record_best", "Beyond Max: more detail than the game can play", RECORDPAGE, CHECK, 0, 1, 1, false, {} },
-    { "record_words", "Film the writing on the screen too", RECORDPAGE, CHECK, 0, 1, 0, false, {} },
+    { "record_best", "Extra detail in films", RECORDPAGE, CHECK, 0, 1, 1, false, {} },
+    { "record_words", "Film the words too", RECORDPAGE, CHECK, 0, 1, 0, false, {} },
   };
   static constexpr const char* SKIES[5] = { "Changes by itself", "Clear", "Cloudy", "Rain", "Storm" };
+
+  // what the settings pages say about each
+  static constexpr const char* ABOUT[COUNT] = {
+#include "settings_about.inc"
+  };
 
   // the simulated ground on the planet, square, in cells of 5 cm: whole steps of 128 cells (6.4 m), 768 (38.4 m) to 1536 (76.8 m)
   static int cellsFor(float metres) {
@@ -160,10 +185,12 @@ struct Settings {
     return (k < 6 ? 6 : k > 12 ? 12 : k) * 128;
   }
 
-  static constexpr const char* UPNAME[4] = { "Temporal, like FSR 2", "Single frame, like FSR 1", "Plain stretch", "NVIDIA DLSS" };
+  static constexpr const char* UPNAME[4] = { "Temporal (like FSR 2)", "Single frame (like FSR 1)", "Plain stretch",
+                                             "NVIDIA DLSS" };
   static constexpr int MODES = 7;
-  static constexpr const char* MODE[MODES] = { "Super 150%", "Native",      "Ultra quality", "Quality",
-                                               "Balanced",   "Performance", "Ultra perf." };
+  static constexpr const char* MODE[MODES] = { "Super (150 %)",           "Native (100 %)",  "Ultra quality (77 %)",
+                                               "Quality (67 %)",          "Balanced (59 %)", "Performance (50 %)",
+                                               "Ultra performance (33 %)" };
   static constexpr float MODESCALE[MODES] = { 1.5f, 1, 0.77f, 0.67f, 0.59f, 0.5f, 0.33f };
 
   // old: the file was written before auto_pick was there
@@ -191,6 +218,16 @@ struct Settings {
     preset(LEVELS - 1);
     for (int i : { SCALE, SHADOWS, AOQ, REFLECTQ, RAYSQ, CLOUDQ, GROUND, VIEW, MESH, TREES, GRASS, BUSHES, RAINQ, STEPS })
       v[i] = D[i].hi;
+  }
+
+  // the survival game stays light, whatever the sandbox is set to: nothing goes past High
+  static inline bool soft = true;  // only a test turns it off
+
+  void soften() {
+    if (!soft) return;
+    for (int i = 0; i < COUNT; i++)
+      if (D[i].graded && i != EASY && i != UPSCALER && i != AUTO && i != WATERQ) v[i] = std::min(v[i], D[i].level[3]);
+    v[WATERQ] = 1;
   }
 
   // -1: your own mixture

@@ -55,7 +55,7 @@ void main() {
   if (x.w > 0.0) {
     vec2 d = p - x.xz;
     float m = length(d), R = 6.0 * sqrt(x.w);
-    rate += d / max(m, 0.2) * 30.0 * smoothstep(R, 0.0, m);
+    rate += d / max(m, 0.2) * 60.0 * smoothstep(R, 0.0, m);
   }
   lean += rate * dt;
   uint t = pc.g.MT.d[i];

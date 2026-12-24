@@ -2,8 +2,14 @@
 // Part of struct Game (game.h).
 
 void Game::panels() {
-  const int W = ctx.box.width, H = ctx.box.height;
-  ui.begin(W, H);
+  if (const float s = UI::scaleFor(ctx.box.width, ctx.box.height, set_[Settings::UISIZE]); s != ui.scale && !ui.mDown) {
+    ui.scale = s;
+    HDC dc = GetDC(hwnd);
+    beach.letters(ui.raster(dc));
+    ReleaseDC(hwnd, dc);
+  }
+  ui.begin(ctx.box.width, ctx.box.height);
+  const int W = ui.wide(), H = ui.tall();
   if (plain) return;
   if (set_.on(Settings::SHOWFPS) || menuOpen) {
     char t[64];
@@ -71,7 +77,8 @@ void Game::panels() {
     char t[240];
     const double alt = eye.y + this->W.datum - (planet::body ? std::max(0.0, planet::height(under(), true)) : 0),
                  v = std::sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z);
-    const char* at = planet::body ? "Moon   " : "";
+    static constexpr const char* AT[planet::BODIES] = { "", "Moon   ", "Rime   ", "Ember   " };
+    const char* at = AT[planet::body];
     char how[32];
     if (alt > 2000) snprintf(how, sizeof how, "%.1f km up", alt / 1000);
     else snprintf(how, sizeof how, "%.0f m up", alt);
@@ -86,7 +93,7 @@ void Game::panels() {
     else
       snprintf(t, sizeof t, "%s%s   %s   speed x%.1f (wheel)   WASD fly   Space / Ctrl up, down   Shift faster   F land", at, how,
                go, pace);
-    if (fly || hint > 0 || planet::body) {
+    if (fly || !surv && (hint > 0 || planet::body)) {
       ui.chip(6, 8, ui.textW(t) + 14.f, ui.lineH + 8.f, 0.6f);
       ui.text(13, 12, t, 0.9f, 0.96f, 1.0f);
     }
@@ -98,6 +105,15 @@ void Game::panels() {
     ui.text(13, 18.f + ui.lineH + 8, t, 0.9f, 0.96f, 1.0f);
   }
   if (!editing && inSpace) marker(W, H);
+  if (surv && !editing) {
+    survivalWords(W, H);
+    if (!in.look && !testing) {
+      const char* s = "Click to play   (Tab = make things, Esc = settings)";
+      ui.chip(W / 2.f - ui.textW(s) / 2.f - 10, H / 2.f + 25, ui.textW(s) + 20.f, ui.lineH + 9.f, 0.7f);
+      ui.text(W / 2.f - ui.textW(s) / 2.f, H / 2.f + 30, s, 1, 1, 1);
+    }
+    return;
+  }
   if (!editing) powerPanels(W, H);
   if (!editing) {
     if (crouching()) {
@@ -236,7 +252,7 @@ void Game::panels() {
 
 // in space: where the other body is, with its distance; at the edge of the picture if it is out of sight
 void Game::marker(int w, int h) {
-  const double far_ = std::sqrt(planet::dot(other(), other())) - (planet::body ? planet::RPLANET : planet::RMOON);
+  const double far_ = std::sqrt(planet::dot(other(), other())) - planet::RB[planet::partner()];
   const planet::D3 o = planet::unit(other()), n = under();
   planet::D3 cx, cz;
   W.chart.axes(n, cx, cz);
@@ -256,8 +272,8 @@ void Game::marker(int w, int h) {
   }
   char t[64];
   snprintf(t, sizeof t, "%s%s  %.0f km", planet::body ? "Planet" : "Moon", gone() ? " (in pieces)" : "", far_ / 1000);
-  const float r = std::asin(std::min(1.0, (planet::body ? planet::RPLANET : planet::RMOON) / (far_ + 1))) / T * h * 0.5f,
-              px = (x + 1) * 0.5f * w, py = (1 - y) * 0.5f * h, tw = (float)ui.textW(t);
+  const float r = std::asin(std::min(1.0, planet::RB[planet::partner()] / (far_ + 1))) / T * h * 0.5f, px = (x + 1) * 0.5f * w,
+              py = (1 - y) * 0.5f * h, tw = (float)ui.textW(t);
   if (seen_ && r > h * 0.3f) return;
   const float tx = std::clamp(px - tw / 2, 8.f, w - tw - 8),
               ty = std::clamp(py + (seen_ ? r + 8 : 0), 40.f, (float)h - ui.lineH - 8);

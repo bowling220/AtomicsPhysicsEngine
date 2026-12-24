@@ -70,7 +70,7 @@ struct Memory : Device {
   Buffer buffer(VkDeviceSize bytes, bool onGpu) {
     VkBufferCreateInfo c{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
     c.size = bytes;
-    c.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+    c.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
               VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     // both queues use every buffer
     const uint32_t fam[2] = { family, simFamily };

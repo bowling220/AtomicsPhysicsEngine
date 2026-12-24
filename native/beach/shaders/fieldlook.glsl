@@ -102,6 +102,7 @@ vec4 fieldLit() {
                                       : 0.0;
   vec3 sunC = sunlight(), amb = ambient() * lit.y, H = normalize(S + V);
   bool leaf = vL.y == 37 && vL.x == 1;
+  packSeen(N, v, leaf ? 1.0 : 0.0);
   float wrap = leaf ? clamp((d + 0.30) / 1.30, 0.0, 1.0) : max(d, 0.0);
   vec3 ground = (vL.y == 36 || vL.y == 39 ? SANDC : flatColour(vec3(0.2, 0.0, 0.7))) *
                 (sunC * max(S.y, 0.0) * 0.6 * lit.x + amb) * 0.5 * max(0.0, 0.5 - 0.5 * N.y);

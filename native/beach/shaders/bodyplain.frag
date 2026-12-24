@@ -22,6 +22,7 @@ void main() {
   alb *= 1.0 - 0.45 * clamp(b.wet, 0.0, 1.0);
   float sun = max(dot(N, pc.g.sun), 0.0);
   if (sun > 0.0) sun *= sunVisible(vP.xz, vP.y, vI);
+  packLit(N, sun);
   cloudy = cloudLight(vP);
   o = vec4(finish(alb / PI * (sunlight() * sun + ambient() * (0.6 + 0.4 * N.y)), vP), 1.0);
 }

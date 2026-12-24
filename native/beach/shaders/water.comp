@@ -143,13 +143,15 @@ void main() {
     if (!LUNA && q.x + o.b < SEA() + 2.5) {
       // the window ends in the open: along its edge the water does what the formula of the ocean says, and swallows what runs out
       vec2 p = (vec2(c) + 0.5) * DX;
-      float k = 1.0 - edgeOf(p) / 3.0;
+      float k = 1.0 - edgeOf(p) / 4.0;
       if (k > 0.0 && o.b < SEA() + 0.3) {
         vec3 dl = chartStep(p);
         Earth e = earthAt(dl, 4.0);
         Sea w = seaAt(dl, e, DX);
         float H = max(0.0, SEA() + w.e - o.b);
-        k = k > 0.93 ? 1.0 : 1.0 - exp(-k * k * 12.0 * pc.dt);
+        // gently where a wave runs up the beach: its tongue ends in a curve, not in a corner
+        float pull = mix(12.0, 2.0, smoothstep(-0.5, -0.1, o.b - SEA()));
+        k = k > 0.93 ? 1.0 : 1.0 - exp(-k * k * pull * pc.dt);
         q = mix(q, vec3(H, H * clamp(w.v, vec2(-3.0), vec2(3.0))), k);
         q.x = whole(q.x);
       }

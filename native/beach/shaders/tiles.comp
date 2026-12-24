@@ -5,6 +5,7 @@
 #include "common.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 shared uint busy;
+shared bool rests;
 
 void main() {
   ivec2 T = ivec2(NX / 8, NZ / 8);
@@ -12,19 +13,25 @@ void main() {
   if (pc.k == 0u) {
     uint t = uint(tileHere(gl_WorkGroupID.xy));
     bool snowing = !LUNA && pc.g.weather.x > 0.01 && PL.clime.w > 0.4;
-    if (asleep(gl_WorkGroupID.xy) && !snowing) return;
-    if (gl_LocalInvocationIndex == 0u) busy = 0u;
-    barrier();
-    int i = idx(cellOf(gl_GlobalInvocationID.xy));
-    bool on = pc.g.U[pc.u].d[i].x > 0.0 || pc.g.F[pc.f].d[i].x > 0.02;
-    on = on || pc.g.TP[0].d[i].x != pc.g.TP[1].d[i].x;
-    for (int k = 0; k < 5; k++) on = on || pc.g.DEP.d[5 * i + k] != 0u;
-    if (!on) on = pc.g.S[0].d[i] != pc.g.S[1].d[i] || pc.g.M[0].d[i] != pc.g.M[1].d[i];
-    if (snowing && !on) {
-      float y = pc.g.S[0].d[i].x;
-      on = y < pc.g.M[0].d[i].w - 0.004 && snowHere(y - SEA()) > 0.3;
+    // One of them looks whether the tile sleeps and tells the others. If each looked for itself and they did not agree, some would
+    // leave and the rest wait for them at the next barrier for ever: the driver then gives the card up (VkResult -4)
+    if (gl_LocalInvocationIndex == 0u) {
+      busy = 0u;
+      rests = asleep(gl_WorkGroupID.xy) && !snowing;
     }
-    if (on) atomicOr(busy, 1u);
+    barrier();
+    if (!rests) {
+      int i = idx(cellOf(gl_GlobalInvocationID.xy));
+      bool on = pc.g.U[pc.u].d[i].x > 0.0 || pc.g.F[pc.f].d[i].x > 0.02;
+      on = on || pc.g.TP[0].d[i].x != pc.g.TP[1].d[i].x;
+      for (int k = 0; k < 5; k++) on = on || pc.g.DEP.d[5 * i + k] != 0u;
+      if (!on) on = pc.g.S[0].d[i] != pc.g.S[1].d[i] || pc.g.M[0].d[i] != pc.g.M[1].d[i];
+      if (snowing && !on) {
+        float y = pc.g.S[0].d[i].x;
+        on = y < pc.g.M[0].d[i].w - 0.004 && snowHere(y - SEA()) > 0.3;
+      }
+      if (on) atomicOr(busy, 1u);
+    }
     barrier();
     if (gl_LocalInvocationIndex == 0u && busy != 0u) pc.g.TILE.d[all + t] = stepNow() + 1u;
     return;

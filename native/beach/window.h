@@ -21,7 +21,7 @@ static HWND hwnd, parent;
 static std::wstring docs;
 static UI ui;
 static bool editing = false, menuOpen = false;
-static int menuPage = 0;
+static int menuPage = 0, menuScroll = 0;
 
 static void capture(bool on) {
   if (in.look == on) return;
@@ -79,14 +79,14 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
       }
       break;
     case WM_MOUSEMOVE:
-      ui.mx = GET_X_LPARAM(l) - ctx.boxX;
-      ui.my = GET_Y_LPARAM(l) - ctx.boxY;
+      ui.px = GET_X_LPARAM(l) - ctx.boxX;
+      ui.py = GET_Y_LPARAM(l) - ctx.boxY;
       return 0;
     case WM_LBUTTONDOWN:
       SetFocus(h);
       if (editing || menuOpen || in.loose) {
-        ui.mx = GET_X_LPARAM(l) - ctx.boxX;
-        ui.my = GET_Y_LPARAM(l) - ctx.boxY;
+        ui.px = GET_X_LPARAM(l) - ctx.boxX;
+        ui.py = GET_Y_LPARAM(l) - ctx.boxY;
         ui.mDown = ui.mPressed = true;
         SetCapture(h);
         return 0;
