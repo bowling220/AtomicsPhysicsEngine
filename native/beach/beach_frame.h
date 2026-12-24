@@ -107,10 +107,12 @@ inline void Beach::bringTrees(Now& now) {
     if (std::fabs(are - propsWere) > 1e-3f) shadeOld = true;
     propsWere = are;
   }
-  pg.propN[1] = 0;
+  pg.propN[1] = pg.propN[2] = 0;
   if (planet::wild) {  // (there are no props there, their last places are free for the bare circles)
     pg.propN[1] = bareN;
     std::memcpy(pg.props[8], bare, sizeof bare);
+    pg.propN[2] = floorN;
+    std::memcpy(pg.floors, floors, sizeof floors);
   }
   const float from = std::hypot(g.cam.x - woodAt_[0], g.cam.z - woodAt_[1]);
   if ((wd.dirty && (wd.now || (vk->frame & (wd.SIDE > 256 ? 31 : 3)) == 0)) || turned || from > 25) {

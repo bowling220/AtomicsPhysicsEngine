@@ -164,6 +164,8 @@ struct Beach {
   planet::World* world = nullptr;
   float bare[4][4] = {};  // survival: circles where no low plant grows, the ways into caves (x, -, z, how far)
   int bareN = 0;
+  float floors[48][4] = {};  // survival: the same under what you built
+  int floorN = 0;
   planet::Gpu pg{};
   bool turned = false;  // this frame you walked onto the next chart
   Globals last{};  // for flush()

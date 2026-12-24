@@ -304,6 +304,8 @@ void main() {
   if (PL.propN.x > 0 && built(p, low)) return;
   for (int i = 0; i < PL.propN.y; i++)  // nothing grows in the way into a cave
     if (distance(p, PL.props[8 + i].xz) < PL.props[8 + i].w) return;
+  for (int i = 0; i < PL.propN.z; i++)  // nor through a floor
+    if (distance(p, PL.floors[i].xz) < PL.floors[i].w) return;
   // grass goes where you dig, and does not grow on a pile
   float y, moss, wet = 0.0, gravel;
   if (out_) {

@@ -1348,6 +1348,20 @@ std::string testSurvival(void (*pump)()) {
         note("  form %d, the ground falls %.2f there\n", k, std::hypot(of[k]->parts[0].lean[0], of[k]->parts[0].lean[1]));
         visit(*of[k], 15, (L"m" + std::to_wstring(k) + L"_a").c_str());
         visit(*of[k], 7.5f, (L"m" + std::to_wstring(k) + L"_b").c_str());
+        {  // where it goes from there: without the way in, without all things, without the trees
+          const uint64_t way = of[k]->parts[0].id;
+          s.taken[way] = s.lived;
+          run(10);
+          speed("  the same without the mouth");
+          s.taken.erase(way);
+          for (uint32_t o : { ~2u, ~1u }) {
+            G.beach.only = o;
+            run(10);
+            speed(o == ~2u ? "  without things" : "  without trees");
+          }
+          G.beach.only = ~0u;
+          run(5);
+        }
         Vec3 at;
         Quat turn;
         G.poseOf(of[k]->parts[0], at, turn);

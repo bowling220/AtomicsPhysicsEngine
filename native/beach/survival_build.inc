@@ -323,10 +323,24 @@ void Game::buildSolids() {
   auto solid = [&](Vec3 c, float turn, float hx, float hz, float low, float high) {
     solids.push_back({ c, std::sin(turn), std::cos(turn), hx, hz, low, high });
   };
+  // no grass, bush or bamboo grows through what stands on the ground
+  beach.floorN = 0;
+  auto bare = [&](Vec3 c, float r) {
+    if (beach.floorN >= 48 || std::hypot(c.x - eye.x, c.z - eye.z) > 60) return;
+    float* b = beach.floors[beach.floorN++];
+    b[0] = c.x, b[1] = c.y, b[2] = c.z, b[3] = r;
+  };
+  for (const S::Thing& t : s.things) {
+    Vec3 c;
+    float turn;
+    thingAt(t, c, turn);
+    bare(c, t.shape < S::B_FOUNDATION ? 1.3f : 0.8f);
+  }
   for (const P& p : s.pieces) {
     Vec3 c;
     float turn;
     pieceAt(s.houses[p.house], p, c, turn);
+    if (p.k == 0 && (p.group() == P::FLOORS || p.shape >= S::B_WORKBENCH)) bare(c, p.shape >= S::B_WORKBENCH ? 0.8f : 2.0f);
     if (std::hypot(c.x - eye.x, c.z - eye.z) > 80) continue;  // animals mind them far off too
     const float y = c.y;
     if (p.shape >= S::B_WORKBENCH) continue;  // a station on the grid (only the forge test makes such)
@@ -372,6 +386,24 @@ void Game::buildSolids() {
     } else if (t.shape == S::B_TARP) {
       for (float v : { -1.45f, 1.45f }) part(0, v, 0.07f, 0.07f, 1.4f);
     } else part(0, 0, b.hx, b.hz, b.mid + b.hy);
+  }
+  // the bamboo and bushes of the wood: their places are a table of their own, looked through twice a second
+  if (beach.floorN && (ctx.frame & 31) == 0) {
+    auto& wood = W.wood;
+    for (size_t i = 0; i < std::min<size_t>(wood.order.size(), 420); i++) {
+      auto& t = wood.t[(wood.at[1] + wood.order[i].first & wood.SIDE - 1) +
+                       wood.SIDE * (wood.at[2] + wood.order[i].second & wood.SIDE - 1)];
+      if (t.kind != 33 && t.kind != 31) continue;
+      double x, z;
+      W.chart.at(t.n, x, z);
+      for (int k = 0; k < beach.floorN; k++) {
+        const float* b = beach.floors[k];
+        if (std::hypot(x - b[0], z - b[2]) > b[3] + (t.kind == 33 ? 1.1f : 0.6f)) continue;
+        t.kind = -1;
+        wood.dirty = wood.now = true;
+        break;
+      }
+    }
   }
 }
 
@@ -426,7 +458,7 @@ static bool treeIn(const Game& G, Vec3 c, float turn, float hx, float hz) {
   for (size_t i = 0; i < std::min<size_t>(wood.order.size(), 120); i++) {
     const auto& t = wood.t[(wood.at[1] + wood.order[i].first & wood.SIDE - 1) +
                            wood.SIDE * (wood.at[2] + wood.order[i].second & wood.SIDE - 1)];
-    if (t.kind < 24 || t.kind >= 36) continue;
+    if (t.kind < 24 || t.kind >= 36 || t.kind == 31 || t.kind == 33) continue;  // (bushes and bamboo make way)
     double x, z;
     G.W.chart.at(t.n, x, z);
     float u, v;
