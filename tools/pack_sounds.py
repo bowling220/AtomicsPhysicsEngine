@@ -14,7 +14,7 @@ RATE, HERE = 44100, Path(__file__).resolve().parent.parent
 # the same order as Group in native/beach/real.h
 GROUPS = """SEA SHORE WIND LEAVES RAIN FIRE FOREST SEABIRDS CRICKETS FROGS CICADAS STREAM UNDER DIG
 THUNDER BIRD OWL SPLASH PLOP BLAST BLASTFAR ROCK ICE AXE CREAK
-STEP_GRASS STEP_GRAVEL STEP_SNOW STEP_WOOD STEP_WET STEP_EARTH""".split()
+STEP_GRASS STEP_GRAVEL STEP_SNOW STEP_WOOD STEP_WET STEP_EARTH LAKE""".split()
 # number: page, group, how, seconds. bed: goes round. whole: one sound. cut: many sounds in one file, up to so many seconds each
 WHAT = {
     266: ("sea-waves", "SEA", "bed", 40), 1445: ("small-waves-rocks-and-beach", "SHORE", "bed", 30),
@@ -35,6 +35,15 @@ WHAT = {
     3363: ("steps-in-the-snow-3", "STEP_SNOW", "cut", 0.5), 1515: ("steps-on-a-wooden-floor-1", "STEP_WOOD", "cut", 0.45),
     495: ("steps-in-the-mud", "STEP_WET", "cut", 0.6), 1837: ("jumping-on-dirt-road-1", "STEP_EARTH", "cut", 0.5),
 }
+# file name: group, how, seconds. National Park Service (public domain) and IgnasD (CC0). One is left out when a number above fills its group
+NAMED = {
+    "yell-YELLCabinSoundsWind20160912T032": ("WIND", "bed", 40),
+    "yell-040201LowerGeyserBasinWindInTreesBinaural01011": ("LEAVES", "bed", 30),
+    "yell-YellowstoneLakeSings": ("LAKE", "cut", 5), "IceShatters": ("ICE", "whole", 3),
+    "yell-YELLPealeCabinWoodstove20160914T15ms": ("FIRE", "bed", 30), "yell-YELLSplitLogs20160913T002": ("AXE", "cut", 0.7),
+    "nri-RockslideYOSE": ("ROCK", "cut", 1.2), "nri-Thunder": ("THUNDER", "whole", 23), "nri-Cricket": ("CRICKETS", "bed", 24),
+    "yell-YELLDawnChorus": ("FOREST", "bed", 26), "yell-ChorusFrogs": ("FROGS", "bed", 30),
+}
 MOST = 10  # pieces cut out of one file
 
 
@@ -54,8 +63,14 @@ def find(folders):
     return found
 
 
-def read(f):
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-"],
+def named(folders, taken):
+    files = sorted(f for d in folders if d.is_dir() for f in d.iterdir() if f.suffix.lower() in (".mp3", ".ogg", ".wav"))
+    return [(f, *w) for n, w in NAMED.items() if w[0] not in taken for f in files if f.stem.split("_Ledas")[0] == n]
+
+
+def read(f, low=20):
+    """low: what is deeper is the microphone shaken by the wind"""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-af", f"highpass=f={low}", "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-"],
                          capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.float32).reshape(-1, 2).copy()
 
@@ -145,6 +160,10 @@ def main():
                 continue
             parts = {"bed": bed, "whole": whole, "cut": cut}[how](read(found[k]), sec)
             print(f"{group:11s} {found[k].name}: {len(parts)} of {sum(map(len, parts)) / RATE:.1f} s")
+            clips += [(GROUPS.index(group),) + pack(y, tmp) for y in parts]
+        for f, group, how, sec in named(folders, {WHAT[k][1] for k in found}):
+            parts = {"bed": bed, "whole": whole, "cut": cut}[how](read(f, 70 if group in ("WIND", "LEAVES") else 20), sec)
+            print(f"{group:11s} {f.name}: {len(parts)} of {sum(map(len, parts)) / RATE:.1f} s")
             clips += [(GROUPS.index(group),) + pack(y, tmp) for y in parts]
     at, head, body = 8 + 24 * len(clips), b"AVSP" + struct.pack("<I", len(clips)), b""
     for g, ch, frames, align, data in clips:

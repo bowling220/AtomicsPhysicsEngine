@@ -85,7 +85,7 @@ namespace beachgame {
 #include "survival_play.inc"
 #include "survival_cave.inc"
 #include "survival_forge.inc"
-#include "survival_beasts_stub.inc"
+#include "survival_beasts.inc"
 #include "charts.inc"
 #include "frame.inc"
 

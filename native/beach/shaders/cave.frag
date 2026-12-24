@@ -350,14 +350,14 @@ Look surfaceAt(vec3 p, vec3 N, vec3 V, float foot, Mix m, float root) {
   float cu = smoothstep(0.28, 0.55, m.copper + (a - 0.5) * 0.45 * step(0.02, m.copper));
   if (cu > 0.0) {
     float crust = cn(p * 12.0 + 21.0), blue = smoothstep(0.72, 0.84, cn(p * 4.3 + 47.0));
-    vec3 col = mix(vec3(0.012, 0.105, 0.062), vec3(0.085, 0.270, 0.165), crust) * (0.6 + 0.8 * c);
+    vec3 col = mix(vec3(0.006, 0.085, 0.052), vec3(0.050, 0.235, 0.150), crust) * (0.6 + 0.8 * c);
     col = mix(col, vec3(0.022, 0.050, 0.105), blue * 0.7);
     // the crust is thin at its edge: the stone shows through it
     col = mix(l.alb, col, 0.65 + 0.33 * smoothstep(0.35, 0.65, crust));
-    float knob = cn(p * 15.0 + 91.0), native = smoothstep(0.62, 0.68, knob);
-    col = mix(col, vec3(0.42, 0.135, 0.045) * (0.7 + 0.6 * e), native);
-    vec3 slope_ = vec3(cn(p * 15.0 + vec3(91.25, 91.0, 91.0)), cn(p * 15.0 + vec3(91.0, 91.25, 91.0)), cn(p * 15.0 + vec3(91.0, 91.0, 91.25))) - knob;
-    bump -= cu * smoothstep(0.55, 0.64, knob) * slope_ * 4.5 * mid;
+    float knob = cn(p * 11.0 + 91.0), native = smoothstep(0.60, 0.66, knob);
+    col = mix(col, vec3(0.55, 0.210, 0.075) * (0.7 + 0.6 * e), native);
+    vec3 slope_ = vec3(cn(p * 11.0 + vec3(91.25, 91.0, 91.0)), cn(p * 11.0 + vec3(91.0, 91.25, 91.0)), cn(p * 11.0 + vec3(91.0, 91.0, 91.25))) - knob;
+    bump -= cu * smoothstep(0.53, 0.62, knob) * slope_ * 4.0 * mid;
     l.metal = max(l.metal, cu * native);
     l.rough = mix(l.rough, mix(0.66, 0.46, native), cu);
     bump += cu * mid * (vec3(cn(p * 17.0), cn(p * 17.0 + 9.0), cn(p * 17.0 + 5.0)) - 0.5) * 1.1;
