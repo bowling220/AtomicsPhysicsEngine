@@ -7,6 +7,8 @@ struct News {
 };
 
 static constexpr News NEWS[] = {
+  { "Version 1.9.1", nullptr },
+  { "Window or full screen", "Under Settings, Picture: play in a window, in a borderless window or in full screen." },
   { "Version 1.9: Survival grows up", nullptr },
   { "Ore and iron",
     "Mine copper, coal and iron in the caves, smelt them in a furnace of stone and clay, and hammer the glowing bar into shape "

@@ -150,6 +150,9 @@ static void screenshot(const std::wstring& name) {
 }
 
 // ---- the window
+static int dress = Settings::WINDOWED;
+static void coverScreen();
+
 static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   if (testRun && ((m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) || (m >= WM_KEYFIRST && m <= WM_KEYLAST)))
     return DefWindowProcW(h, m, w, l);
@@ -163,6 +166,12 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       winH = std::max(1, (int)HIWORD(l));
       beachmap::resize();
       return 0;
+    case WM_ACTIVATEAPP:
+      if (!w && dress == Settings::FULLSCREEN) ShowWindow(h, SW_MINIMIZE);
+      break;
+    case WM_DISPLAYCHANGE:
+      if (dress != Settings::WINDOWED && !IsIconic(h)) coverScreen();
+      break;
     case WM_MOUSEMOVE:
       ui.px = (short)LOWORD(l);
       ui.py = (short)HIWORD(l);
@@ -238,6 +247,32 @@ static bool createWindow(HINSTANCE inst) {
   return glLoadAll();
 }
 
+// windowed, borderless or full screen, as the settings say. Both big ones cover the screen the window is on; full screen also
+// makes itself small when another program comes to the front (WndProc)
+static void coverScreen() {
+  MONITORINFO m{ sizeof m };
+  if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &m)) return;
+  const RECT& r = m.rcMonitor;
+  SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+}
+
+static void dressWindow() {
+  static WINDOWPLACEMENT before{ sizeof before };  // where the window was
+  const int want = playing ? beachmap::window() : (int)set_[Settings::WINDOW];
+  if (want == dress || testRun || IsIconic(hwnd)) return;
+  const int was = dress;
+  dress = want;
+  if (want == Settings::WINDOWED) {
+    SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    SetWindowPlacement(hwnd, &before);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+  } else if (was == Settings::WINDOWED) {
+    GetWindowPlacement(hwnd, &before);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE);
+    coverScreen();
+  }
+}
+
 static void play(bool survival) {
   std::string e;
   SetCursor(LoadCursor(nullptr, IDC_WAIT));
@@ -255,6 +290,7 @@ static void play(bool survival) {
 static void stopPlaying() {
   beachmap::leave();
   playing = false;
+  startMenu.read();  // the Esc menu may have changed them
   SetWindowTextW(hwnd, TITLE);
 }
 
@@ -468,6 +504,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     while (running) {
       pump();
       if (!running) break;
+      dressWindow();
       if (!playing) menu();
       else if (!beachmap::frame()) stopPlaying();
     }

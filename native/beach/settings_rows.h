@@ -80,7 +80,17 @@ bool settingsRows(U& ui, Settings& s, int page, int cells, const char* dlss) {
     explain(y, l < 0 ? "The quality of everything together. Now it is your own mixture; click a level to go back to one."
                      : "The quality of everything together. Lower is faster.");
   }
-  if (page == S::PICTURE) graphicsRow(ui);
+  if (page == S::PICTURE) {
+    int k = std::clamp((int)s[S::WINDOW], 0, 2);
+    static const std::vector<std::string> names(S::WINDOWS, S::WINDOWS + 3);
+    const int y = ui.cy;
+    if (ui.choice("Window", k, names)) {
+      s.v[S::WINDOW] = (float)k;
+      changed = true;
+    }
+    explain(y, S::ABOUT[S::WINDOW]);
+    graphicsRow(ui);
+  }
   if (page == S::WEATHERPAGE) {
     int k = std::clamp((int)s[S::WEATHER], 0, 4);
     static const std::vector<std::string> names(S::SKIES, S::SKIES + 5);

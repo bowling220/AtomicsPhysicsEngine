@@ -80,6 +80,7 @@ If Windows shows a blue window "Windows protected your PC", click **More info**,
 You need:
 - Windows 10 or 11, 64 bit
 - A graphics card with Vulkan 1.3, DirectX 12 or OpenGL 4.6 (most NVIDIA, AMD and Intel cards from the last few years)
+- Play in a window, a borderless window or full screen: Settings, Picture, Window
 - The game looks at your graphics card, processor and memory when it starts, times a few seconds of real frames and picks the quality level that holds 60 frames a second. Change a quality setting yourself and it leaves them alone; the checkbox is on the Picture page of the Esc menu
 - A processor with AVX
 

@@ -320,6 +320,8 @@ static void loading(int done, int all) {
 
 bool wild() { return planet::wild; }
 
+int window() { return (int)set_[Settings::WINDOW]; }
+
 bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool changed, bool survival, std::string& err) {
   if (!startContext(engineWindow, docsDir, test, err)) return false;
   Game* g = made;

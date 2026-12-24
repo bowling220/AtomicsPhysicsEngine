@@ -65,6 +65,7 @@ struct Settings {
     RECBEST,
     RECWORDS,
     CREATIVE,
+    WINDOW,
     COUNT
   };
 
@@ -175,7 +176,11 @@ struct Settings {
     { "record_words", "Film the words too", RECORDPAGE, CHECK, 0, 1, 0, false, {} },
 
     { "creative", "Creative mode", CHEATS, CHECK, 0, 1, 0, false, {} },
+    // src/main.cpp, dressWindow
+    { "window", "Window", PICTURE, CHOICE, 0, 2, 0, false, {} },
   };
+  enum { WINDOWED, BORDERLESS, FULLSCREEN };
+  static constexpr const char* WINDOWS[3] = { "Windowed", "Borderless window", "Full screen" };
   static constexpr const char* SKIES[5] = { "Changes by itself", "Clear", "Cloudy", "Rain", "Storm" };
 
   // what the settings pages say about each

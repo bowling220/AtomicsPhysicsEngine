@@ -10,6 +10,8 @@ namespace beachmap {
 bool loaded();
 // is it the survival game that is open?
 bool wild();
+// windowed, borderless or full screen, as the Esc menu has it (Settings::WINDOW)
+int window();
 // show it (and start it the first time). changed: the start menu has written new settings; survival: which game
 bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool changed, bool survival, std::string& err);
 // hide it, stop its clock and its sound
