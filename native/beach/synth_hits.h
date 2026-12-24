@@ -112,4 +112,56 @@ struct Thud {
   }
 };
 
+// ---- a hammer on iron that lies on iron: the click of the blow, then the block rings in tones that are no chord, the high
+// ones gone first. A second blow takes over from the first
+struct Anvil {
+  float amp = 0, t = 0, ring[5] = {}, phase[5] = {}, pitch = 1;
+  Colour click;
+
+  void go(float e, Random& rnd) {
+    amp = e;
+    t = 0;
+    pitch = rnd.between(0.985f, 1.015f);
+    for (float& r : ring) r = rnd.between(0.7f, 1.0f);
+  }
+
+  void add(Ear& ear, const Noise& n) {
+    if (amp < 1e-4f) return;
+    static constexpr float F[5] = { 587, 1571, 2893, 4307, 6011 }, LOUD[5] = { 0.20f, 0.34f, 0.26f, 0.15f, 0.08f },
+                           FADE[5] = { 3.5f, 5.5f, 9, 16, 28 };
+    t += DT;
+    float sum = click(n.l, 3800, 0.6f) * std::exp(-t * 420) * 1.3f;
+    for (int i = 0; i < 5; i++) {
+      phase[i] += F[i] * pitch * DT;
+      phase[i] -= std::floor(phase[i]);
+      // two tones a little apart beat against each other: iron is never quite round
+      sum += std::sin(6.2831853f * phase[i]) * (0.8f + 0.2f * std::sin(6.2831853f * (2.3f + i) * t)) * LOUD[i] * ring[i] *
+             std::exp(-t * FADE[i]);
+    }
+    ear.add(sum * amp * std::min(1.f, t * 4000), 0.5f);
+    if (t > 1.6f) amp = 0;
+  }
+};
+
+// ---- hot iron in water: a rush of fine noise that spits and dies away
+struct Quench {
+  float amp = 0, t = 0, spit = 0;
+  Colour high, low;
+
+  void go(float e) {
+    amp = e;
+    t = 0;
+  }
+
+  void add(Ear& ear, const Noise& n) {
+    if (amp < 1e-4f) return;
+    t += DT;
+    if (std::fabs(n.r) > 0.996f) spit = 1;
+    spit *= 1 - DT * 160;
+    const float rise = std::min(1.f, t * 60), dies = std::exp(-t * 1.7f);
+    ear.add((high(n.l, 6200 - 1500 * t, 0.7f) * 0.55f + low(n.r, 2100, 0.5f) * spit * 0.9f) * amp * rise * dies, 0.5f);
+    if (t > 3) amp = 0;
+  }
+};
+
 }  // namespace synth

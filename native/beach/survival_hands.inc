@@ -1,21 +1,6 @@
 // What you hold in your hands, seen by yourself: the pose of every tool, at rest, walking and striking. Game::stage (in
 // survival_play.inc) calls this first, so that these are the first things of the list (gear.vert knows them by their number).
 
-// how each thing looks: the number of its formula
-static int kindOfItem(int item) {
-  using Sv = Survival;
-  static constexpr int KIND[Sv::ITEMS] = {
-    Sv::S_STICK,      Sv::S_ROCK,        Sv::S_FLINT,       Sv::S_FIBRE,       Sv::S_LOG,         Sv::S_FEATHER,
-    Sv::M_COAL,       Sv::M_IRON_ORE,    Sv::S_ROCK,        Sv::S_MEAT,        Sv::S_MEAT,        Sv::S_ARROW,
-    Sv::M_KNIFE,      Sv::S_SPEAR,       Sv::S_BOW,         Sv::M_AXE,         Sv::M_PICK,        Sv::S_TORCH,
-    Sv::S_ROD,        Sv::M_CLAY,        Sv::M_COPPER_ORE,  Sv::M_CHARCOAL,    Sv::M_COPPER_BAR,  Sv::M_IRON_BAR,
-    Sv::M_LEATHER,    Sv::M_LEATHER,     Sv::M_BONE,        Sv::M_PLANK,       Sv::M_ROPE,        Sv::M_NAILS,
-    Sv::M_CLUB,       Sv::M_HAMMER,      Sv::M_COPPER_AXE,  Sv::M_COPPER_PICK, Sv::M_IRON_KNIFE,  Sv::M_IRON_AXE,
-    Sv::M_IRON_PICK,  Sv::M_SWORD,       Sv::M_IRON_SPEAR,  Sv::M_CROSSBOW,    Sv::M_LANTERN
-  };
-  return item >= 0 && item < Sv::ITEMS ? KIND[item] : Sv::S_STICK;
-}
-
 namespace {
 // a place of a hand: where the grip is, where the tool points and where its edge looks, all in right, up, ahead
 struct HandKey {
@@ -81,7 +66,12 @@ void Game::stageHands(const Globals& g, const PutThing& put, const PutLamp& ligh
       const float k = std::sin(s.makeT * 13.8f);
       if (r.carved) {
         // the stick lies across, its point to the right and away; it is turned so that the face to be cut looks up at you
-        const int what = r.makes == Sv::SPEAR ? 0 : r.makes == Sv::BOW ? 1 : 2;
+        const int what = r.makes == Sv::SPEAR    ? 0
+                         : r.makes == Sv::BOW    ? 1
+                         : r.makes == Sv::CLUB   ? 3
+                         : r.makes == Sv::HANDLE ? 4
+                         : r.makes == Sv::NOTCH  ? 5
+                                                 : 2;
         const float all = std::min(s.makeT / Sv::STROKE, Sv::STROKES - 0.001f);
         const int i = int(all);
         const float in_ = all - i, cut = std::clamp((in_ - Sv::REACH) / (0.97f - Sv::REACH), 0.f, 1.f),
@@ -115,16 +105,17 @@ void Game::stageHands(const Globals& g, const PutThing& put, const PutLamp& ligh
         s.chipV = Y;
       } else
         put_(held_(0.02f, -0.24f + 0.006f * k, 0.62f), basis({ 0.95f, 0.25f, 0.1f }, { 0, 0.4f, -1 }),
-             kindOfItem(r.makes), r.makes == Sv::PLANK ? 0.35f : 0.8f, 7);
+             Sv::shapeOf(r.makes), r.makes == Sv::PLANK ? 0.35f : 0.8f, 7);
       if (!r.carved) put_(held_(0.16f, -0.18f + 0.03f * k, 0.55f), basis({ 0, 1, 0 }, { 0, 0, 1 }), Sv::S_FLINT, 0.8f, 3);
     } else if (s.hand >= 0) {
       const float w = s.swing > 0 ? 1 - s.swing : 0;
-      const int kind = kindOfItem(s.hand);
+      const int kind = Sv::shapeOf(s.hand);
+      const float mark = 100.f * s.notch[s.hand];  // the notches ride on the seed
       auto show = [&](HandKey k, float size, float pose = 0, float glow = 0) {
         // carried: swaying with the steps, low and tipped inwards on the run, coming up from below when just taken
         const Vec3 p{ k.at.x + sway, k.at.y + walk + idle - 0.22f * raise, k.at.z };
         const Vec3 y{ k.y.x - 0.30f * handRun + 0.3f * raise, k.y.y - 0.15f * handRun, k.y.z + 0.25f * raise };
-        put_(held_(p.x, p.y, p.z), basis(y, k.z), kind, size, 5, pose, glow);
+        put_(held_(p.x, p.y, p.z), basis(y, k.z), kind, size, 5 + mark, pose, glow);
       };
       if (s.hand == Sv::BOW) {
         const float d = ease(s.draw);
@@ -151,13 +142,7 @@ void Game::stageHands(const Globals& g, const PutThing& put, const PutLamp& ligh
         show({ { 0.13f - 0.05f * span, -0.175f + 0.035f * kick - 0.06f * span, 0.54f - 0.075f * kick - 0.07f * span },
                { -0.04f, 1.0f, -0.16f * kick + 0.55f * span }, { -0.09f, 0.16f * kick - 0.55f * span, 1 } },
              0.9f, w > 0 && w < 0.72f ? 0.f : 1.f);
-      } else if (s.hand == Sv::LANTERN) {
-        // it hangs from the fist and swings behind the steps
-        const float swayed = 0.10f * step_ + 0.03f * std::sin(2.3f * t);
-        const HandKey k{ { 0.24f, -0.005f, 0.56f }, { swayed * 0.6f, 1, 0.05f * std::sin(1.7f * t) }, { -0.4f, 0, 1 } };
-        show(k, 0.8f, 0, 1);
-        light(held_(0.20f, -0.14f + walk, 0.55f), 1.2f);
-      } else if (s.hand != Sv::TORCH) {
+      } else if (s.hand != Sv::TORCH && s.hand != Sv::LANTERN) {
         const bool knife = s.hand == Sv::KNIFE || s.hand == Sv::IRON_KNIFE;
         const bool pick = s.hand == Sv::PICK || s.hand == Sv::COPPER_PICK || s.hand == Sv::IRON_PICK;
         const bool axe = s.hand == Sv::AXE || s.hand == Sv::COPPER_AXE || s.hand == Sv::IRON_AXE || s.hand == Sv::CLUB;
@@ -186,6 +171,11 @@ void Game::stageHands(const Globals& g, const PutThing& put, const PutLamp& ligh
           { { 0.24f, -0.19f, 0.52f }, { 0.12f, 0.95f, -0.28f }, { -0.62f, 0.30f, 0.72f } },
           { { 0.13f, -0.20f, 0.55f }, { -0.36f, 0.38f, 0.85f }, { -0.30f, -0.91f, 0.28f } },
           { { 0.14f, -0.18f, 0.52f }, { -0.30f, 0.58f, 0.76f }, { -0.35f, -0.78f, 0.52f } } };
+        static const HandBlow ANVIL_ = {  // at the anvil: carried low and to the side, the bar stays in sight
+          { { 0.29f, -0.27f, 0.50f }, { 0.04f, 0.94f, 0.34f }, { -0.80f, -0.24f, 0.55f } },
+          { { 0.28f, -0.19f, 0.52f }, { 0.34f, 0.92f, -0.18f }, { -0.66f, 0.34f, 0.67f } },
+          { { 0.19f, -0.22f, 0.56f }, { -0.52f, 0.20f, 0.83f }, { -0.24f, -0.95f, 0.08f } },
+          { { 0.21f, -0.19f, 0.53f }, { -0.42f, 0.50f, 0.76f }, { -0.35f, -0.82f, 0.45f } } };
         static const HandBlow SLASH = {  // the sword: from the right
           { { 0.25f, -0.27f, 0.52f }, { -0.36f, 0.83f, 0.42f }, { -0.70f, -0.50f, 0.50f } },
           { { 0.31f, -0.08f, 0.50f }, { 0.68f, 0.72f, 0.08f }, { -0.68f, 0.68f, 0.28f } },
@@ -201,12 +191,22 @@ void Game::stageHands(const Globals& g, const PutThing& put, const PutLamp& ligh
                             : pick                 ? OVERHEAD
                             : axe                  ? CHOP
                             : s.hand == Sv::SWORD  ? (odd ? SLASH : BACKHAND)
+                                                   : s.work.shape >= 0      ? ANVIL_
                                                    : HAMMER_;
         show(handSwing(b, w), knife ? 1.f : s.hand == Sv::SWORD ? 0.80f : 0.85f);
       }
     }
   }
-  if (!menuOpen && !editing && !plain && s.lit() && s.hand != Sv::LANTERN) {
+  if (!menuOpen && !editing && !plain && s.have[Sv::LANTERN] > 0 && (s.hand == Sv::LANTERN || s.lantern())) {
+    // it hangs from the fist and swings behind the steps
+    const bool right = s.hand == Sv::LANTERN, burns = s.lantern();
+    const float swayed = 0.10f * step_ + 0.03f * std::sin(2.3f * t);
+    const Vec3 p = held_((right ? 0.24f : -0.27f) + sway, -0.005f + walk + idle - 0.22f * raise, 0.56f);
+    put_(p, basis({ swayed * 0.6f, 1, 0.05f * std::sin(1.7f * t) }, { right ? -0.4f : 0.4f, 0, 1 }), Sv::M_LANTERN, 0.8f, 5, 0,
+         burns ? 1.f : 0.f);
+    if (burns) light(held_(right ? 0.20f : -0.23f, -0.14f + walk, 0.55f), 2.4f);  // over 2: a light that does not flicker
+  }
+  if (!menuOpen && !editing && !plain && s.lit()) {
     const Vec3 p = held_(-0.30f + sway, -0.30f + walk + idle, 0.62f);
     const Quat q = basis({ 0.10f, 1, 0.18f }, { 0, 0, 1 });
     put_(p, q, Sv::S_TORCH, 0.8f, 5, 0, 1);

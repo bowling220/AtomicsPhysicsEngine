@@ -555,7 +555,7 @@ void metalTongs(vec3 p, float seed) {
 // ---- the bar on the anvil
 
 // the outline seen from above (x, z) and the half thickness of each thing a bar may become: 0 knife, 1 axe head, 2 pick head,
-// 3 sword blade, 4 spear head, 5 nails, 6 hammer head
+// 3 sword blade, 4 spear head, 5 nails, 6 lantern
 float metalShape(vec3 p, int what, out float thick) {
   float x = p.x, z = p.z, out2;
   thick = 0.0055;
@@ -601,10 +601,11 @@ float metalShape(vec3 p, int what, out float thick) {
     out2 = min(shank, head);
     thick = 0.0050 * (1.0 - 0.6 * u);
   } else {
-    float ax = abs(x);
-    out2 = max(max(ax - 0.074, abs(z) - 0.029 + 0.006 * smoothstep(0.02, 0.05, ax)), (ax + abs(z)) * 0.7071 - 0.066);
-    out2 = max(out2, 0.012 - length(vec2(x * 0.7, z)));
-    thick = 0.024;
+    // the lantern: a plate with its three windows punched, to be folded round
+    float plate = max(abs(x) - 0.100, abs(z) - 0.055);
+    float cx = x - 0.060 * clamp(floor(x / 0.060 + 0.5), -1.0, 1.0);
+    out2 = max(plate, -max(abs(cx) - 0.019, abs(z) - 0.036));
+    thick = 0.0032;
   }
   return out2;
 }
@@ -885,6 +886,11 @@ float kindDist(int kind, vec3 p, float seed, float pose) {
   else if (kind == METAL_BONE) metalBoneThing(p, seed);
   else if (kind == METAL_BOLT) metalBoltThing(p, seed);
   else metalPageThing(p, seed);
+  int cuts = int(seed / 100.0);
+  if (cuts > 0 && kind <= METAL_PICK && gearNear < 0.008 && length(p.xz) < 0.045) {
+    [[dont_unroll]] for (int i = 0; i < min(cuts, 3); i++)
+      gearNear += 0.0026 * max(1.0 - abs(p.y - 0.062 + 0.014 * float(i)) / 0.0034, 0.0);
+  }
   return gearNear;
 }
 
