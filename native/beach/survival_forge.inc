@@ -526,6 +526,7 @@ void Game::chestPage() {
       ui.cy += 34;
       if (here && ui.mPressed) {
         (side ? s.have[i] : box[i]) += n;
+        if (side && s.creative) s.bag[i] += n;  // what you had put by is still yours afterwards
         (side ? box[i] : s.have[i]) = 0;
         ui.mPressed = false;
         if (!s.have[i] && s.hand == i) s.hand = -1;

@@ -17,6 +17,7 @@ static constexpr News NEWS[] = {
   { "Real caves", "Ways in through outcrops of rock, layered walls, veins of ore, crystals, a great hall." },
   { "Hunting", "Deer, stags, hares, foxes and boar live on the planet. Hides dry to leather on a rack." },
   { "Your mark", "Cut notches into a handle you carved. Every tool is held and swung in its own way." },
+  { "Creative mode", "Under Settings, Cheats: everything in Survival is free, nothing hurts, and you can fly." },
   { "A lost survey crew", "Pages of their journal lie in camps and caves, and tell what happened and how things are made." },
   { "Version 1.8.1", nullptr },
   { "Real sounds",

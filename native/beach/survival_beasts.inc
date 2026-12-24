@@ -187,13 +187,14 @@ bool Game::beastTree(float x, float z, float r, float* out) const {
 }
 
 // can an animal of this kind stand there? Dry ground (a boar wades), not steep rock, no trunk, no wall
-bool Game::beastGround(int kind_, float x, float z) const {
+// squeeze: past a trunk or over a bank that it would rather go round
+bool Game::beastGround(int kind_, float x, float z, bool squeeze) const {
   const double h = planet::height(W.chart.dir(x, z));
   if (h < (kind_ == Survival::A_BOAR ? -0.18 : 0.06)) return false;
   const float g = groundAt(x, z), e = 0.6f;
-  if (std::fabs(groundAt(x + e, z) - g) > 0.55f || std::fabs(groundAt(x, z + e) - g) > 0.55f) return false;
+  if (!squeeze && (std::fabs(groundAt(x + e, z) - g) > 0.55f || std::fabs(groundAt(x, z + e) - g) > 0.55f)) return false;
   const float r = beasts::kind(kind_).radius;
-  if (beastTree(x, z, r, nullptr)) return false;
+  if (beastTree(x, z, squeeze ? 0.4f * r : r, nullptr)) return false;
   for (const Solid& o : solids) {
     if (o.high + o.rise < g + 0.25f || o.low > g + 1.4f) continue;  // stairs climb
     const float dx = x - o.c.x, dz = z - o.c.z, u = dx * o.cs - dz * o.sn, v = dx * o.sn + dz * o.cs;
@@ -483,6 +484,7 @@ void Game::beastMoves(BeastAnimal& a, float dt) {
   }
   if (a.does == H::FLEE) {
     a.down = 0;
+    if (far_ < 12) a.from = eye;  // away from where you are now, not from where you were when it took fright
     if (a.t < 0) want = 0;  // not yet
     else {
       if ((a.swerveIn -= dt) < 0) {
@@ -570,7 +572,18 @@ void Game::beastMoves(BeastAnimal& a, float dt) {
     if (beastGround(a.kind, x, z)) a.p.x = x, a.p.z = z;
     else {
       a.yaw += std::clamp(std::remainder(way - a.yaw, 6.2831853f), -6 * dt, 6 * dt);
-      a.speed *= std::max(0.f, 1 - 6 * dt);
+      // round what is in the way, or past it, but never on the spot
+      bool went = false;
+      const float step = 0.6f * a.speed * dt;
+      for (int squeeze = 0; squeeze < 2 && !went; squeeze++)
+        for (float o : { 0.f, 0.6f, -0.6f, 1.2f, -1.2f, 1.9f, -1.9f, 2.6f, -2.6f }) {
+          const float y = way + o, nx = a.p.x + std::sin(y) * step, nz = a.p.z + std::cos(y) * step;
+          if (!beastGround(a.kind, nx, nz, squeeze)) continue;
+          a.p.x = nx, a.p.z = nz;
+          went = true;
+          break;
+        }
+      a.speed *= std::max(0.f, 1 - (went ? 2 : 6) * dt);
       if (boar && a.does == H::FLEE && !open && far_ < 9) a.does = H::CHARGE, a.t = 0, beastCall(3, a.p, 1);
     }
   }

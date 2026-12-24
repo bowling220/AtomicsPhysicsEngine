@@ -298,6 +298,9 @@ struct Survival {
 
   int have[ITEMS] = {};
   int hand = -1;  // what you hold, -1: nothing
+  bool creative = false;  // the cheat: have is full, and what is your own waits in bag
+  int bag[ITEMS] = {};
+  float safeFor = 0;  // nothing hurts for so long after it
   float health = 1, food = 1, drink = 1, torchLeft = 300;
   double lived = 0;
   // where you were, for the next time
@@ -770,7 +773,7 @@ struct Survival {
     fprintf(h, "survival 1\nbody %g %g %g %g %.0f\nhand %d\n", health, food, drink, torchLeft, lived, hand);
     fprintf(h, "at %.12g %.12g %.12g %g\n", at.x, at.y, at.z, atYaw);
     for (int i = 0; i < ITEMS; i++)
-      if (have[i]) fprintf(h, "have %d %d\n", i, have[i]);
+      if (const int own = creative ? bag[i] : have[i]) fprintf(h, "have %d %d\n", i, own);
     for (const House& o : houses) fprintf(h, "house %.12g %.12g %.12g %g %g\n", o.n.x, o.n.y, o.n.z, o.y, o.turn);
     for (const Piece& p : pieces) fprintf(h, "piece %d %d %d %d %d %d\n", p.house, p.shape, p.i, p.j, p.k, p.side);
     for (const Fire& f : fires) fprintf(h, "fire %.12g %.12g %.12g %g %g\n", f.n.x, f.n.y, f.n.z, f.y, f.left);

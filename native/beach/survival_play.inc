@@ -17,12 +17,14 @@ static float toLine(Vec3 p, Vec3 a, Vec3 b) {
 void Game::gain(int item, int n) {
   surv->have[item] += n;
   char t[80];
-  snprintf(t, sizeof t, "+%d %s   (%d)", n, Sv::NAME[item], surv->have[item]);
+  if (surv->creative) snprintf(t, sizeof t, "+%d %s", n, Sv::NAME[item]);
+  else snprintf(t, sizeof t, "+%d %s   (%d)", n, Sv::NAME[item], surv->have[item]);
   tell(t, 1.8f);
 }
 
 void Game::hurt(float much, const char* why) {
   Sv& s = *surv;
+  if (s.creative || s.safeFor > 0) return;
   s.health -= much;
   jerk(0.25f);
   if (s.health > 0) return;
@@ -728,10 +730,37 @@ void Game::craft(int i) {
   s.building = -1;
 }
 
+// the cheat Creative mode: every tool and more than enough of everything, no needs, no harm, and flying (moving.inc)
+void Game::creative(float dt) {
+  Sv& s = *surv;
+  s.safeFor = std::max(0.f, s.safeFor - dt);
+  const bool on = set_.on(Settings::CREATIVE);
+  if (on != s.creative) {
+    if (on) {
+      std::copy(s.have, s.have + Sv::ITEMS, s.bag);
+      tell("Creative mode. Everything is free, nothing hurts. Space twice: fly. F: land.", 6);
+    } else {
+      std::copy(s.bag, s.bag + Sv::ITEMS, s.have);
+      if (s.hand >= 0 && !s.have[s.hand]) s.hand = -1;
+      s.making = s.building = -1;
+      if (!testing) fly = false;
+      s.safeFor = 6;  // you may be high up
+      tell("Creative mode is off. You have your own things again.", 4);
+    }
+    s.creative = on;
+  }
+  if (!on) return;
+  for (int i = 0; i < Sv::ITEMS; i++) s.have[i] = Sv::held(i) ? 1 : 999;
+  s.health = s.food = s.drink = s.warmth = 1;
+  s.torchLeft = 300;
+  s.lanternLeft = 600;
+}
+
 // one frame of the player's hands. mine: the keys as they were pressed, taken from the sandbox
 void Game::survive(float dt, const Input& mine) {
   Sv& s = *surv;
   s.lived += dt;
+  creative(dt);
   s.dark = std::max(0.f, s.dark - 1.6f * dt);
   // needs: food lasts 25 minutes, water 15
   const bool runs = in.key[VK_SHIFT] && std::hypot(vel.x, vel.z) > 3;
@@ -822,7 +851,7 @@ void Game::survive(float dt, const Input& mine) {
   }
 
   // ---- eating
-  if (mine.hit['F']) {
+  if (mine.hit['F'] && !s.creative) {
     if (s.have[Sv::ROAST]) {
       s.have[Sv::ROAST]--;
       s.food = std::min(1.f, s.food + 0.35f);
@@ -1132,7 +1161,11 @@ void Game::survivalWords(int w, int h) {
                       { "Water", s.drink, 0.30f, 0.60f, 0.84f } };
 
   ui.chip(x0 - 8, y0 - 8, bw + 78.f, 70, 0.5f);
-  for (int i = 0; i < 3; i++) {
+  if (s.creative) {
+    ui.text(x0, y0 - 2, "Creative mode", 1, 0.92f, 0.70f, 0.95f);
+    ui.text(x0, y0 + 17, s.inCave ? "Everything is free" : fly ? "F: land" : "Space twice: fly", 0.86f, 0.88f, 0.86f, 0.9f);
+  }
+  for (int i = 0; i < 3 && !s.creative; i++) {
     const float y = y0 + 19 * i;
     ui.text(x0, y - 2, bars[i].name, 0.86f, 0.88f, 0.86f, 0.9f);
     ui.rect(x0 + 58, y + 4, bw, 6, 0, 0, 0, 0.5f);
@@ -1154,7 +1187,7 @@ void Game::survivalWords(int w, int h) {
     ui.text(x + 8, y + 4, t, 1, s.hand == i ? 0.92f : 0.96f, s.hand == i ? 0.70f : 0.96f, s.hand == i ? 1 : 0.75f);
     x += l + 6;
   }
-  if (const char* g = goalWords(); g && s.making < 0 && !s.inCave) {
+  if (const char* g = goalWords(); g && s.making < 0 && !s.inCave && !s.creative) {
     const std::string next = std::string("Next: ") + g;
     ui.chip(10, 10, ui.textW(next.c_str()) + 20.f, ui.lineH + 10.f, 0.35f);
     ui.text(20, 15, next.c_str(), 0.86f, 0.88f, 0.86f, 0.85f);
@@ -1195,6 +1228,7 @@ void Game::craftPage() {
   std::string all;
   for (int i = 0; i < Sv::ITEMS; i++)
     if (!Sv::held(i) && s.have[i]) all += (all.empty() ? "You carry " : ", ") + std::to_string(s.have[i]) + " " + Sv::NAME[i];
+  if (s.creative) all = "Creative mode: you have every tool, and more than enough of everything.";
   ui.words(all.empty() ? "You carry nothing yet. Look for flint, sticks and fibre." : all.c_str(), UI::WHITE);
   ui.cy += 4;
 

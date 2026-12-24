@@ -115,7 +115,7 @@ void Game::menu(int W, int H) {
   const UI::Page p{ edge, edge, std::min(W - 2 * edge, 960), std::min(H - 2 * edge, 880) };
   static constexpr int PLAY[] = { S::POWERPAGE, S::SHOWCASE, S::WORLDPAGE, S::RECORDPAGE },
                        WILD[] = { S::POWERPAGE, JOURNALPAGE, S::RECORDPAGE }, SET[] = { S::PICTURE, S::PACKPAGE,    S::DETAIL,  S::DISTANCE,
-                                                                           S::LOOK,    S::WEATHERPAGE, S::PHYSICS, S::CONTROLS };
+                                                                           S::LOOK,    S::WEATHERPAGE, S::PHYSICS, S::CONTROLS, S::CHEATS };
   if (!surv && menuPage == JOURNALPAGE) menuPage = S::POWERPAGE;
   auto name = [&](int k) {
     return k == JOURNALPAGE ? "Journal" : surv && k == S::POWERPAGE ? "Make things" : S::PAGE[k];
@@ -158,7 +158,7 @@ void Game::menu(int W, int H) {
   ui.pageEnd(p, menuScroll, t);
 
   // the rail: what to do, the settings, and the ways out
-  const int nPlay = surv ? (int)std::size(WILD) : (int)std::size(PLAY), n = nPlay + (int)std::size(SET);
+  const int nPlay = surv ? (int)std::size(WILD) : (int)std::size(PLAY), nSet = (int)std::size(SET) - (surv ? 0 : 1), n = nPlay + nSet;  // the cheats are for Survival
   const int tall = std::clamp((p.h - 156) / n - 2, 24, 40);
   auto tabs = [&](const int* k, int many) {
     for (int i = 0; i < many; i++) {
@@ -173,7 +173,7 @@ void Game::menu(int W, int H) {
   tabs(surv ? WILD : PLAY, nPlay);
   ui.rect(p.x + 24.f, ui.cy + 6.f, p.rail - 48.f, 1, UI::LINE);
   ui.cy += 14;
-  tabs(SET, (int)std::size(SET));
+  tabs(SET, nSet);
   ui.cx = p.x + 14;
   ui.cy = p.y + p.h - 100;
   const bool resume = ui.button("Resume (Esc)", true, p.rail - 28, 40);

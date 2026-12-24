@@ -60,6 +60,8 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
 - **Survival.** A second game on a much smaller planet: woods, rivers, swamps, ruins, camps and small caves. Gather sticks and stones, make a knife, carve a spear or a bow with it (every stroke takes wood off), fish, hunt deer, boar, hares and foxes, and put up a shelter before the night. Caves behind outcrops of rock hold copper, coal and iron: smelt the ore in a furnace, hammer the glowing bar on an anvil, and fit the head to a handle you carved. Build with sticks, planks, logs and stone: floors, walls, stairs, roofs and foundations that follow a slope. Pages of a lost survey crew tell how things are made and what became of them.
 
   ![A house from walls that snap together](docs/images/survival_house.jpg)
+  ![Hammering an axe on the anvil](docs/images/survival_forge.jpg)
+  ![The way into a cave](docs/images/survival_cave.jpg)
   ![Carving a spear](docs/images/survival_carving.jpg)
   ![A ruin in the wood](docs/images/survival_ruin.jpg)
 
@@ -146,6 +148,8 @@ Packs are not part of this project and keep their authors' terms.
 | Delete | Editor |
 
 Only in Survival: 1 to 9 or the mouse wheel take a tool, Q empties your hands, E takes or uses what you look at, F eats, B builds (R and the mouse wheel turn a piece). With the hammer in hand, the left mouse button raises a wall to a better one; hold E with it to take a piece down.
+
+Creative mode, under Settings, Cheats, makes everything in Survival free, keeps you from harm and lets you fly: Space twice, F to land. Your own things come back when you turn it off.
 
 ## Build it yourself
 

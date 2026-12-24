@@ -221,7 +221,7 @@ private:
                          ? (shaderpack::page(ui, runs == graphics::VULKAN), false)
                          : settingsRows(ui, s, settingsPage, 0, "DLSS by NVIDIA. It needs an RTX card; on others the first kind is used.");
     ui.pageEnd(p, scroll, "Point at a setting to read what it does. Changes are saved at once.");
-    static constexpr int LIST[] = { S::PICTURE, S::PACKPAGE, S::DETAIL, S::DISTANCE, S::LOOK, S::WEATHERPAGE, S::PHYSICS, S::CONTROLS };
+    static constexpr int LIST[] = { S::PICTURE, S::PACKPAGE, S::DETAIL, S::DISTANCE, S::LOOK, S::WEATHERPAGE, S::PHYSICS, S::CONTROLS, S::CHEATS };
     ui.cy = p.y + 24;
     const int tall = std::min(42, (p.h - 100) / (int)std::size(LIST) - 2);
     for (int k : LIST) {

@@ -64,6 +64,7 @@ struct Settings {
     RECSIZE,
     RECBEST,
     RECWORDS,
+    CREATIVE,
     COUNT
   };
 
@@ -80,6 +81,7 @@ struct Settings {
     POWERPAGE,
     RECORDPAGE,
     WORLDPAGE,
+    CHEATS,
     PAGES
   };
 
@@ -88,7 +90,7 @@ struct Settings {
   static constexpr int LEVELS = 6;
   static constexpr const char* LEVEL[LEVELS] = { "Potato", "Low", "Medium", "High", "Ultra", "Max" };
   static constexpr const char* PAGE[PAGES] = { "Picture", "Shader packs",    "Detail",   "Distance", "Physics", "Look",
-                                               "Weather", "Sound and mouse", "Showcase", "Powers",   "Record",  "Worlds" };
+                                               "Weather", "Sound and mouse", "Showcase", "Powers",   "Record",  "Worlds", "Cheats" };
 
   struct Def {
     const char *key, *name;
@@ -171,6 +173,8 @@ struct Settings {
     { "record_size", "Size of the film", RECORDPAGE, CHOICE, 0, 3, 1, false, {} },
     { "record_best", "Extra detail in films", RECORDPAGE, CHECK, 0, 1, 1, false, {} },
     { "record_words", "Film the words too", RECORDPAGE, CHECK, 0, 1, 0, false, {} },
+
+    { "creative", "Creative mode", CHEATS, CHECK, 0, 1, 0, false, {} },
   };
   static constexpr const char* SKIES[5] = { "Changes by itself", "Clear", "Cloudy", "Rain", "Storm" };
 

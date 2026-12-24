@@ -724,7 +724,7 @@ struct Game {
   void beastsAbout();
   void beastMoves(BeastAnimal& a, float dt);
   BeastAnimal& beastPut(int kind, Vec3 p, float yaw);
-  bool beastGround(int kind, float x, float z) const;
+  bool beastGround(int kind, float x, float z, bool squeeze = false) const;
   bool beastTree(float x, float z, float r, float* out) const;
   float beastSteer(const BeastAnimal& a, float wish, bool& open) const;
   void beastAlarm(BeastAnimal& a, Vec3 from);
@@ -753,6 +753,7 @@ struct Game {
   void drinkUp();
   void craft(int i);
   void survive(float dt, const Input& mine);
+  void creative(float dt);
   void stage(Globals& g);
   // survival_hands.inc: what the hands hold, put into the list stage is making
   using PutThing = std::function<void(Vec3 p, Quat q, int kind, float size, float seed, float pose, float glow)>;

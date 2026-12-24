@@ -187,6 +187,72 @@ std::string testSurvival(void (*pump)()) {
                                                       old.taken.size() == 1 && old.digs.empty());
     return log;
   }
+  if (wcsstr(GetCommandLineW(), L" creative")) {
+    Survival& s = *G.surv;
+    const std::wstring file = docs + L"\\..\\saves\\creative_test.txt";
+    auto tap = [&](int key) {
+      in.hit[key] = true;
+      run(1);
+    };
+    std::fill(s.have, s.have + Survival::ITEMS, 0);
+    s.have[Survival::STICK] = 3, s.have[Survival::KNIFE] = 1;
+    s.food = 0.4f;
+    set_.v[Settings::CREATIVE] = 1;
+    run(3);
+    bool all = true, makes = true, tools = true;
+    for (int i = 0; i < Survival::ITEMS; i++) all = all && s.have[i] > 0;
+    for (const auto& r : Survival::BOOK) makes = makes && s.can(r);
+    say("you have everything and can make everything", all && makes);
+    for (int i = 0; i < Survival::ITEMS; i++)
+      if (Survival::held(i)) s.hand = i, run(2), tools = tools && s.hand == i;
+    say("every tool can be held", tools);
+    s.hand = Survival::IRON_AXE;
+    G.hurt(5, "Test");
+    say("nothing hurts, and you are not hungry", s.health == 1 && s.food > 0.99f);
+    run(60);
+    pic(L"cr1_ground");
+    s.save(file);
+    Survival back;
+    back.load(file);
+    say("the save keeps your own things", back.have[Survival::STICK] == 3 && back.have[Survival::KNIFE] == 1 && !back.have[Survival::IRON_AXE]);
+    _wremove(file.c_str());
+    G.fly = false;
+    testing = false;  // as it is played
+    tap(VK_SPACE), run(4), tap(VK_SPACE);
+    const bool flew = G.fly;
+    in.key[VK_SPACE] = true;
+    run(90);
+    in.key[VK_SPACE] = false;
+    const float high = G.eye.y - G.groundAt(G.eye.x, G.eye.z);
+    note("  flying %.1f m up\n", high);
+    pic(L"cr2_flying");
+    tap('F');
+    run(150);
+    const float low = G.eye.y - G.groundAt(G.eye.x, G.eye.z);
+    testing = true;
+    say("Space twice flies, F lands", flew && high > 4 && !G.fly && low < 2.2f);
+    menuOpen = true, menuPage = Settings::CHEATS;
+    run(20);
+    pic(L"cr3_page");
+    menuPage = Settings::POWERPAGE;
+    run(20);
+    pic(L"cr4_make");
+    menuOpen = false;
+    set_.v[Settings::CREATIVE] = 0;
+    run(3);
+    int n = 0;
+    for (int i = 0; i < Survival::ITEMS; i++) n += s.have[i];
+    say("turned off, you have your own things again", n == 4 && s.have[Survival::STICK] == 3 && s.hand < 0);
+    run(400);
+    G.hurt(0.3f, "Test");
+    say("and can be hurt again", s.health < 0.9f);
+    const bool wasOff = !G.fly;
+    G.fly = false, testing = false;
+    tap(VK_SPACE), run(4), tap(VK_SPACE);
+    testing = true;
+    say("and cannot fly", wasOff && !G.fly);
+    return log;
+  }
   if (wcsstr(GetCommandLineW(), L" land")) {
     // the processor's ground against the card's, in the window
     const auto S = ctx.read(G.beach.S[G.beach.s]);
@@ -598,6 +664,51 @@ std::string testSurvival(void (*pump)()) {
       for (const auto& a : G.herds->all) n += a.kind == kind;
       return n;
     };
+    if (wcsstr(GetCommandLineW(), L" chase")) {  // run at each kind five times, from another side each time
+      static constexpr const char* WHAT[] = { "grazes", "stands", "walks", "flees", "charges", "dies", "is dead" };
+      for (int k : { 4, 1, 0, 2, 3 }) {
+        int far5 = 0, tries = 0;
+        for (int round = 0; round < 5 && near_[k] > -1; round++) {
+          const int kind = Sv::A_DEER + k;
+          s.health = 1;
+          goTo(best[k], 40);
+          G.herds->still = false;
+          Vec3 last;
+          bool any_ = false;
+          for (const auto& a : G.herds->all)
+            if (a.kind == kind && !any_) last = a.p, any_ = true;
+          if (!any_) continue;
+          const float turn = round * 1.2566f;
+          G.eye.x = last.x - 9 * std::sin(turn);
+          G.eye.z = last.z - 9 * std::cos(turn);
+          G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+          std::string trace;
+          float after = 0;
+          bool charged = false;
+          for (int i = 0; i < 48; i++) {
+            in.key['W'] = in.key[VK_SHIFT] = i < 12;
+            G.lookAt(G.eye, i < 12 ? last : G.add(G.eye, G.fwd(), 5));
+            watch(5);
+            const BeastAnimal* b = nullptr;
+            for (const auto& a : G.herds->all)
+              if (a.kind == kind && (!b || flat_(a.p, last) < flat_(b->p, last))) b = &a;
+            if (!b) break;
+            last = b->p, after = flat_(last, G.eye), charged = charged || b->does == Herds::CHARGE;
+            char t[60];
+            snprintf(t, sizeof t, " %s %.0f m %.1f/s;", WHAT[b->does], after, b->speed);
+            if (i % 6 == 5) trace += t;
+          }
+          in.key['W'] = in.key[VK_SHIFT] = false;
+          tries++;
+          far5 += after > (kind == Sv::A_BOAR ? 12 : 18) || charged;
+          note("  %s %d:%s\n", NAME[k], round, trace.c_str());
+        }
+        char what[80];
+        snprintf(what, sizeof what, "%s: gets away %d of %d times", NAME[k], far5, tries);
+        say(what, tries && far5 >= tries - 1);
+      }
+      return log;
+    }
     for (int k : { 0, 2, 3, 4, 1 }) {
       if (pictures || near_[k] < -1) continue;
       const int kind = Sv::A_DEER + k;
@@ -637,6 +748,8 @@ std::string testSurvival(void (*pump)()) {
       bool charged = false;
       for (int i = 0; i < 8; i++) {
         for (int j = 0; j < 6; j++) {
+          // run for the first second: who stands still behind an animal is not noticed
+          in.key['W'] = in.key[VK_SHIFT] = i < 2;
           watch(5);
           const BeastAnimal* near_ = nullptr;
           for (const auto& a : G.herds->all)
@@ -646,6 +759,7 @@ std::string testSurvival(void (*pump)()) {
           after = flat_(last, G.eye), fast = std::max(fast, near_->speed), charged = charged || near_->does == Herds::CHARGE;
         }
       }
+      in.key['W'] = in.key[VK_SHIFT] = false;
       snprintf(what, sizeof what, "%s: fly from you (%.0f m to %.0f m, %.1f m/s)%s", NAME[k], before, after, fast,
                charged ? " or charge" : "");
       say(what, fast > 2 && (after > (kind == Sv::A_BOAR ? 12 : 18) || charged));
