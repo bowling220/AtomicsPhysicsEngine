@@ -574,7 +574,7 @@ Survival::Piece Game::snapped(int shape, Survival::House& house, bool& fresh, bo
         pieceAt(house, q, c, a);
         ground(c, a, lo, hi);
         if (hi > c.y + S::SILL + 0.08f) return q.shape == S::B_FOUNDATION ? "Too steep here" : "The ground comes through";
-        if (q.shape == S::B_FOUNDATION && lo < c.y - 1.7f) return "Too high over the ground";
+        if (q.shape == S::B_FOUNDATION && lo < c.y - 2.6f) return "Too high over the ground";  // courses() reaches down
         if (float(lo + W.datum) <= -0.6f) return "The water is too deep";
       }
     }
@@ -695,9 +695,11 @@ Survival::Thing Game::placed(int shape, bool& fits, const char*& why) {
     const Vec3 d = fwd();
     inAxes(c, a, eye, eu, ev);
     inAxes(c, a, add(c, d, 1), u, v);  // v: how much you look through the wall
+    const int wall = s.pieces[piece].shape;  // stone stands out further than boards and wattle
+    const float face = wall >= S::B_STONEWALL && wall <= S::B_STONEDOOR ? 0.16f : 0.09f;
     const float side = ev > 0 ? 1.f : -1.f, along = std::fabs(v) > 0.05f ? -ev / v : 0;
     inAxes(c, a, add(eye, d, std::clamp(along, 0.f, 6.f)), u, v);
-    at = fromAxes(c, a, std::clamp(u, -1.3f, 1.3f), 0, side * 0.1f);  // its origin is at the foot of the wall
+    at = fromAxes(c, a, std::clamp(u, -1.3f, 1.3f), 0, side * face);  // its origin is at the foot of the wall
     turn = a + (side > 0 ? 0 : 3.14159265f);
     return done("");
   }
@@ -972,14 +974,17 @@ bool Game::buildUse(bool doIt, std::string& words) {
   Survival& s = *surv;
   int piece, thing;
   if (s.building >= 0 || !lookedAt(piece, thing, 3.2f)) return false;
-  if (s.hand == Survival::HAMMER) {
+  const bool door_ = piece >= 0 && Survival::Piece::door(s.pieces[piece].shape);
+  if (s.hand == Survival::HAMMER && !door_) {
+    Station smithy;  // at a station E still works it, hammer in hand
+    if (stationSeen(smithy, 0)) return false;
     const int next = piece >= 0 ? raised(s.pieces[piece]) : -1;
     words = next < 0 ? "Hold E + LMB  take down"
                      : "LMB  raise to " + std::string(PIECES[planOf(next)].name) + " (" + costOf(PIECES[planOf(next)]) +
                            ")     hold E + LMB  take down";
     return true;
   }
-  if (piece < 0 || !Survival::Piece::door(s.pieces[piece].shape)) return false;
+  if (!door_) return false;
   words = s.pieces[piece].open ? "E  shut the door" : "E  open the door";
   if (doIt) {
     s.pieces[piece].open = !s.pieces[piece].open;
@@ -1120,9 +1125,12 @@ std::vector<Game::Shown> Game::buildShown() {
     Vec3 c;
     float turn;
     thingAt(t, c, turn);
+    float pose = t.shape == S::B_CHEST && s.openChest == thingKey(t) ? 1.f : 0.f;  // its lid
+    if (t.shape == S::B_RACK)  // how dry the hide is
+      if (const auto r = s.racks.find(thingKey(t)); r != s.racks.end())
+        pose = r->second.hides ? std::min(1.f, r->second.t / RACK_TIME) : r->second.leather ? 1.f : 0.f;
     out.push_back({ c, upright({ 0, 1, 0 }, { std::sin(turn), 0, std::cos(turn) }), t.shape,
-                    float(std::fmod(std::fabs(t.n.x) * 9137.0, 97.0)),
-                    t.shape == S::B_CHEST && s.openChest == thingKey(t) ? 1.f : 0.f,  // its lid
+                    float(std::fmod(std::fabs(t.n.x) * 9137.0, 97.0)), pose,
                     glow < 0                     ? glow
                     : t.shape == S::B_WALLTORCH ? 1.f
                     : t.shape == S::B_FURNACE   ? stationGlow(c)

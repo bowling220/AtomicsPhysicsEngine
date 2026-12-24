@@ -955,6 +955,92 @@ std::string testSurvival(void (*pump)()) {
       }
     }
   }
+  // village: what 64 of each thing one builds costs a frame, near and far, and 64 mixed
+  if (wcsstr(GetCommandLineW(), L" village")) {
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    run(60);
+    G.surv->hand = -1;
+    G.fly = true;
+    // the flattest open ground near home
+    const D3 h = G.home[1], e = std::fabs(h.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 },
+             ax = planet::unit(e - h * planet::dot(e, h)), az = planet::cross(ax, h);
+    D3 site = h;
+    double rough = 1e9;
+    for (int r = 20; r < 500; r += 15)
+      for (int k = 0; k < 24; k++) {
+        const D3 n = planet::unit(h + ax * (r * std::cos(k * 0.2618) / planet::R) + az * (r * std::sin(k * 0.2618) / planet::R));
+        const double y = planet::height(n, true);
+        if (y < 2 || y > 40) continue;
+        double bad = 0;
+        for (int j = 0; j < 9; j++)
+          bad += std::fabs(planet::height(planet::unit(n + ax * ((j % 3 - 1) * 14 / planet::R) + az * ((j / 3 - 1) * 14 / planet::R)),
+                                          true) - y);
+        if (bad < rough) rough = bad, site = n;
+      }
+    G.placeOn(site, ax, 1.7);
+    run(120);
+    const Vec3 mid{ G.eye.x, 0, G.eye.z };
+    auto lay = [&](int kind) {  // kind 0: every kind in turn
+      s.things.clear();
+      s.furnaces.clear();
+      for (int i = 0; i < 64; i++) {
+        const float x = mid.x + (i % 8 - 3.5f) * 3.3f, z = mid.z + (i / 8 - 3.5f) * 3.3f;
+        Sv::Thing t;
+        t.shape = kind ? kind : PIECES[i % PIECE_KINDS].shape;
+        t.n = G.W.chart.dir(x, z);
+        t.y = float(G.groundAt(x, z) + G.W.datum);
+        s.things.push_back(t);
+        if (t.shape == Sv::B_FURNACE) {
+          Sv::Furnace& f = s.furnaces[thingKey(t)];
+          f.heat = 1;
+          f.burn = 1e9f;
+        }
+      }
+    };
+    auto view = [&](float back, float up) {
+      G.eye = { mid.x, G.groundAt(mid.x, mid.z - back) + up, mid.z - back };
+      G.vel = {};
+      G.lookAt(G.eye, { mid.x, G.groundAt(mid.x, mid.z) + 1.0f, mid.z });
+      run(20);
+    };
+    const float BACK[] = { 16, 70 }, UP[] = { 2.5f, 9 };
+    double base[2] = {};
+    auto measure = [&](const char* name, int kind) {
+      double ms[2], draw[2];
+      for (int v = 0; v < 2; v++) {
+        view(BACK[v], UP[v]);
+        vkDeviceWaitIdle(ctx.dev);
+        const double t0 = now();
+        run(60);
+        vkDeviceWaitIdle(ctx.dev);
+        ms[v] = (now() - t0) * 1000 / 60;
+        draw[v] = ctx.ms[3];
+        if (kind < 0) base[v] = ms[v];
+        if (kind == 0) pic(v ? L"v_far" : L"v_near");
+      }
+      note("  %-22s near %5.1f ms (%+5.1f, draw %4.1f)   far %5.1f ms (%+5.1f, draw %4.1f)\n", name, ms[0], ms[0] - base[0], draw[0],
+           ms[1], ms[1] - base[1], draw[1]);
+    };
+    s.things.clear();
+    run(120);
+    measure("nothing built", -1);
+    lay(0);
+    run(30);
+    measure("64 mixed", 0);
+    for (const BuildPlan& p : PIECES) {
+      lay(p.shape);
+      run(10);
+      char name[40];
+      snprintf(name, sizeof name, "64 %s", p.name);
+      measure(name, p.shape);
+    }
+    measure("64 again (last)", 1);
+    s.things.clear();
+    measure("nothing again", 1);
+    return log;
+  }
+
   if (wcsstr(GetCommandLineW(), L" build")) {
     // shelters, a house on a slope, the hammer and what falls without its support: all through the keys and the mouse
     Survival& s = *G.surv;
@@ -1199,7 +1285,7 @@ std::string testSurvival(void (*pump)()) {
     auto wall = [&](int shape, int cell, int i, int side, int j, int k, float up) {
       // from the middle of the cell, at the foot of the edge
       const float u = side ? (i == cell ? 1.45f : -1.45f) : 0, v = side ? 0 : (j == 0 ? 1.45f : -1.45f);
-      return want(shape, 3.f * cell, 0, up, W_(3.f * cell + u, up + 0.25f, v), i, j, k, side);
+      return want(shape, 3.f * cell, 0, up, W_(3.f * cell + u, up + 0.05f, v), i, j, k, side);
     };
     missed = 0;
     wall(Sv::B_PLANKDOOR, 0, 0, 0, -1, 0, 0.2f);
@@ -1599,7 +1685,12 @@ std::string testSurvival(void (*pump)()) {
         in.key['E'] = false;
         run(3);
         const bool gone_ = s.things.size() == n - 1;
-        if (!gone_) note("  not broken: %s | %s\n", G.prompt.c_str(), G.told);
+        if (!gone_) {
+          int pi, ti;
+          const bool seen = G.lookedAt(pi, ti, 4.5f);
+          note("  not broken: %s | %s | hand %d building %d making %d menu %d seen %d piece %d thing %d\n", G.prompt.c_str(),
+               G.told, s.hand, s.building, s.making, (int)menuOpen, (int)seen, pi, ti);
+        }
         if (menuOpen) G.setMenu(false), run(3);
         s.hand = -1;
         return gone_;
