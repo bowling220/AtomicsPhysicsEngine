@@ -126,6 +126,109 @@ const BulkEdit* EditStore::findBulkNear(const WorldAdapter& world, const PlanetA
   return best;
 }
 
+const BulkEdit* EditStore::findDepositNear(const WorldAdapter& world, const PlanetAnchor& anchor,
+                                           double tolerance) const {
+  const int reach = reachOf(tolerance);
+  if (reach < 0 || !finiteAnchor(anchor)) return nullptr;
+  const LookupKey k = keyOf(world.radius(), anchor);
+  const BulkEdit* best = nullptr;
+  double bestD = tolerance;
+  forNeighbors(k, reach, [&](const LookupKey& nk) {
+    auto it = bulk_.find(nk);
+    if (it == bulk_.end()) return;
+    for (const BulkEdit& r : it->second) {
+      if (r.kind != EditKind::Deposited || r.body != static_cast<uint8_t>(world.body())) continue;
+      const double d = anchorDistance(world, anchor, r.anchor);
+      if (d <= tolerance && (best == nullptr || d < bestD)) {
+        best = &r;
+        bestD = d;
+      }
+    }
+  });
+  return best;
+}
+
+const BulkEdit* EditStore::findDepositUnder(const WorldAdapter& world, const PlanetAnchor& anchor, double radius,
+                                            bool looseOnly) const {
+  const int reach = reachOf(radius);
+  if (reach < 0 || !finiteAnchor(anchor)) return nullptr;
+  const LookupKey k = keyOf(world.radius(), anchor);
+  const uint8_t body = static_cast<uint8_t>(world.body());
+  PlanetAnchor flat = anchor;
+  flat.height = 0.0;
+  const BulkEdit* best = nullptr;
+  double bestD = 0;
+  forNeighbors(k, reach, [&](const LookupKey& nk) {
+    auto it = bulk_.find(nk);
+    if (it == bulk_.end()) return;
+    for (const BulkEdit& r : it->second) {
+      if (r.kind != EditKind::Deposited || r.body != body) continue;
+      if (looseOnly && !r.loose) continue;
+      PlanetAnchor rf = r.anchor;
+      rf.height = 0.0;
+      if (world.distanceMeters(flat, rf) > radius) continue;
+      const double d = anchorDistance(world, anchor, r.anchor);
+      if (best == nullptr || d < bestD) {
+        best = &r;
+        bestD = d;
+      }
+    }
+  });
+  return best;
+}
+
+const BulkEdit* EditStore::findRemovedUnder(const WorldAdapter& world, const PlanetAnchor& anchor, double radius) const {
+  const int reach = reachOf(radius);
+  if (reach < 0 || !finiteAnchor(anchor)) return nullptr;
+  const LookupKey k = keyOf(world.radius(), anchor);
+  const uint8_t body = static_cast<uint8_t>(world.body());
+  PlanetAnchor flat = anchor;
+  flat.height = 0.0;
+  const BulkEdit* best = nullptr;
+  double bestD = 0;
+  forNeighbors(k, reach, [&](const LookupKey& nk) {
+    auto it = bulk_.find(nk);
+    if (it == bulk_.end()) return;
+    for (const BulkEdit& r : it->second) {
+      if (r.kind != EditKind::Removed || r.body != body) continue;
+      PlanetAnchor rf = r.anchor;
+      rf.height = 0.0;
+      if (world.distanceMeters(flat, rf) > radius) continue;
+      const double d = anchorDistance(world, anchor, r.anchor);
+      if (best == nullptr || d < bestD) {
+        best = &r;
+        bestD = d;
+      }
+    }
+  });
+  return best;
+}
+
+double EditStore::removedDepthNear(const WorldAdapter& world, const PlanetAnchor& anchor, double radius) const {
+  if (!finiteAnchor(anchor) || !std::isfinite(radius) || !(radius >= 0.0)) return 0.0;
+  const int reach = reachOf(radius);
+  if (reach < 0) return 0.0;
+  const LookupKey k = keyOf(world.radius(), anchor);
+  PlanetAnchor flat = anchor;
+  flat.height = 0.0;
+  double deepest = 0.0;
+  forNeighbors(k, reach, [&](const LookupKey& nk) {
+    auto it = bulk_.find(nk);
+    if (it == bulk_.end()) return;
+    for (const BulkEdit& r : it->second) {
+      if (r.kind != EditKind::Removed || r.body != static_cast<uint8_t>(world.body())) continue;
+      if (world.distanceMeters(flat, r.anchor) > radius) continue;
+      PlanetAnchor rf = r.anchor;
+      rf.height = 0.0;
+      const double surface = world.groundHeight(rf);
+      if (!std::isfinite(surface)) continue;
+      const double depth = surface - r.anchor.height;
+      if (depth > deepest) deepest = depth;
+    }
+  });
+  return deepest;
+}
+
 bool EditStore::removeBulk(uint64_t id) {
   auto k = bulkKeyOf_.find(id);
   if (k == bulkKeyOf_.end()) return false;

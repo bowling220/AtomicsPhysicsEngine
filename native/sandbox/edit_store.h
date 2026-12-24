@@ -32,6 +32,9 @@ struct BulkEdit {
   Material material = Material::None;
   double amount = 0;
   EditKind kind = EditKind::Deposited;
+  // True for loose rubble made by a dig (stone shards on a new floor). The live bridge piles it in the terrain
+  // heightfield; removing the record removes only that pile and not the dug floor. Placed bulk records keep this false.
+  bool loose = false;
   uint32_t revision = 0;
 };
 
@@ -78,6 +81,23 @@ class EditStore {
   // On success, edit.id and edit.revision are set. The world adapter must match the body.
   bool addBulk(const WorldAdapter& world, BulkEdit& edit);
   const BulkEdit* findBulkNear(const WorldAdapter& world, const PlanetAnchor& anchor, double tolerance = DuplicateTolerance) const;
+  // Nearest Deposited bulk record of the same body within tolerance of anchor, or nullptr. Used to grab loose rubble
+  // on a dug floor before the player digs deeper.
+  const BulkEdit* findDepositNear(const WorldAdapter& world, const PlanetAnchor& anchor,
+                                  double tolerance = DuplicateTolerance) const;
+  // Nearest Deposited bulk record of the same body whose direction lies within radius metres of anchor along the
+  // surface, or nullptr. Height does not exclude a record: the live terrain piles above a stored anchor, so a hit on
+  // the raised pile must still find it. The nearest full 3D distance wins. With looseOnly true, only loose rubble
+  // records are considered.
+  const BulkEdit* findDepositUnder(const WorldAdapter& world, const PlanetAnchor& anchor, double radius,
+                                   bool looseOnly = false) const;
+  // Nearest Removed bulk record of the same body whose direction lies within radius metres of anchor along the
+  // surface, or nullptr. Height does not exclude a record: a brush dig finds the floor record under the hit. The
+  // nearest full 3D distance wins.
+  const BulkEdit* findRemovedUnder(const WorldAdapter& world, const PlanetAnchor& anchor, double radius) const;
+  // Deepest removed ground below untouched ground near the direction of anchor, within radius metres along the
+  // surface. Only Removed bulk records of the same body count. Returns 0 when there are none.
+  double removedDepthNear(const WorldAdapter& world, const PlanetAnchor& anchor, double radius) const;
   bool removeBulk(uint64_t id);
   std::size_t bulkCount() const { return bulkCount_; }
 

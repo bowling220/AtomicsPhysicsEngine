@@ -68,6 +68,11 @@ void Game::options(Globals& g) {
     g.opt[6][1] = pullAt.y;
     g.opt[6][2] = pullAt.z;
     g.opt[6][3] = -1;
+  } else if (sandboxAimFix) {
+    g.opt[6][0] = sandboxAimAt[0];
+    g.opt[6][1] = sandboxAimAt[1];
+    g.opt[6][2] = sandboxAimAt[2];
+    g.opt[6][3] = -1;  // interact.comp takes this as the look point for this frame's brush edit
   }
   cloudNumbers(g);
   skyNumbers(g);

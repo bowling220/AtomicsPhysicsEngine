@@ -46,6 +46,7 @@
 // the global namespace, so their types match the separately compiled sandbox .cpp files.
 #include "../sandbox/adapter.h"
 #include "../sandbox/edit_store.h"
+#include "../sandbox/geology.h"
 #include "../sandbox/interaction.h"
 #include "../sandbox/inventory.h"
 #include "../sandbox/raycast.h"

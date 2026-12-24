@@ -583,7 +583,10 @@ struct Game {
   sandbox::Inventory sandboxInv;
   sandbox::EditStore sandboxStore;
   sandbox::RecipeBook sandboxRecipes;
-  sandbox::EngineEdit sandboxPending{};
+  std::vector<sandbox::EngineEdit> sandboxQueue;  // edits for the engine, one brush edit per frame
+  bool sandboxAimFix = false;  // put this frame's brush at sandboxAimAt instead of the look point
+  float sandboxAimAt[3] = {};
+  int sandboxHold = 0;  // frames to ignore sandbox clicks after a held aim point, until stateAt is fresh again
   uint64_t sandboxChart = 0;
 
   planet::D3 under() const { return W.chart.dir(eye.x, eye.z); }
@@ -616,6 +619,7 @@ struct Game {
   void sandboxChartChanged();
   void sandboxLocal(const sandbox::PlanetAnchor& a, float out[3]) const;
   bool sandboxTarget(const sandbox::AnalyticAdapter& world, sandbox::RayHit& out) const;
+  void sandboxBrushDig(float radius, float rate, float step);
   bool sandboxHarvest();
   bool sandboxPlace();
 

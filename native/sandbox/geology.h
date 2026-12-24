@@ -6,8 +6,12 @@
 #include <cstdint>
 
 #include "adapter.h"
+#include "edit_store.h"
+#include "material.h"
 
 namespace sandbox {
+
+constexpr double DigRadius = 0.35;  // metres; radius of a dug hole record
 
 // Unit direction from the globe middle.
 struct D3 {
@@ -59,6 +63,24 @@ GeologySample sampleAt(const WorldAdapter& world, const D3& n, double depth);
 
 // Shortest distance in metres from the point (n, depth) to the solid disc. Zero means inside or on the disc.
 double distanceToDisc(const WorldAdapter& world, const D3& n, double depth, const OreDisc& disc);
+
+// Bulk ground material that matches a rock type.
+Material materialForRock(RockType rock);
+
+// Depth in metres below untouched ground at an anchor. It is the larger of the height drop from untouched ground
+// and the deepest removed ground record in the column within holeRadius metres, so repeated digs at one spot keep
+// going deeper even when the hit anchor does not move.
+double dugDepthAt(const WorldAdapter& world, const EditStore& store, const PlanetAnchor& anchor,
+                  double holeRadius = DigRadius);
+
+// Rock type of the ground at an anchor, with removed ground records from store counted in the depth. The bottom of
+// a dug hole reaches deeper strata.
+RockType groundRockAt(const WorldAdapter& world, const EditStore& store, const PlanetAnchor& anchor,
+                      double holeRadius = DigRadius);
+
+// Rock type of the ground at an anchor, without a store. The depth below untouched ground is the local ground
+// height minus the anchor height, clamped to zero.
+RockType groundRockAt(const WorldAdapter& world, const PlanetAnchor& anchor);
 
 const char* rockName(RockType rock);
 const char* oreName(OreType ore);

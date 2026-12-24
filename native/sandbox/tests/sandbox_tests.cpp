@@ -13,6 +13,7 @@
 #include "prospect.h"
 #include "raycast.h"
 #include "recipes.h"
+#include "../../beach/sandbox_sink.h"
 
 namespace {
 
@@ -1107,6 +1108,364 @@ void testExcavationStore() {
   check(!store.removeExcavation(shaft.id), "removing the same excavation twice returns false");
 }
 
+void testGeologyTerrainBridge() {
+  using namespace sandbox;
+  AnalyticAdapter world(0);
+
+  check(materialForRock(RockType::Sedimentary) == Material::Sand, "sedimentary rock harvests as sand");
+  check(materialForRock(RockType::Metamorphic) == Material::StoneShard, "metamorphic rock harvests as stone shards");
+  check(materialForRock(RockType::Igneous) == Material::Gravel, "igneous rock harvests as gravel");
+  check(materialForRock(RockType::DeepBasalt) == Material::StoneShard, "deep basalt harvests as stone shards");
+
+  const Probe p = findGoodHit(world);
+  check(p.hit.hit, "ray hit for the geology terrain bridge check");
+  if (!p.hit.hit) return;
+  const D3 n = normalized(d3FromAnchor(p.hit.anchor));
+  PlanetAnchor flat = p.hit.anchor;
+  flat.height = 0;
+  const double surface = world.groundHeight(flat);
+  const double depth = surface - p.hit.anchor.height > 0 ? surface - p.hit.anchor.height : 0.0;
+  check(groundRockAt(world, p.hit.anchor) == strataAt(world, n, depth),
+        "ground rock at a hit matches the strata at its depth below the surface");
+
+  PlanetAnchor deep = p.hit.anchor;
+  deep.height = surface - 500.0;
+  check(groundRockAt(world, deep) == RockType::DeepBasalt, "ground 500 m below the surface is deep basalt");
+  check(groundRockAt(world, deep) == strataAt(world, n, 500.0), "deep ground rock matches strataAt at 500 m");
+
+  EditStore store;
+  const double oneDig = 0.25 / (3.14159265358979323846 * DigRadius * DigRadius);
+  const Material ground = materialForRock(groundRockAt(world, p.hit.anchor));
+  const HarvestResult h = harvestBulk(world, store, p.hit, ground, 0.25);
+  check(h.ok && h.fromGround, "harvest of ground rock succeeds");
+  check(store.bulkCount() == 1, "harvest keeps one removed bulk record");
+  check(store.excavationCount() == 1, "harvest of ground leaves one excavation record");
+  const double firstDepth = dugDepthAt(world, store, p.hit.anchor, DigRadius);
+  check(firstDepth >= oneDig - 1e-9, "one dig lowers the hole floor by at least one dig depth");
+  check(groundRockAt(world, store, p.hit.anchor) == strataAt(world, n, firstDepth),
+        "ground rock with the store counts the removed ground in the depth");
+  ExcavationRecord probe;
+  probe.nx = p.hit.anchor.nx;
+  probe.ny = p.hit.anchor.ny;
+  probe.nz = p.hit.anchor.nz;
+  probe.depth = firstDepth;
+  const ExcavationRecord* dug = store.findExcavationNear(world, probe);
+  check(dug != nullptr, "excavation record is found at the dug direction and depth");
+  check(dug != nullptr && dug->radius == DigRadius, "excavation record keeps the dig radius");
+  check(dug != nullptr && dug->nx == p.hit.anchor.nx && dug->ny == p.hit.anchor.ny && dug->nz == p.hit.anchor.nz,
+        "excavation record keeps the full double hit direction");
+  check(!recordDig(world, store, p.hit), "a second dig at the same place does not add a duplicate excavation");
+  check(store.excavationCount() == 1, "duplicate dig leaves the excavation count unchanged");
+
+  // A second harvest at the same hit point digs below the first removed record.
+  const HarvestResult again = harvestBulk(world, store, p.hit, ground, 0.25);
+  check(again.ok && again.fromGround, "a second harvest at the same hit point succeeds");
+  check(store.bulkCount() == 2 && store.excavationCount() == 2, "each dig adds a bulk record and an excavation");
+  const double secondDepth = dugDepthAt(world, store, p.hit.anchor, DigRadius);
+  check(near(secondDepth - firstDepth, oneDig, 1e-9), "a repeated dig adds one dig depth to the hole floor");
+  check(secondDepth > firstDepth, "a repeated dig reaches deeper ground");
+  check(groundRockAt(world, store, p.hit.anchor) == strataAt(world, n, secondDepth),
+        "ground rock after a repeated dig matches strataAt at the deeper depth");
+  probe.depth = secondDepth;
+  const ExcavationRecord* deeper = store.findExcavationNear(world, probe);
+  check(deeper != nullptr && deeper->id != dug->id, "the repeated dig leaves a deeper excavation record");
+}
+
+void testDeepStrataRubble() {
+  using namespace sandbox;
+  AnalyticAdapter world(0);
+  const Probe p = findGoodHit(world);
+  check(p.hit.hit, "ray hit for the deep strata rubble check");
+  if (!p.hit.hit) return;
+  const D3 n = normalized(d3FromAnchor(p.hit.anchor));
+  PlanetAnchor flat = p.hit.anchor;
+  flat.height = 0;
+  const double surface = world.groundHeight(flat);
+
+  // Find the first depth where the rock becomes a deeper stone stratum.
+  double boundary = 0;
+  for (double d = 0.0; d < 300.0; d += 0.25) {
+    if (strataAt(world, n, d) != RockType::Sedimentary) {
+      boundary = d;
+      break;
+    }
+  }
+  check(boundary > 0.0, "a deeper stone stratum exists below the surface");
+  if (!(boundary > 0.0)) return;
+
+  const double oneDig = 0.25 / (3.14159265358979323846 * DigRadius * DigRadius);
+  RayHit deepHit = p.hit;
+  deepHit.anchor.nx = n.x;
+  deepHit.anchor.ny = n.y;
+  deepHit.anchor.nz = n.z;
+  deepHit.anchor.height = surface - (boundary - 0.25);  // one dig crosses into the stone layer
+  EditStore store;
+  const Material ground = materialForRock(groundRockAt(world, store, deepHit.anchor));
+  const HarvestResult dig = harvestBulk(world, store, deepHit, ground, 0.25);
+  check(dig.ok && dig.fromGround, "a dig into deeper strata succeeds");
+  check(dig.drops.empty(), "a dig into deeper strata gives no direct drop");
+  check(dig.rubble == 4, "a deep stone dig fills the new floor with four shard records");
+  check(dig.rubbleEdits.size() == 4, "the deep dig returns its shard records for the live terrain pile");
+  bool shardRecordsOk = dig.rubbleEdits.size() == 4;
+  for (const BulkEdit& e : dig.rubbleEdits) {
+    if (!e.loose || e.kind != EditKind::Deposited || e.material != Material::StoneShard || !(e.amount > 0))
+      shardRecordsOk = false;
+  }
+  check(shardRecordsOk, "each returned rubble record is loose deposited stone shard material");
+  check(store.bulkCount() == 5, "one removed record and four deposited shard records are stored");
+  check(store.excavationCount() == 1, "the deep stone dig leaves an excavation record");
+
+  const double floorDepth = dugDepthAt(world, store, deepHit.anchor, DigRadius);
+  check(strataAt(world, n, floorDepth) != RockType::Sedimentary, "the new hole floor is in the deeper stratum");
+  RayHit nextHit = deepHit;
+  nextHit.anchor.height = surface - floorDepth;
+  const BulkEdit* shard = store.findDepositNear(world, nextHit.anchor, HarvestTolerance);
+  check(shard != nullptr && shard->material == Material::StoneShard && shard->loose,
+        "a loose cobblestone shard sits on the new floor");
+
+  // The live terrain piles the shards above the floor. A grab on that raised pile still finds and takes one shard
+  // instead of digging deeper, and adds no excavation record.
+  RayHit pileHit = nextHit;
+  pileHit.anchor.height = surface - floorDepth + DigRadius;
+  check(store.findDepositNear(world, pileHit.anchor, HarvestTolerance) == nullptr,
+        "a raised pile hit is out of the plain tolerance for findDepositNear");
+  check(store.findDepositUnder(world, pileHit.anchor, HarvestTolerance) != nullptr,
+        "a raised pile hit finds a shard in the column under it");
+  const HarvestResult pileGrab = harvestBulk(world, store, pileHit, ground, 0.25);
+  check(pileGrab.ok && !pileGrab.fromGround && pileGrab.loose, "a grab on the raised rubble pile takes a shard");
+  check(pileGrab.drops.size() == 1 && pileGrab.drops[0].material == Material::StoneShard,
+        "a grab on the raised pile returns stone shard material");
+  check(store.excavationCount() == 1, "a grab on the raised pile adds no excavation record");
+
+  // Each grab removes one shard instead of digging deeper. All four must go before the next dig.
+  for (int i = 0; i < 3; i++) {
+    const HarvestResult grab = harvestBulk(world, store, nextHit, ground, 0.25);
+    check(grab.ok && !grab.fromGround && grab.loose, "grabbing rubble takes a shard instead of digging deeper");
+    check(grab.drops.size() == 1 && grab.drops[0].material == Material::StoneShard,
+          "a grabbed shard returns stone shard material");
+    check(store.excavationCount() == 1, "grabbing rubble adds no excavation record");
+  }
+  check(store.bulkCount() == 1, "only the removed ground record remains after the rubble is cleared");
+  check(store.findDepositNear(world, nextHit.anchor, HarvestTolerance) == nullptr, "no shard remains on the floor");
+
+  const HarvestResult deeper = harvestBulk(world, store, nextHit, ground, 0.25);
+  check(deeper.ok && deeper.fromGround, "after clearing the rubble the player can dig further");
+  check(deeper.rubble == 4 && deeper.drops.empty(), "the next deep dig fills the new floor with shards again");
+  check(store.excavationCount() == 2, "the next dig adds a deeper excavation record");
+  const double deeperDepth = dugDepthAt(world, store, nextHit.anchor, DigRadius);
+  check(near(deeperDepth - floorDepth, oneDig, 1e-9), "the next dig goes one dig deeper");
+}
+
+void testRubbleBridgeEdits() {
+  using namespace sandbox;
+  const float local[3] = { 12.5f, 3.0f, -7.25f };
+  BulkEdit shard;
+  shard.material = Material::StoneShard;
+  shard.amount = 0.0625;
+  shard.kind = EditKind::Deposited;
+  shard.loose = true;
+  const EngineEdit pile = toEngineEdit(shard, local);
+  check(pile.useBrush && pile.brushMode == 2, "a loose shard record makes a terrain pile edit");
+  check(near(pile.radius, ShardBrushRadius, 1e-6) && near(pile.amount, 0.0625, 1e-6) && pile.paint[1] == 1.f,
+        "a loose shard pile spreads, keeps its volume and paints gravel");
+  check(pile.at[0] == local[0] && pile.at[1] == local[1] && pile.at[2] == local[2],
+        "a shard pile edit keeps the record anchor");
+  BulkEdit grab = shard;
+  grab.kind = EditKind::Removed;
+  const EngineEdit clear = toEngineEdit(grab, local);
+  check(clear.useBrush && clear.brushMode == 1, "a loose shard grab makes a terrain dig edit");
+  check(clear.radius == pile.radius && near(clear.amount, pile.amount, 1e-9),
+        "a grab removes exactly the pile brush it was given");
+  BulkEdit floorDig;
+  floorDig.material = Material::StoneShard;
+  floorDig.amount = 0.25;
+  floorDig.kind = EditKind::Removed;
+  const EngineEdit dug = toEngineEdit(floorDig, local, static_cast<float>(DigRadius));
+  check(dug.radius == static_cast<float>(DigRadius) && near(dug.amount, 0.25, 1e-9),
+        "a ground dig keeps the dig radius even in stone ground");
+
+  const double surface = 100.0, radius = DigRadius;
+  const double oneDig = 0.25 / (3.14159265358979323846 * radius * radius);
+  const double oldDepth = 2.0, floorDepth = oldDepth + oneDig;
+  const double floorHit = surface - oldDepth;
+  const float flat = digAmountForFloor(floorHit, surface, floorDepth, radius, 0.25);
+  check(near(flat, 0.25, 1e-5), "a dig at the hole floor uses one dig of volume");
+  const double sideHit = surface - 1.25;
+  const float side = digAmountForFloor(sideHit, surface, floorDepth, radius, 0.9);
+  check(side > 0.25f, "a dig part way up the side removes extra ground");
+  check(near(sideHit - side / (3.14159265358979323846 * radius * radius), surface - floorDepth, 1e-5),
+        "the dig leaves the visible floor at the recorded depth");
+  check(digAmountForFloor(NAN, surface, floorDepth, radius, 0.25) == 0.25f,
+        "a missing hit height falls back to the plain dig amount");
+}
+
+void testRubbleVolumeRoundTrip() {
+  using namespace sandbox;
+  constexpr double Pi = 3.14159265358979323846;
+  check(near(itemVolume(Material::StoneShard), 0.0625, 1e-12), "one cobblestone shard item holds 0.0625 m3");
+  check(near(itemVolume(Material::Sand), 0.25, 1e-12) && near(itemVolume(Material::Gravel), 0.25, 1e-12) &&
+            near(itemVolume(Material::Water), 0.25, 1e-12),
+        "a normal bulk item still holds one 0.25 m3 scoop");
+  check(itemCountForVolume(Material::StoneShard, 0.0625) == 1, "a loose shard drop gives one shard item");
+  check(itemCountForVolume(Material::StoneShard, 0.25) == 4, "a full stone dig worth of shards gives four items");
+  check(itemCountForVolume(Material::Sand, 0.25) == 1 && itemCountForVolume(Material::Sand, 0.0) == 0 &&
+            itemCountForVolume(Material::None, 0.25) == 0,
+        "normal bulk item counts are unchanged");
+
+  AnalyticAdapter world(0);
+  const Probe p = findGoodHit(world);
+  check(p.hit.hit, "ray hit for the rubble volume round trip");
+  if (!p.hit.hit) return;
+  const D3 n = normalized(d3FromAnchor(p.hit.anchor));
+  PlanetAnchor flat = p.hit.anchor;
+  flat.height = 0;
+  const double surface = world.groundHeight(flat);
+  double boundary = 0;
+  for (double d = 0.0; d < 300.0; d += 0.25) {
+    if (strataAt(world, n, d) != RockType::Sedimentary) {
+      boundary = d;
+      break;
+    }
+  }
+  check(boundary > 0.0, "a deeper stone stratum exists for the rubble volume check");
+  if (!(boundary > 0.0)) return;
+
+  // One deep stone dig: the loose shards it spawns total the volume of the dug hole.
+  RayHit deepHit = p.hit;
+  deepHit.anchor.nx = n.x;
+  deepHit.anchor.ny = n.y;
+  deepHit.anchor.nz = n.z;
+  deepHit.anchor.height = surface - (boundary - 0.25);
+  EditStore store;
+  const Material ground = materialForRock(groundRockAt(world, store, deepHit.anchor));
+  const double holeVolume = 0.25;
+  const HarvestResult dig = harvestBulk(world, store, deepHit, ground, holeVolume);
+  check(dig.ok && dig.fromGround && dig.rubble == 4, "the deep dig spawns four shards");
+  double spawned = 0;
+  for (const BulkEdit& shard : dig.rubbleEdits) spawned += shard.amount;
+  check(near(spawned, holeVolume, 1e-9), "the spawned shard pile totals the volume of the dug hole");
+  const double floorDepth = dugDepthAt(world, store, deepHit.anchor, DigRadius);
+  check(near(Pi * DigRadius * DigRadius * floorDepth, holeVolume, 1e-9),
+        "the hole depth and radius hold the same volume as the spawned pile");
+  RayHit floorHit = deepHit;
+  floorHit.anchor.height = surface - floorDepth;
+  const BulkEdit* removed = store.findBulkNear(world, floorHit.anchor, 0.001);
+  check(removed != nullptr && removed->kind == EditKind::Removed && near(removed->amount, spawned, 1e-9),
+        "the removed ground record and the spawned pile keep the same volume");
+
+  // Grab one shard and throw the item it gave back: both move 0.0625 m3, so the pile does not grow.
+  const HarvestResult grab = harvestBulk(world, store, floorHit, ground, holeVolume);
+  check(grab.ok && !grab.fromGround && grab.loose, "a grabbed loose shard leaves the hole floor");
+  check(grab.drops.size() == 1 && grab.drops[0].material == Material::StoneShard &&
+            near(grab.drops[0].amount, ShardItemVolume, 1e-12),
+        "one grab returns 0.0625 m3 of stone shard");
+  const uint32_t got = grab.drops.empty() ? 0 : itemCountForVolume(grab.drops[0].material, grab.drops[0].amount);
+  check(got == 1, "one grabbed shard is one carried item");
+  const double thrown = got * itemVolume(Material::StoneShard);
+  check(near(thrown, 0.0625, 1e-12), "the shard item holds the 0.0625 m3 the grab returned");
+
+  RayHit put = p.hit;
+  put.anchor = offsetGround(world, p.hit.anchor, 4.0, 0.0);
+  const PlanetAnchor away = offsetGround(world, p.hit.anchor, 8.0, 0.0);
+  const PlayerCapsule elsewhere{ away, 0.35, 1.8 };
+  const PlaceResult placed = placeBulk(world, store, put, Material::StoneShard, thrown, elsewhere);
+  check(placed.ok && near(placed.edit.amount, 0.0625, 1e-12), "one thrown shard item places 0.0625 m3");
+  const float local[3] = {};
+  const EngineEdit pile = toEngineEdit(placed.edit, local);
+  check(pile.useBrush && near(pile.amount, placed.edit.amount, 1e-6) && near(pile.radius, ShardBrushRadius, 1e-6),
+        "the thrown shard pile uses the grabbed piece volume and shard radius");
+  const HarvestResult pickUp = harvestBulk(world, store, put, ground, holeVolume);
+  check(pickUp.ok && !pickUp.fromGround && !pickUp.loose && pickUp.drops.size() == 1 &&
+            near(pickUp.drops[0].amount, 0.0625, 1e-12),
+        "picking the thrown shard up returns the same 0.0625 m3");
+
+  // Clear the rest of the rubble and count what the player can throw back.
+  uint32_t shardItems = got;
+  for (int i = 0; i < 3; i++) {
+    const HarvestResult more = harvestBulk(world, store, floorHit, ground, holeVolume);
+    check(more.ok && !more.fromGround && more.loose, "each grab takes one more loose shard");
+    if (!more.drops.empty()) shardItems += itemCountForVolume(more.drops[0].material, more.drops[0].amount);
+  }
+  check(shardItems == 4 && store.bulkCount() == 1, "clearing the rubble gives four shard items");
+  check(near(shardItems * itemVolume(Material::StoneShard), holeVolume, 1e-12),
+        "the cleared shards can be thrown back as exactly the volume of the dug hole");
+}
+
+void testBrushDigRecords() {
+  using namespace sandbox;
+  constexpr double Pi = 3.14159265358979323846;
+  AnalyticAdapter world(0);
+  const Probe p = findGoodHit(world);
+  check(p.hit.hit, "ray hit for the engine brush dig record check");
+  if (!p.hit.hit) return;
+  PlanetAnchor flat = p.hit.anchor;
+  flat.height = 0;
+  const double surface = world.groundHeight(flat);
+
+  // Editor-like brush steps at one spot: one removed record follows the floor and keeps the summed volume.
+  EditStore store;
+  const double radius = DigRadius, lowering = 0.01;
+  RayHit hit = p.hit;
+  const double startHeight = hit.anchor.height;
+  for (int i = 0; i < 6; i++) {
+    check(brushDig(world, store, hit, radius, lowering, Material::Sand), "a brush dig step is recorded");
+    hit.anchor.height -= lowering;  // the next frame looks at the lowered ground
+  }
+  check(store.bulkCount() == 1, "brush digs at one spot keep one removed record");
+  const BulkEdit* rec = store.findBulkNear(world, hit.anchor, 0.05);
+  check(rec != nullptr && rec->kind == EditKind::Removed && rec->material == Material::Sand,
+        "the brush dig leaves a removed ground record at the new floor");
+  check(near(rec ? rec->amount : 0.0, 6 * lowering * Pi * radius * radius, 1e-9),
+        "the brush dig record keeps the removed volume of every step");
+  check(near(rec ? rec->anchor.height : 0.0, startHeight - 6 * lowering, 1e-9),
+        "the brush dig record floor follows the lowered ground");
+  check(near(dugDepthAt(world, store, p.hit.anchor, DigRadius), surface - startHeight + 6 * lowering, 1e-9),
+        "the brush dug depth is known from the original surface hit");
+  check(store.excavationCount() == 1, "the brush dig also leaves an excavation record");
+
+  // The later sandbox dig starts from the recorded floor, goes one dig deeper, and its brush amount is one dig.
+  RayHit floorHit = hit;
+  const double oneDig = 0.25 / (Pi * DigRadius * DigRadius);
+  const double preDepth = dugDepthAt(world, store, floorHit.anchor, DigRadius);
+  const HarvestResult dig = harvestBulk(world, store, floorHit, Material::Sand, 0.25);
+  check(dig.ok && dig.fromGround, "a sandbox dig after an engine brush dig succeeds");
+  const double floorDepth = dugDepthAt(world, store, floorHit.anchor, DigRadius);
+  check(near(floorDepth, preDepth + oneDig, 1e-9), "the sandbox dig goes one dig below the brush-dug floor");
+  check(near(digAmountForFloor(floorHit.anchor.height, surface, floorDepth, DigRadius, 0.25), 0.25, 1e-5),
+        "the bridge dig amount from the brush-dug floor is one dig");
+  const BulkEdit* after = store.findBulkNear(world, floorHit.anchor, oneDig + 0.01);
+  check(after != nullptr && after->kind == EditKind::Removed &&
+            near(after->anchor.height, floorHit.anchor.height - oneDig, 1e-9),
+        "the sandbox dig record sits one dig below the visible brush-dug floor");
+
+  // The brush digging through an older deeper removed record merges it instead of being blocked by the duplicate rule.
+  EditStore mergeStore;
+  RayHit m = p.hit;
+  m.anchor.height = surface - 0.30;
+  BulkEdit nearOld;
+  nearOld.anchor = m.anchor;
+  nearOld.anchor.height = surface - 0.31;
+  nearOld.material = Material::Sand;
+  nearOld.amount = 0.2;
+  nearOld.kind = EditKind::Removed;
+  check(mergeStore.addBulk(world, nearOld), "a floor record is stored for the merge check");
+  BulkEdit deepOld;
+  deepOld.anchor = m.anchor;
+  deepOld.anchor.height = surface - 0.65;
+  deepOld.material = Material::Sand;
+  deepOld.amount = 0.7;
+  deepOld.kind = EditKind::Removed;
+  check(mergeStore.addBulk(world, deepOld), "an older deeper record is stored for the merge check");
+  const double step = 0.33;
+  check(brushDig(world, mergeStore, m, radius, step, Material::Sand), "the deep brush dig step is recorded");
+  check(mergeStore.bulkCount() == 1, "the brush dig merges the older removed record it reaches");
+  const BulkEdit* merged = mergeStore.findBulkNear(world, m.anchor, 0.40);
+  check(merged != nullptr && near(merged->anchor.height, surface - 0.64, 1e-9),
+        "the merged record holds the deepest brush-dug floor");
+  check(merged != nullptr && near(merged->amount, 0.2 + 0.7 + step * Pi * radius * radius, 1e-9),
+        "the merged record keeps the removed volume of all merged steps");
+}
+
 }  // namespace
 
 int main() {
@@ -1128,6 +1487,11 @@ int main() {
   testRadiusInvariance();
   testDensityAndNodeSearch();
   testExcavationStore();
+  testGeologyTerrainBridge();
+  testDeepStrataRubble();
+  testRubbleBridgeEdits();
+  testRubbleVolumeRoundTrip();
+  testBrushDigRecords();
   std::printf("sandbox tests: %d checks, %d failures\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

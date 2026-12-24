@@ -238,6 +238,49 @@ double distanceToDisc(const WorldAdapter& world, const D3& n, double depth, cons
   return std::sqrt(dr * dr + dp * dp);
 }
 
+Material materialForRock(RockType rock) {
+  switch (rock) {
+    case RockType::Sedimentary: return Material::Sand;
+    case RockType::Metamorphic: return Material::StoneShard;
+    case RockType::Igneous: return Material::Gravel;
+    case RockType::DeepBasalt: return Material::StoneShard;
+    default: return Material::None;
+  }
+}
+
+double dugDepthAt(const WorldAdapter& world, const EditStore& store, const PlanetAnchor& anchor, double holeRadius) {
+  if (!std::isfinite(holeRadius) || !(holeRadius > 0.0)) holeRadius = DigRadius;
+  double depth = 0.0;
+  PlanetAnchor flat = anchor;
+  flat.height = 0.0;
+  if (std::isfinite(anchor.height)) {
+    const double surface = world.groundHeight(flat);
+    if (std::isfinite(surface)) depth = surface - anchor.height;
+  }
+  if (!(depth > 0.0) || !std::isfinite(depth)) depth = 0.0;
+  const double removed = store.removedDepthNear(world, anchor, holeRadius);
+  if (removed > depth) depth = removed;
+  return depth;
+}
+
+RockType groundRockAt(const WorldAdapter& world, const EditStore& store, const PlanetAnchor& anchor, double holeRadius) {
+  const D3 n = normalized(d3FromAnchor(anchor));
+  return strataAt(world, n, dugDepthAt(world, store, anchor, holeRadius));
+}
+
+RockType groundRockAt(const WorldAdapter& world, const PlanetAnchor& anchor) {
+  const D3 n = normalized(d3FromAnchor(anchor));
+  PlanetAnchor flat = anchor;
+  flat.height = 0;
+  double depth = 0;
+  if (std::isfinite(anchor.height)) {
+    const double surface = world.groundHeight(flat);
+    if (std::isfinite(surface)) depth = surface - anchor.height;
+  }
+  if (!(depth > 0.0)) depth = 0.0;
+  return strataAt(world, n, depth);
+}
+
 const char* rockName(RockType rock) {
   switch (rock) {
     case RockType::Sedimentary: return "sedimentary";

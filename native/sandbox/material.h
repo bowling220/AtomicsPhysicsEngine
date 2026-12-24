@@ -2,6 +2,7 @@
 // mechanics (grab, clump, pour). There are no cube blocks. Wood exists only as log segments (LogRecord in edit_store.h).
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 namespace sandbox {
@@ -19,6 +20,23 @@ enum class Material : uint8_t {
 constexpr bool isBulk(Material m) {
   return m == Material::Sand || m == Material::Dirt || m == Material::Gravel || m == Material::StoneShard ||
          m == Material::Water;
+}
+
+// Volume in cubic metres of one carried item. A normal bulk item is one dig scoop (0.25 m3). A loose cobblestone
+// shard is one quarter of a stone dig, so grabbing and throwing a shard move the same 0.0625 m3.
+constexpr double BulkItemVolume = 0.25;
+constexpr double ShardItemVolume = 0.0625;
+
+constexpr double itemVolume(Material m) {
+  return m == Material::StoneShard ? ShardItemVolume : BulkItemVolume;
+}
+
+// Number of carried items that hold a bulk volume. The volume rounds to the nearest item; a positive volume that
+// rounds to zero is one item, so a drop never vanishes.
+inline uint32_t itemCountForVolume(Material m, double volume) {
+  if (m == Material::None || !(volume > 0.0) || !std::isfinite(volume)) return 0;
+  const double n = std::round(volume / itemVolume(m));
+  return n < 1.0 ? 1u : static_cast<uint32_t>(n);
 }
 
 inline const char* materialName(Material m) {

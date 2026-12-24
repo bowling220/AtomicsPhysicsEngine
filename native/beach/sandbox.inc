@@ -24,7 +24,9 @@ void Game::sandboxChartChanged() {
   // Records already keep full double planet anchors, so they stay valid. Drop the one-frame pending edit and note the
   // new chart; the next target and edit use the new chart through W.chart.
   sandboxChart = W.chart.id;
-  sandboxPending = sandbox::EngineEdit{};
+  sandboxQueue.clear();
+  sandboxAimFix = false;
+  sandboxHold = 0;
 }
 
 void Game::sandboxLocal(const sandbox::PlanetAnchor& a, float out[3]) const {
@@ -79,6 +81,8 @@ bool Game::sandboxTarget(const sandbox::AnalyticAdapter& world, sandbox::RayHit&
 
 void Game::sandboxControl(float dt) {
   if (!sandboxReady) sandboxInit();
+  const bool settling = sandboxHold > 0;
+  if (sandboxHold > 0) --sandboxHold;
   if (menuOpen || editing || dive.on) {
     sandboxPrevL = in.left;
     sandboxPrevR = in.right;
@@ -124,8 +128,11 @@ void Game::sandboxControl(float dt) {
   const bool pressR = in.right && !sandboxPrevR;
   sandboxPrevL = in.left;
   sandboxPrevR = in.right;
-  if (pressL) sandboxHarvest();
-  if (pressR) sandboxPlace();
+  // Edits apply one per frame. A click waits until the queue is empty and the look point comes from a frame with no
+  // held aim point, so the target and its height are current.
+  const bool wait = settling || !sandboxQueue.empty();
+  if (pressL && !wait) sandboxHarvest();
+  if (pressR && !wait) sandboxPlace();
   in.left = in.right = false;  // sandbox clicks do not also pick up, throw or dig
   (void)dt;
 }
@@ -137,46 +144,66 @@ bool Game::sandboxHarvest() {
     tell("Sandbox: no ground in reach.", 2.5f);
     return false;
   }
-  const sandbox::ItemStack& sel = sandboxInv.selectedStack();
-  const sandbox::Material ground = sandbox::isBulk(sel.material) && sel.material != sandbox::Material::Water
-                                       ? sel.material
-                                       : sandbox::Material::Sand;
+  // Ground rock type comes from the geology strata at the hit point; removed ground records count in the depth, so a
+  // dug hole reaches deeper strata.
+  const sandbox::Material ground = sandbox::materialForRock(sandbox::groundRockAt(world, sandboxStore, hit.anchor));
   const double amount = 0.25;
   const sandbox::HarvestResult r = sandbox::harvestBulk(world, sandboxStore, hit, ground, amount);
-  if (!r.ok || r.drops.empty()) {
+  if (!r.ok) {
     tell("Sandbox: nothing to harvest here.", 2.5f);
     return false;
   }
-  uint32_t got = 0, left = 0;
-  for (const sandbox::Drop& d : r.drops) {
-    const uint32_t n = (uint32_t)std::max(1.0, std::round(d.amount / amount));
-    const uint32_t rest = sandboxInv.add(d.material, n);
-    got += n - rest;
-    left += rest;
+  if (!r.drops.empty()) {
+    uint32_t got = 0, left = 0;
+    for (const sandbox::Drop& d : r.drops) {
+      const uint32_t n = sandbox::itemCountForVolume(d.material, d.amount);
+      const uint32_t rest = sandboxInv.add(d.material, n);
+      got += n - rest;
+      left += rest;
+    }
+    if (left > 0) tell("Sandbox: inventory full, some drops did not fit.", 2.5f);
+    else {
+      char msg[96];
+      snprintf(msg, sizeof msg, r.loose ? "Cleared rubble: %s x%u." : "Harvested %s x%u.",
+               sandbox::materialName(r.drops[0].material), (unsigned)got);
+      tell(msg, 2.5f);
+    }
+  } else if (r.rubble > 0) {
+    char msg[120];
+    snprintf(msg, sizeof msg, "Dug stone. %u loose cobblestone shards fill the hole; grab them to dig deeper.",
+             (unsigned)r.rubble);
+    tell(msg, 3.0f);
   }
-  if (left > 0) tell("Sandbox: inventory full, some drops did not fit.", 2.5f);
-  else {
-    char msg[96];
-    snprintf(msg, sizeof msg, "Harvested %s x%u.", sandbox::materialName(r.drops[0].material), (unsigned)got);
-    tell(msg, 2.5f);
-  }
-
-  // Send the dig to the engine through the brush path. The old record is gone, so make the same edit as a removed one.
-  sandbox::BulkEdit dug;
-  dug.anchor = r.at;
-  dug.material = r.drops[0].material;
-  dug.amount = r.drops[0].amount;
-  dug.kind = sandbox::EditKind::Removed;
-  const float* st = beach.stateAt(0);
+  // Send the change to the engine through the terrain brush path. A dug floor is removed one dig deeper. A grabbed
+  // placed record or loose cobblestone shard removes only the pile that was added for that record, so the floor is not
+  // dug again. A deep stone dig also queues one pile edit for each loose shard so the rubble shows in the terrain.
+  const sandbox::Drop drop = r.drops.empty() ? sandbox::Drop{ ground, amount } : r.drops[0];
+  sandbox::BulkEdit change;
+  change.anchor = r.at;
+  change.material = drop.material;
+  change.amount = drop.amount;
+  change.kind = sandbox::EditKind::Removed;
+  change.loose = !r.fromGround && r.loose;
   float local[3] = {};
-  if (beach.live() && st[3] > 0.5f) {
-    local[0] = st[0];
-    local[1] = st[1];
-    local[2] = st[2];
-  } else {
-    sandboxLocal(r.at, local);
+  sandboxLocal(change.anchor, local);
+  sandbox::EngineEdit dug =
+      sandbox::toEngineEdit(change, local, r.fromGround ? (float)sandbox::DigRadius : 0.0f);
+  if (r.fromGround) {
+    // Lower the ground from the live hit height to the floor depth kept in the record, so the visible hole floor and
+    // the removed record stay at the same depth even when the dig is not at the exact hole center.
+    sandbox::PlanetAnchor flat = r.at;
+    flat.height = 0.0;
+    const double surface = world.groundHeight(flat);
+    const double floorDepth = sandbox::dugDepthAt(world, sandboxStore, r.at, sandbox::DigRadius);
+    dug.amount = sandbox::digAmountForFloor(hit.anchor.height, surface, floorDepth, sandbox::DigRadius, amount);
   }
-  sandboxPending = sandbox::toEngineEdit(dug, local);
+  if (dug.useBrush) sandboxQueue.push_back(dug);
+  for (const sandbox::BulkEdit& shard : r.rubbleEdits) {
+    float at[3] = {};
+    sandboxLocal(shard.anchor, at);
+    const sandbox::EngineEdit pile = sandbox::toEngineEdit(shard, at);
+    if (pile.useBrush) sandboxQueue.push_back(pile);
+  }
   return true;
 }
 
@@ -197,8 +224,10 @@ bool Game::sandboxPlace() {
   player.feet = sandbox::PlanetAnchor{ up.x, up.y, up.z, eye.y + W.datum - 1.6 };
   player.radius = 0.35;
   player.height = 1.8;
-  const double amount = 0.25;
   const sandbox::Material material = sel.material;
+  // One carried item places only its own volume, so a thrown cobblestone shard puts back the 0.0625 m3 it was grabbed
+  // with and does not grow the rubble pile.
+  const double amount = sandbox::itemVolume(material);
   const sandbox::PlaceResult r = sandbox::placeBulk(world, sandboxStore, hit, material, amount, player);
   if (!r.ok) {
     const char* why = r.error == sandbox::PlaceError::PlayerOverlap ? "too close to you"
@@ -216,25 +245,44 @@ bool Game::sandboxPlace() {
     tell("Sandbox: the selected stack is empty.", 2.5f);
     return false;
   }
-  const float* st = beach.stateAt(0);
   float local[3] = {};
-  if (beach.live() && st[3] > 0.5f) {
-    local[0] = st[0];
-    local[1] = st[1];
-    local[2] = st[2];
-  } else {
-    sandboxLocal(r.edit.anchor, local);
-  }
-  sandboxPending = sandbox::toEngineEdit(r.edit, local);
+  sandboxLocal(r.edit.anchor, local);
+  const sandbox::EngineEdit edit = sandbox::toEngineEdit(r.edit, local);
+  if (edit.useBrush) sandboxQueue.push_back(edit);
   char msg[96];
   snprintf(msg, sizeof msg, "Placed %s.", sandbox::materialName(material));
   tell(msg, 2.5f);
   return true;
 }
 
+void Game::sandboxBrushDig(float radius, float rate, float step) {
+  sandbox::AnalyticAdapter world(planet::body);
+  sandbox::RayHit hit;
+  if (!sandboxTarget(world, hit)) return;
+  if (!std::isfinite(radius) || !(radius > 0.0f)) radius = (float)sandbox::DigRadius;
+  // A dig brush lowers the ground at its centre by rate * step metres this frame (interact.comp, mode 1).
+  const double lowering = (double)rate * (double)step;
+  if (!std::isfinite(lowering) || !(lowering > 0.0)) return;
+  const sandbox::Material material = sandbox::materialForRock(sandbox::groundRockAt(world, sandboxStore, hit.anchor));
+  sandbox::brushDig(world, sandboxStore, hit, radius, lowering, material);
+}
+
 void Game::sandboxFrame(Globals& g, float dt) {
-  sandbox::EngineEdit e = sandboxPending;
-  if (!e.useBrush && !e.spawn) return;
+  sandboxAimFix = false;
+  sandbox::EngineEdit e;
+  if (!sandboxQueue.empty()) {
+    e = sandboxQueue.front();
+    sandboxQueue.erase(sandboxQueue.begin());
+  }
+  if (!e.useBrush && !e.spawn) {
+    // The engine's own dig brush (editor Dig, shovel bite) also leaves a removed ground record at the new floor and an
+    // excavation record. Hold sandbox clicks until stateAt(0) shows the brush-dug ground.
+    if (g.brush[0] > 0.5f && g.brush[0] < 1.5f && g.brush[3] > 0.0f) {
+      sandboxBrushDig(g.brush[1], g.brush[2], g.brush[3]);
+      sandboxHold = 3;
+    }
+    return;
+  }
   if (e.useBrush) {
     const float step = std::clamp(dt, 0.001f, 0.05f);
     const float area = std::max(1e-4f, 3.14159265f * e.radius * e.radius);
@@ -243,6 +291,15 @@ void Game::sandboxFrame(Globals& g, float dt) {
     g.brush[2] = e.amount / (step * area);  // metres a second: total ~ amount over this frame
     g.brush[3] = step;
     for (int i = 0; i < 4; i++) g.paint[i] = e.paint[i];
+    // Hold the brush at the edit's own anchor this frame. After the first edit of a dig the look ray would land on
+    // the changed ground, so the queued rubble piles would miss the hole.
+    if (!editing && !pulling) {
+      sandboxAimFix = true;
+      sandboxAimAt[0] = e.at[0];
+      sandboxAimAt[1] = e.at[1];
+      sandboxAimAt[2] = e.at[2];
+      sandboxHold = 3;  // wait until stateAt(0) comes from a frame with no held aim point
+    }
   }
   if (e.spawn) {
     for (int i = 0; i < 3; i++) g.spawn[i] = e.at[i];
@@ -252,5 +309,4 @@ void Game::sandboxFrame(Globals& g, float dt) {
     nextSlot();
     g.ctl[1] = (float)slot;
   }
-  sandboxPending = sandbox::EngineEdit{};
 }
