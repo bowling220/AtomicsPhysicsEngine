@@ -86,14 +86,14 @@ static BuildBox boxOf(int shape) {
     case S::B_HALFWALL: return { 0.55f, 1.5f, 0.55f, 0.16f };
     case S::B_LEANTO: return { 0.75f, 1.3f, 0.75f, 1.0f };
     case S::B_DEBRIS: return { 0.55f, 0.8f, 0.55f, 1.2f };
-    case S::B_TARP: return { 0.9f, 1.5f, 0.9f, 1.3f };
+    case S::B_TARP: return { 0.7f, 1.14f, 0.7f, 1.55f };
     case S::B_WORKBENCH: return { 0.45f, 0.9f, 0.45f, 0.45f };
     case S::B_FURNACE: return { 0.7f, 0.55f, 0.7f, 0.55f };
     case S::B_ANVIL: return { 0.35f, 0.35f, 0.35f, 0.22f };
     case S::B_CHEST: return { 0.3f, 0.45f, 0.3f, 0.3f };
     case S::B_BED: return { 0.25f, 0.55f, 0.25f, 1.0f };
     case S::B_RACK: return { 0.8f, 0.8f, 0.8f, 0.2f };
-    case S::B_WALLTORCH: return { 0.25f, 0.12f, 0.3f, 0.15f };
+    case S::B_WALLTORCH: return { 1.65f, 0.17f, 0.45f, 0.3f };
     case S::B_TABLE: return { 0.38f, 0.7f, 0.38f, 0.45f };
     case S::B_STOOL: return { 0.23f, 0.23f, 0.23f, 0.23f };
     default: return { 1.25f, 1.5f, 1.25f, 0.16f };  // a wall
@@ -288,7 +288,7 @@ static bool thingHolds(const Game& G, const Survival::Thing& t, const std::vecto
     float a, u, v;
     G.pieceAt(s.houses[o.house], o, c, a);
     inAxes(c, a, at, u, v);
-    if (torch && std::fabs(u) < 1.6f && std::fabs(v) < 0.35f && at.y > c.y && at.y < c.y + 2.6f) return true;
+    if (torch && std::fabs(u) < 1.6f && std::fabs(v) < 0.35f && std::fabs(at.y - c.y) < 0.1f) return true;
     if (!torch && std::fabs(u) < 1.55f && std::fabs(v) < 1.55f && std::fabs(at.y - c.y - S::SILL) < 0.3f) return true;
   }
   return false;
@@ -370,7 +370,7 @@ void Game::buildSolids() {
       part(-0.75f, 0, 0.08f, 1.2f, 0.7f);
       part(0.75f, 0, 0.08f, 1.2f, 0.7f);
     } else if (t.shape == S::B_TARP) {
-      for (float u : { -1.4f, 1.4f }) part(u, 0, 0.07f, 0.07f, 1.8f);
+      for (float v : { -1.45f, 1.45f }) part(0, v, 0.07f, 0.07f, 1.4f);
     } else part(0, 0, b.hx, b.hz, b.mid + b.hy);
   }
 }
@@ -697,7 +697,7 @@ Survival::Thing Game::placed(int shape, bool& fits, const char*& why) {
     inAxes(c, a, add(c, d, 1), u, v);  // v: how much you look through the wall
     const float side = ev > 0 ? 1.f : -1.f, along = std::fabs(v) > 0.05f ? -ev / v : 0;
     inAxes(c, a, add(eye, d, std::clamp(along, 0.f, 6.f)), u, v);
-    at = fromAxes(c, a, std::clamp(u, -1.3f, 1.3f), 1.4f, side * 0.14f);
+    at = fromAxes(c, a, std::clamp(u, -1.3f, 1.3f), 0, side * 0.1f);  // its origin is at the foot of the wall
     turn = a + (side > 0 ? 0 : 3.14159265f);
     return done("");
   }
@@ -1121,7 +1121,8 @@ std::vector<Game::Shown> Game::buildShown() {
     float turn;
     thingAt(t, c, turn);
     out.push_back({ c, upright({ 0, 1, 0 }, { std::sin(turn), 0, std::cos(turn) }), t.shape,
-                    float(std::fmod(std::fabs(t.n.x) * 9137.0, 97.0)), 0.f,
+                    float(std::fmod(std::fabs(t.n.x) * 9137.0, 97.0)),
+                    t.shape == S::B_CHEST && s.openChest == thingKey(t) ? 1.f : 0.f,  // its lid
                     glow < 0                     ? glow
                     : t.shape == S::B_WALLTORCH ? 1.f
                     : t.shape == S::B_FURNACE   ? stationGlow(c)

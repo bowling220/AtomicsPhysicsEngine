@@ -1253,7 +1253,7 @@ void Game::stage(Globals& g) {
       if (leng(add(o.p, e, -1)) < 160 && seen(add(o.p, { 0, 1, 0 }), 2.4f)) {
         put_(o.p, o.q, o.kind, 1, o.seed, o.pose, o.glow);
         if (o.kind == Sv::B_WALLTORCH && o.glow > 0 && leng(add(o.p, e, -1)) < 40)
-          light(add(add(o.p, { 0, 0.45f, 0 }), o.q.turn({ 0, 0, 1 }), 0.2f), 1);
+          light(add(add(o.p, { 0, 1.95f, 0 }), o.q.turn({ 0, 0, 1 }), 0.3f), 1);
       }
     for (const Sv::Fire& f : s.fires) {
       const Vec3 p = localOf(f.n, f.y);

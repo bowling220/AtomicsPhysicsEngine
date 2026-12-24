@@ -1261,6 +1261,20 @@ std::string testSurvival(void (*pump)()) {
     say("the house shelters", G.shelterHere() >= 0.6f);
     stop();
     pic(L"b6_upstairs");
+    // a torch on the back wall
+    {
+      standOn(0, -0.2f, 0.2f);
+      pick(Sv::B_WALLTORCH);
+      G.lookAt(G.eye, W_(-0.8f, 1.8f, 1.4f));
+      run(3);
+      const size_t n = s.things.size();
+      lmb();
+      say("a torch on the wall", s.things.size() == n + 1);
+      if (s.things.size() == n) note("  %s\n", G.ghostWhy.c_str());
+      stop();
+      run(5);
+      pic(L"b10_torch");
+    }
     // the door: E opens it, walk through; shut it holds you
     auto outside = [&] {
       standOn(0, -3.2f, slopeSpot(0, -3.2f));
