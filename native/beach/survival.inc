@@ -16,6 +16,8 @@ void Game::mode(bool survival) {
   else planet::thrive();
   for (Lost& l : lost) l = {};
   if (!testing) W.load(docs + (survival ? L"\\..\\saves\\survival_1.bin" : L"\\..\\saves\\planet_5_5f3759df.bin"));
+  seat = -1;
+  mapOpen = beach.indoors = false;
   if (!survival && surv) {
     delete surv;
     surv = nullptr;

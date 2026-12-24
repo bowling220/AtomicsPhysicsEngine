@@ -2532,6 +2532,52 @@ std::string testSurvival(void (*pump)()) {
         break;
       }
     say("sand is dug by the water", dug);
+    // what the Survey left: a drum, a tent, an empty crate
+    int salvaged = 0;
+    for (int kind : { Sv::S_DRUM, Sv::S_TENT, Sv::S_CRATE }) {
+      bool got = false;
+      for (int f = 0; f < 6 && !got; f++)
+        for (int i = 0; i < Sv::LARGE && !got; i++)
+          for (int j = 0; j < Sv::LARGE && !got; j++) {
+            const Sv::Site& q = s.siteAt(f, i, j);
+            const Sv::Find* it = nullptr;
+            for (const Sv::Find& p : q.parts)
+              if (p.shape == kind) it = &p;
+            if (!it || q.what == Sv::CAVE) continue;
+            G.placeOn(it->n, G.home[0], 1.7);
+            run(30);
+            Vec3 p;
+            Quat turn;
+            G.poseOf(*it, p, turn);
+            const Vec3 e_{ p.x + 1.3f, 0, p.z + 0.6f };
+            G.eye = { e_.x, G.groundAt(e_.x, e_.z) + 1.6f, e_.z };
+            run(4);
+            G.poseOf(*it, p, turn);
+            G.lookAt(G.eye, { p.x, p.y + 0.5f, p.z });
+            s.have[Sv::KNIFE] = 1;
+            if (kind == Sv::S_CRATE) s.taken[it->id] = 1e15;
+            run(3);
+            const int scrap = s.have[Sv::SCRAP], cloth = s.have[Sv::CANVAS];
+            const std::string words = G.prompt;
+            tap('E');
+            run(5);
+            got = s.have[Sv::SCRAP] + s.have[Sv::CANVAS] > scrap + cloth;
+            note("  %s: %s; scrap %+d, canvas %+d, then: %s\n", got ? "taken" : "not taken", words.c_str(), s.have[Sv::SCRAP] - scrap,
+                 s.have[Sv::CANVAS] - cloth, G.prompt.c_str());
+            goto next;
+          }
+    next:
+      salvaged += got;
+    }
+    say("a drum, a tent and an empty crate are taken apart", salvaged == 3);
+    G.openPage(Settings::POWERPAGE);
+    for (int k : { FURNITURE, DECOR }) {
+      G.craft_.shelf = k;
+      G.craft_.from = 0;
+      run(k == FURNITURE ? 400 : 8);
+      pic(k == FURNITURE ? L"hc_furniture" : L"hc_decor");
+    }
+    G.setMenu(false);
     return log;
   }
   if (wcsstr(GetCommandLineW(), L" build")) {
