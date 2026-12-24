@@ -14,7 +14,7 @@ inline void Beach::bakeCrafting(VkCommandBuffer c) {
     memcpy(ask, o.things.data(), std::min<size_t>(o.things.size(), Crafting::MANY) * 64);
     // while you play a stripe a frame, nobody notices that; while you look at the empty places a whole one
     for (int k = 0; k < (o.hurry ? Crafting::STRIPES : 1) && o.made < (int)o.things.size() && o.made < Crafting::MANY; k++) {
-      const VkPipeline p = iconC[std::clamp(int(o.things[o.made][0]) / 100, 0, 3)];
+      const VkPipeline p = iconC[std::clamp(int(o.things[o.made][0]) / 100, 0, 4)];
       if (!p) break;  // the driver is still at it
       const uint32_t n = (uint32_t)o.made;
       dispatch(c, p, { g, 0, (uint32_t)o.stripe, n, 0, n, 0, 0 }, 32, 4, 1);

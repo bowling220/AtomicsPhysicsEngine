@@ -1142,7 +1142,7 @@ void Game::stage(Globals& g) {
   c[1] = std::clamp((std::sin(sunAngle) + 0.1f) * 3, 0.03f, 1.f);
   c[2] = c[3] = 0;
   beach.families = 0;
-  for (uint32_t i = 0; i < n; i++) beach.families |= 1u << std::min(out[i].kind / 100, 3u);
+  for (uint32_t i = 0; i < n; i++) beach.families |= 1u << std::min(out[i].kind / 100, 4u);
   beach.things = n;
   beach.thingsHeld = inHand;
   beach.inCave = s.inCave;

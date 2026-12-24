@@ -1,5 +1,5 @@
 // Whose formulas gearwalk.glsl walks: every FAMILY is a pipeline of its own, so that the card has to carry only these. Kinds are
-// numbered by family: 0 to 99 gear.glsl and life.glsl, 100 to 199 build.glsl, 200 to 299 metal.glsl, 300 to 399 beast.glsl.
+// numbered by family: 0 to 99 gear.glsl and life.glsl, 100 to 199 build.glsl, 200 to 299 metal.glsl, 300 to 399 beast.glsl, 400 to 499 home.glsl.
 int kindFamily(int kind) { return kind / 100; }
 
 #include "gear.glsl"  // GearLook, gearAdd, gearPart, gearFine and the like serve all families
@@ -44,6 +44,8 @@ void kindGlow(int kind, float glow, inout GearLook g) {
 #include "build.glsl"
 #elif FAMILY == 2
 #include "metal.glsl"
-#else
+#elif FAMILY == 3
 #include "beast.glsl"
+#else
+#include "home.glsl"
 #endif

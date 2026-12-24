@@ -677,7 +677,7 @@ inline void Beach::bringCave(VkCommandBuffer c) {
 inline void Beach::drawGear(VkCommandBuffer c, const VkPipeline* p) {
   if (!p) p = gearDraw;
   if (!things || !(only & 2)) return;
-  for (int f = 0; f < 4; f++) {
+  for (int f = 0; f < 5; f++) {
     if (!p[f] || !(families >> f & 1)) continue;  // the box shader leaves out the things of the other families
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p[f]);
     if (things > thingsHeld) vkCmdDraw(c, 36, things - thingsHeld, 0, thingsHeld);

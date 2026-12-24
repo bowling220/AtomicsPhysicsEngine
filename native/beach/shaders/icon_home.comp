@@ -1,0 +1,6 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+// pictures for the crafting screen: icon.glsl
+#define FAMILY 4
+#include "icon.glsl"

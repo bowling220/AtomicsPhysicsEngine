@@ -26,7 +26,7 @@ for %%F in (beach\shaders\*.comp beach\shaders\*.vert beach\shaders\*.frag) do (
   >> obj\shaders.h echo ;
 )
 rem what draws the world, once more for shader packs: without light (beach\shaders\pack.glsl)
-for %%F in (surface surffar body tree prop gear gear_build gear_metal gear_beast vox voxfar) do (
+for %%F in (surface surffar body tree prop gear gear_build gear_metal gear_beast gear_home vox voxfar) do (
   "%VULKAN_SDK%\Bin\glslc.exe" --target-env=vulkan1.3 -O0 -DPACK -I beach\shaders -mfmt=c beach\shaders\%%F.frag -o "obj\pack_%%F.frag.inc" || set BAD=1
   >> obj\shaders.h echo inline constexpr uint32_t pack_%%F_frag[] =
   >> obj\shaders.h echo #include "pack_%%F.frag.inc"

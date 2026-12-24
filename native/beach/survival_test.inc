@@ -97,6 +97,32 @@ std::string testSurvival(void (*pump)()) {
     G.gallery.clear();
     return log;
   }
+  // sheet KIND:far[:pose[:glow]] ...: one picture of each thing, a little from the side and above, its middle in the middle:
+  // docs\survival_s<number>.png
+  if (const wchar_t* w = wcsstr(GetCommandLineW(), L" sheet")) {
+    G.surv->hand = -1;
+    G.fly = true;
+    G.vel = {};
+    const Vec3 eye0 = G.add(G.eye, { 0, 0.8f, 0 });
+    std::wistringstream words(w + 6);
+    int n = 0;
+    for (std::wstring one; words >> one;) {
+      int kind = 0;
+      float pose = 0, glow = 0, far_ = 2, up = 0;
+      if (swscanf(one.c_str(), L"%d:%f:%f:%f:%f", &kind, &far_, &up, &pose, &glow) < 2) break;
+      G.eye = eye0;
+      G.pitch = -0.32f;
+      const Vec3 f = G.fwd();
+      Vec3 p = G.add(eye0, f, far_);
+      p.y -= up;
+      const float a = std::atan2(-f.x, -f.z) - 0.55f;
+      G.gallery = { { p, upright({ 0, 1, 0 }, { std::sin(a), 0, std::cos(a) }), kind, 7, pose, glow } };
+      run(n ? 9 : 40);
+      pic(L"s" + std::to_wstring(100 + n++).substr(1));
+    }
+    G.gallery.clear();
+    return log;
+  }
   // tools: each in the hand, at rest, drawn back and at the hit: docs\survival_t<item>_<a|b|c>.png
   if (wcsstr(GetCommandLineW(), L" tools")) {
     Survival& s = *G.surv;

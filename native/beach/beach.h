@@ -92,7 +92,7 @@ struct Beach {
   static constexpr int THINGS = 384;
   static constexpr int CAVEX = 192, CAVEY = 96, CAVEZ = 192;  // cells of 25 cm
   vk::Buffer GEAR[FRAMES], CAVE, caveStage[FRAMES];
-  VkPipeline gearDraw[4] = {}, caveDraw = nullptr;  // gearDraw: one for every family of formulas (gear_family.glsl)
+  VkPipeline gearDraw[5] = {}, caveDraw = nullptr;  // gearDraw: one for every family of formulas (gear_family.glsl)
   uint32_t things = 0, thingsHeld = 0, families = 0;  // in GEAR; the first ones are in your hands
   uint32_t only = ~0u;  // for tests: which of the groups of a picture are drawn, 1 trees, 2 things of the survival game
   bool inCave = false;  // then nothing outside it is worked out or drawn
@@ -112,7 +112,7 @@ struct Beach {
     bool fresh = false;  // it has to be made
   } crafting;
 
-  VkPipeline iconC[4] = {}, boardC = nullptr;
+  VkPipeline iconC[5] = {}, boardC = nullptr;
 
   // what the drawing reads of the simulation while the next frame's simulation runs beside it: the bodies and the map of them,
   // which a step clears and builds again, copied at the end of each frame's simulation; and the table of trees. Everything else
@@ -150,7 +150,7 @@ struct Beach {
   } packAt;
 
   struct {
-    VkPipeline body = nullptr, treeCover = nullptr, tree = nullptr, prop = nullptr, gear[4] = {}, surface = nullptr,
+    VkPipeline body = nullptr, treeCover = nullptr, tree = nullptr, prop = nullptr, gear[5] = {}, surface = nullptr,
                surfFar = nullptr, vox = nullptr, voxFar = nullptr;
   } packDraw;
 
@@ -568,16 +568,17 @@ inline void Beach::makePipelines(vk::Context& c) {
   draw(LATER, "props", propDraw, spv::prop_vert, spv::prop_frag, { .writeDepth = true });
   draw(LATER, "gear", gearDraw[0], spv::gear_vert, spv::gear_frag, { .writeDepth = true });
   draw(LATER, "gear_build", gearDraw[1], spv::gear_build_vert, spv::gear_build_frag, { .writeDepth = true });
+  draw(LATER, "gear_home", gearDraw[4], spv::gear_home_vert, spv::gear_home_frag, { .writeDepth = true });
   draw(LATER, "gear_metal", gearDraw[2], spv::gear_metal_vert, spv::gear_metal_frag, { .writeDepth = true });
   draw(LATER, "gear_beast", gearDraw[3], spv::gear_beast_vert, spv::gear_beast_frag, { .writeDepth = true });
   draw(LATER, "cave", caveDraw, spv::sky_vert, spv::cave_frag, { .writeDepth = true });
   detailed("bodydraw", bodyDraw[0], spv::body_vert, spv::body_frag, { .writeDepth = true });
   draw(LATER, "dive", diveDraw, spv::sky_vert, spv::dive_frag, {});
-  const std::pair<const char*, vk::Code> CRAFT[5] = { { "board", spv::board_comp }, { "icon_metal", spv::icon_metal_comp },
+  const std::pair<const char*, vk::Code> CRAFT[6] = { { "board", spv::board_comp }, { "icon_metal", spv::icon_metal_comp },
                                                       { "icon_life", spv::icon_life_comp }, { "icon_build", spv::icon_build_comp },
-                                                      { "icon_beast", spv::icon_beast_comp } };
-  VkPipeline* const to[5] = { &boardC, &iconC[2], &iconC[0], &iconC[1], &iconC[3] };
-  for (int i = 0; i < 5; i++)
+                                                      { "icon_beast", spv::icon_beast_comp }, { "icon_home", spv::icon_home_comp } };
+  VkPipeline* const to[6] = { &boardC, &iconC[2], &iconC[0], &iconC[1], &iconC[3], &iconC[4] };
+  for (int i = 0; i < 6; i++)
     builder->add(LATER, CRAFT[i].first, *to[i], [&c, code = CRAFT[i].second] { return c.compute(code); });
   // and for an eye under water
   ground.two = false;
@@ -624,6 +625,7 @@ inline void Beach::makePackPipelines(vk::Context& c) {
   draw("pack prop", packDraw.prop, spv::prop_vert, spv::pack_prop_frag, { .writeDepth = true });
   draw("pack gear", packDraw.gear[0], spv::gear_vert, spv::pack_gear_frag, { .writeDepth = true });
   draw("pack gear_build", packDraw.gear[1], spv::gear_build_vert, spv::pack_gear_build_frag, { .writeDepth = true });
+  draw("pack gear_home", packDraw.gear[4], spv::gear_home_vert, spv::pack_gear_home_frag, { .writeDepth = true });
   draw("pack gear_metal", packDraw.gear[2], spv::gear_metal_vert, spv::pack_gear_metal_frag, { .writeDepth = true });
   draw("pack gear_beast", packDraw.gear[3], spv::gear_beast_vert, spv::pack_gear_beast_frag, { .writeDepth = true });
   draw("pack vox", packDraw.vox, spv::sky_vert, spv::pack_vox_frag, { .writeDepth = true });
