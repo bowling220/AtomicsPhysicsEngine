@@ -26,15 +26,17 @@ void Game::hurt(float much, const char* why) {
   s.health -= much;
   jerk(0.25f);
   if (s.health > 0) return;
-  // you wake up where you began, without what you carried but for your tools
-  for (int i = 0; i < Sv::KNIFE; i++) s.have[i] /= 2;
+  // you wake up in your bed, or where you began, without half of what you carried but for your tools
+  for (int i = 0; i < Sv::ITEMS; i++)
+    if (!Sv::held(i)) s.have[i] /= 2;
   s.health = 1;
   s.food = s.drink = 0.6f;
   if (s.inCave) leaveCave();
-  s.at = {};
+  s.at = s.bed;
   startSurvival();
   char t[120];
-  snprintf(t, sizeof t, "%s. You wake up by the river, half of what you carried is gone.", why);
+  snprintf(t, sizeof t, "%s. You wake up %s, half of what you carried is gone.", why,
+           planet::dot(s.bed, s.bed) > 0.5 ? "in your bed" : "by the river");
   tell(t, 7);
 }
 
@@ -313,6 +315,12 @@ void Game::flyThings(float dt) {
     const float fast = leng(o.v), drag = std::exp(-(wet ? 5.f : (o.item == Sv::ARROW ? 0.0022f : 0.0012f) * fast) * dt);
     o.v = { o.v.x * drag, o.v.y * drag - 9.81f * dt * (wet ? 0.15f : 1.f), o.v.z * drag };
     const Vec3 from = o.p, to = add(o.p, o.v, dt), tip = add(to, unit(o.v), 0.3f);
+    if (!s.inCave && hitBeast(from, unit(o.v), leng(add(tip, from, -1)),
+                              o.item == Sv::ARROW ? fast * 0.7f : Sv::tool(o.item).damage * 1.3f)) {
+      o.stuck = true;  // it falls where it struck, to be taken up again
+      sound.thud = 0.4f * loud();
+      continue;
+    }
     for (size_t i = 0; i < s.birds.size(); i++) {
       B& b = s.birds[i];
       if (b.does == B::LIES || b.does == B::FALLS || toLine(b.p, from, tip) > (b.shape == Sv::S_SONGBIRD ? 0.16f : 0.27f))
@@ -440,7 +448,14 @@ void Game::strike() {
   const Vec3 e = s.inCave ? s.caveEye : eye, d = fwd();
   Vec3 at;
   int what;
-  const float reach = s.hand == Sv::SPEAR ? 2.9f : 2.2f;
+  const Sv::Tool tool = Sv::tool(s.hand);
+  const float reach = tool.reach;
+  if (forgeBlow()) return;
+  if (hitBeast(e, d, reach, tool.damage)) {
+    jerk(0.08f);
+    sound.thud = 0.6f * loud();
+    return;
+  }
   // game you can reach
   for (Sv::Bird& b : s.birds)
     if (!s.inCave && b.does != Sv::Bird::LIES && b.does != Sv::Bird::FALLS && toLine(b.p, e, add(e, d, reach)) < 0.28f) {
@@ -457,14 +472,14 @@ void Game::strike() {
       tell("Got it. E takes the fish.", 2);
       return;
     }
-  if (s.hand == Sv::AXE && !s.inCave) {
+  if (tool.chop > 0 && !s.inCave) {
     // a log or a stump of the forest floor gives wood
     for (const Near& o : near_)
       if ((o.f->shape == Sv::S_LOG || o.f->shape == Sv::S_STUMP) &&
           toLine(add(o.p, { 0, 0.2f, 0 }), e, add(e, d, 2.6f)) < (o.f->shape == Sv::S_LOG ? 0.9f : 0.5f)) {
         sound.chop = loud();
         jerk(0.05f);
-        if (++blows_[o.f->id] >= (o.f->shape == Sv::S_LOG ? 6 : 4)) {
+        if (++blows_[o.f->id] >= std::ceil((o.f->shape == Sv::S_LOG ? 6 : 4) / tool.chop)) {
           blows_.erase(o.f->id);
           s.taken[o.f->id] = s.lived;
           gain(Sv::LOG, o.f->shape == Sv::S_LOG ? 4 : 1);
@@ -483,7 +498,7 @@ void Game::strike() {
     sound.creak = 0.08f * loud();
     return;
   }
-  if (s.hand == Sv::PICK) {
+  if (tool.mine > 0) {
     jerk(0.12f);
     sound.rock = 0.9f * loud();
     if (!s.inCave) {  // a boulder of the land breaks, as with the hammer
@@ -495,15 +510,21 @@ void Game::strike() {
     const cave::V c = s.cave_.corner, p{ at.x - c.x + d.x * 0.12f, at.y - c.y + d.y * 0.12f, at.z - c.z + d.z * 0.12f };
     const cave::V nn = s.cave_.normal({ at.x - c.x, at.y - c.y, at.z - c.z });
     float got[cave::ROCKS];
-    if (!s.cave_.dig(p, 0.36f, got)) {
+    if (s.cave_.rockAt({ at.x - c.x, at.y - c.y, at.z - c.z }) == cave::IRON && tool.mine < 2) {
+      tell("Iron. Stone only rings off it: it wants a copper pickaxe.", 2.5f);
+      return;
+    }
+    if (!s.cave_.dig(p, 0.36f * (0.88f + 0.12f * tool.mine), got)) {
       tell("This rock does not give.", 1.5f);
       return;
     }
     static constexpr int GIVES[cave::ROCKS] = { Sv::STONE, Sv::STONE, -1,          Sv::FLINT, Sv::COAL,
                                                 Sv::IRON,  Sv::FLINT, Sv::CRYSTAL, Sv::STONE, Sv::COPPER_ORE };
+    if (tool.mine < 2) got[cave::IRON] = 0;  // (a stone pick breaks it up and nothing of it can be used)
     for (int k = 0; k < cave::ROCKS; k++) {
       if (GIVES[k] < 0 || got[k] <= 0) continue;
       caveGot[k] += got[k];
+      // the veins hold just as much rock as they shall give lumps (cave.h)
       const bool ore = k == cave::COAL || k == cave::IRON || k == cave::CRYSTAL || k == cave::COPPER;
       const float each = k == cave::GRAVEL ? 40.f : ore ? cave::LUMP : 16.f;  // litres to a lump
       while (caveGot[k] > each) {
@@ -550,6 +571,7 @@ bool Game::reachFor(bool doIt, std::string& words) {
     }
     return false;
   }
+  if (forgeReach(doIt, words)) return true;
   for (size_t i = 0; i < s.birds.size(); i++)
     if (s.birds[i].does == Sv::Bird::LIES && looksTo(s.birds[i].p, 0.5f)) {
       words = "E  take the bird";
@@ -573,16 +595,29 @@ bool Game::reachFor(bool doIt, std::string& words) {
       }
       return true;
     }
-  for (const Sv::Fire& f : s.fires) {
+  for (Sv::Fire& f : s.fires) {
     const Vec3 p = localOf(f.n, f.y);
-    if (f.left <= 0 || std::hypot(p.x - eye.x, p.z - eye.z) > 2.6f || !looksTo(add(p, { 0, 0.2f, 0 }), 0.9f)) continue;
-    words = s.have[Sv::MEAT]        ? "E  roast meat"
+    if (f.left <= 0 && !f.coal || std::hypot(p.x - eye.x, p.z - eye.z) > 2.6f || !looksTo(add(p, { 0, 0.2f, 0 }), 0.9f))
+      continue;
+    const bool lays = s.have[Sv::LOG] > 0 && f.logs < 4;
+    words = f.coal                  ? "E  take the charcoal"
+            : s.have[Sv::MEAT]      ? "E  roast meat"
+            : lays                  ? "E  lay a log in for charcoal"
             : s.have[Sv::STICK] > 1 ? "E  put wood on"
-                                    : "A fire. Bring meat, or sticks to feed it";
-    if (doIt && s.have[Sv::MEAT] && roastFor <= 0) roastFor = 4;
-    else if (doIt && !s.have[Sv::MEAT] && s.have[Sv::STICK] > 1) {
+            : f.logs                ? "The logs are charring"
+                                    : "A fire. Bring meat, logs for charcoal, or sticks to feed it";
+    if (!doIt) return true;
+    if (f.coal) gain(Sv::CHARCOAL, f.coal), f.coal = 0;
+    else if (s.have[Sv::MEAT]) {
+      if (roastFor <= 0) roastFor = 4;
+    } else if (lays) {
+      s.have[Sv::LOG]--;
+      f.logs++;
+      f.left = std::max(f.left, 0.f) + CHAR_TIME;
+      sound.thud = 0.25f * loud();
+    } else if (s.have[Sv::STICK] > 1) {
       s.have[Sv::STICK] -= 2;
-      const_cast<Sv::Fire&>(f).left += 240;
+      f.left += 240;
       tell("The fire will last longer.", 2);
     }
     return true;
@@ -595,7 +630,7 @@ bool Game::reachFor(bool doIt, std::string& words) {
     if (k == Sv::S_WALL || k == Sv::S_RUBBLE || k == Sv::S_DRUM || k == Sv::S_TENT || k == Sv::S_MOUTH || k == Sv::S_FIRE ||
         k == Sv::S_LOG || k == Sv::S_STUMP) {
       if ((k == Sv::S_LOG || k == Sv::S_STUMP) && looksTo(add(o.p, { 0, 0.2f, 0 }), 0.8f))
-        words = s.have[Sv::AXE] ? "Chop it with the axe" : "An axe would split this";
+        words = s.anyAxe() ? "Chop it with the axe" : "An axe would split this";
       continue;
     }
     const float up = k == Sv::S_REEDS ? 0.7f : k == Sv::S_FERN ? 0.25f : k == Sv::S_CRATE ? 0.45f : 0.08f;
@@ -648,6 +683,28 @@ bool Game::reachFor(bool doIt, std::string& words) {
       return true;
     }
   }
+  // clay: from the bank of a river and out of the swamp
+  if (pitch < -0.6f) {
+    for (float t = 0.6f; t < 3.2f; t += 0.15f) {
+      const Vec3 p = add(e, d, t);
+      if (p.y > groundAt(p.x, p.z)) continue;
+      const planet::D3 n = W.chart.dir(p.x, p.z);
+      planet::D3 g;
+      const double h = planet::height(n), v = planet::noise(21, n, &g), l = std::sqrt(planet::dot(g, g)),
+                   away = std::fabs(v) * planet::R / std::max(l, 1.0);
+      if (h > 0.03 && h < 2.5 && (planet::swamp(n, 99) > 0.35 || planet::riverGate(n) > 0.5 && away < 11)) {
+        words = "E  dig clay";
+        if (doIt && s.clayIn <= 0) {
+          s.clayIn = 0.8f;
+          gain(Sv::CLAY, 1);
+          jerk(0.04f);
+          sound.thud = 0.35f * loud();
+        }
+        return true;
+      }
+      break;
+    }
+  }
   const float* w = beach.stateAt(9);
   if (w[3] > 0 && std::hypot(w[0] - eye.x, w[2] - eye.z) < 2.6f) {
     words = "E  drink";
@@ -666,8 +723,14 @@ void Game::drinkUp() {
 void Game::craft(int i) {
   Sv& s = *surv;
   const Sv::Recipe& r = Sv::BOOK[i];
+  if (r.where == Sv::ANVIL) return startForge(Sv::forgedShape(r.makes));
+  if (r.where == Sv::FURNACE) return tell("Feed the furnace by hand: look at it and press E.", 3);
+  if (r.where == Sv::BENCH && !stationNear(Sv::B_WORKBENCH, 3.5f)) return tell("Stand by a workbench for that.", 2.5f);
   if (!s.can(r)) {
-    tell(r.carved && !s.have[Sv::KNIFE] ? "You need a knife to carve that." : "You have not got all you need.", 2.5f);
+    tell(r.carved && !s.knife()                   ? "You need a knife to carve that."
+         : r.makes == Sv::PLANK && !s.anyAxe()    ? "You need an axe to split planks."
+                                                  : "You have not got all you need.",
+         2.5f);
     return;
   }
   if (r.makes >= Sv::FIREPLACE) {
@@ -700,7 +763,7 @@ void Game::survive(float dt, const Input& mine) {
     if ((s.health -= dt / 120) <= 0) hurt(0.01f, s.food <= 0 ? "You starved" : "You died of thirst");
   } else if (s.food > 0.3f && s.drink > 0.3f) s.health = std::min(1.f, s.health + dt / 150);
   for (Sv::Fire& f : s.fires) f.left -= dt;
-  std::erase_if(s.fires, [](const Sv::Fire& f) { return f.left < -120; });
+  std::erase_if(s.fires, [](const Sv::Fire& f) { return f.left < -120 && !f.logs && !f.coal; });
   if (s.chart != W.chart.id) {  // the ground has another map now: what moves comes along
     if (s.chart && s.on.id == s.chart) {
       auto over = [&](Vec3& p, float d) {
@@ -723,6 +786,7 @@ void Game::survive(float dt, const Input& mine) {
     swimFish(dt);
   }
   flyThings(dt);
+  forgeTick(dt);
   const Vec3 e = s.inCave ? s.caveEye : eye;
   // lumps of rock you walk over go into the bag
   for (Sv::Lump& o : s.lumps)
@@ -744,7 +808,7 @@ void Game::survive(float dt, const Input& mine) {
     s.have[Sv::MEAT]--;
     gain(Sv::ROAST, 1);
   }
-  s.swing = std::max(0.f, s.swing - dt / (s.hand == Sv::KNIFE ? 0.38f : 0.55f));
+  s.swing = std::max(0.f, s.swing - dt / Sv::tool(s.hand).time);
   if (menuOpen || editing) return;
 
   // ---- choosing: number keys, or the wheel through what you own
@@ -767,6 +831,13 @@ void Game::survive(float dt, const Input& mine) {
     s.building = -1;
     s.draw = s.swing = 0;
     s.cast = false;
+  }
+
+  // ---- a mark of your own in the grip of a weapon
+  if (mine.hit['C'] && s.making < 0 && s.hand >= Sv::KNIFE && s.hand != Sv::TORCH && s.hand != Sv::LANTERN && s.knife()) {
+    for (int i = 0; i < Sv::RECIPES; i++)
+      if (Sv::BOOK[i].makes == Sv::NOTCH) s.making = i, s.makeT = 0, s.building = -1;
+    s.notching = s.hand;
   }
 
   // ---- eating
@@ -816,7 +887,8 @@ void Game::survive(float dt, const Input& mine) {
       if (std::floor(a * 2.2f) != std::floor(s.makeT * 2.2f)) sound.thud = 0.22f * loud();
     }
     if (s.makeT >= (r.carved ? Sv::STROKES * Sv::STROKE : r.seconds)) {
-      if (s.can(r)) {
+      if (r.where == Sv::JOB) jobDone(r.makes);
+      else if (s.can(r)) {
         s.pay(r);
         gain(r.makes, r.n);
         if (Sv::held(r.makes)) s.hand = r.makes;
@@ -872,12 +944,14 @@ void Game::survive(float dt, const Input& mine) {
   }
 
   // ---- the tool in your hand
-  if (s.hand == Sv::BOW) {
+  const bool cross_ = s.hand == Sv::CROSSBOW;
+  if (s.hand == Sv::BOW || cross_) {
     if (L && s.have[Sv::ARROW] > 0) {
-      if (s.draw <= 0) sound.creak = 0.25f * loud();
-      s.draw = std::min(1.f, s.draw + dt / 0.9f);
+      if (s.draw <= 0) sound.creak = (cross_ ? 0.5f : 0.25f) * loud();
+      s.draw = std::min(1.f, s.draw + dt / (cross_ ? 1.8f : 0.9f));
     } else if (press) tell("No arrows.", 1.5f);
-    if (let && s.draw > 0.25f && s.have[Sv::ARROW] > 0) {
+    // the crossbow holds its string only when it is spanned to the end
+    if (let && s.draw > (cross_ ? 0.99f : 0.25f) && s.have[Sv::ARROW] > 0) {
       s.have[Sv::ARROW]--;
       Sv::Shot o;
       o.item = Sv::ARROW;
@@ -885,23 +959,23 @@ void Game::survive(float dt, const Input& mine) {
       const Vec3 d = fwd();
       o.p = add(add(e, d, 0.5f), right(), 0.05f);
       o.p.y -= 0.05f;
-      o.v = add({}, d, 12 + 40 * s.draw);  // 52 m/s at full draw
+      o.v = add({}, d, cross_ ? 72.f : 12 + 40 * s.draw);  // 52 m/s at full draw of the bow
       o.seed = any(0, 999);
       s.shots.push_back(o);
       sound.thud = 0.4f * loud();
       jerk(0.03f);
     }
     if (!L) s.draw = std::max(0.f, s.draw - 7 * dt);
-  } else if (s.hand == Sv::SPEAR && pressR) {
-    s.have[Sv::SPEAR]--;
+  } else if ((s.hand == Sv::SPEAR || s.hand == Sv::IRON_SPEAR) && pressR) {
+    s.have[s.hand]--;
     Sv::Shot o;
-    o.item = Sv::SPEAR;
+    o.item = s.hand;
     o.cave = s.inCave;
     o.p = add(add(e, fwd(), 0.6f), right(), 0.2f);
     o.v = add(add({}, fwd(), 19), { 0, 1, 0 });
     o.seed = any(0, 999);
     s.shots.push_back(o);
-    if (!s.have[Sv::SPEAR]) s.hand = -1;
+    if (!s.have[s.hand]) s.hand = -1;
   } else if (s.hand == Sv::ROD) {
     if (press && !s.cast) {
       s.cast = true;
@@ -919,7 +993,7 @@ void Game::survive(float dt, const Input& mine) {
       }
       s.cast = s.bites = false;
     }
-  } else if (s.hand >= 0 && s.hand != Sv::TORCH) {
+  } else if (s.hand >= 0 && s.hand != Sv::TORCH && s.hand != Sv::LANTERN) {
     if (L && s.swing <= 0) {
       s.swing = 1;
       s.struck = false;
@@ -980,13 +1054,14 @@ void Game::stage(Globals& g) {
     if (s.making >= 0) {
       const Sv::Recipe& r = Sv::BOOK[s.making];
       const float k = std::sin(s.makeT * 13.8f);
-      static constexpr int SHAPE[Sv::ITEMS] = { Sv::S_STICK,   Sv::S_ROCK,  Sv::S_FLINT, Sv::S_FIBRE, Sv::S_LOG,
-                                                Sv::S_FEATHER, Sv::S_ROCK,  Sv::S_ROCK,  Sv::S_ROCK,  Sv::S_MEAT,
-                                                Sv::S_MEAT,    Sv::S_ARROW, Sv::S_KNIFE, Sv::S_SPEAR, Sv::S_BOW,
-                                                Sv::S_AXE,     Sv::S_PICK,  Sv::S_TORCH, Sv::S_ROD };
       if (r.carved) {
         // the stick lies across, its point to the right and away; it is turned so that the face to be cut looks up at you
-        const int what = r.makes == Sv::SPEAR ? 0 : r.makes == Sv::BOW ? 1 : 2;
+        const int what = r.makes == Sv::SPEAR    ? 0
+                         : r.makes == Sv::BOW    ? 1
+                         : r.makes == Sv::CLUB   ? 3
+                         : r.makes == Sv::HANDLE ? 4
+                         : r.makes == Sv::NOTCH  ? 5
+                                                 : 2;
         const float all = std::min(s.makeT / Sv::STROKE, Sv::STROKES - 0.001f);
         const int i = int(all);
         const float in_ = all - i, cut = std::clamp((in_ - Sv::REACH) / (0.97f - Sv::REACH), 0.f, 1.f),
@@ -1020,7 +1095,7 @@ void Game::stage(Globals& g) {
         s.chipV = Y;
       } else
         put_(held_(0.02f, -0.24f + 0.006f * k, 0.62f), basis({ 0.95f, 0.25f, 0.1f }, { 0, 0.4f, -1 }),
-             r.makes == Sv::ARROW ? Sv::S_ARROW : SHAPE[r.makes], 0.8f, 7);
+             Sv::shapeOf(r.makes), 0.8f, 7);
       if (!r.carved) put_(held_(0.16f, -0.18f + 0.03f * k, 0.55f), basis({ 0, 1, 0 }, { 0, 0, 1 }), Sv::S_FLINT, 0.8f, 3);
     } else if (s.hand >= 0) {
       // a blow: back over the shoulder, then down through what you look at
@@ -1029,6 +1104,8 @@ void Game::stage(Globals& g) {
                                           : w < 0.55f  ? -0.9f + 2.2f * ease((w - 0.35f) / 0.2f)
                                                        : 1.3f * (1 - ease((w - 0.55f) / 0.45f));
       const float c = std::cos(blow), k = std::sin(blow);
+      // the notches ride on the seed: metal.glsl and life.glsl may show them
+      const float mark = 100.f * s.notch[s.hand];
       if (s.hand == Sv::BOW) {
         const float d = ease(s.draw);
         const Vec3 at = held_(0.16f - 0.09f * d, -0.13f + 0.05f * d + walk + idle, 0.72f + 0.30f * d);
@@ -1043,16 +1120,22 @@ void Game::stage(Globals& g) {
         put_(held_(0.22f, -0.30f + walk + idle, 0.55f),
              basis({ -0.10f, 0.80f - 0.8f * std::max(0.f, k), 0.6f + 0.6f * std::max(0.f, k) }, { 0, -0.6f, 0.8f }), Sv::S_ROD, 1,
              5, s.bites ? 1.f : 0.f);
-      } else if (s.hand != Sv::TORCH) {
-        const bool knife = s.hand == Sv::KNIFE;
+      } else if (s.hand != Sv::TORCH && s.hand != Sv::LANTERN) {
+        const bool knife = s.hand == Sv::KNIFE || s.hand == Sv::IRON_KNIFE;
         static constexpr int SHAPE[] = { Sv::S_KNIFE, 0, 0, Sv::S_AXE, Sv::S_PICK };
         const Vec3 y{ -0.18f, c * 0.97f - 0.25f * k, 0.25f * c + 0.97f * k },
             z{ -0.12f, -k * 0.97f - 0.25f * c, 0.97f * c - 0.25f * k };
         put_(held_(0.25f - 0.06f * std::fabs(k), (knife ? -0.20f : -0.27f) + 0.05f * k + walk + idle,
                    (knife ? 0.46f : 0.52f) + 0.16f * std::max(0.f, k)),
-             basis(y, z), SHAPE[s.hand - Sv::KNIFE], knife ? 1.f : 0.85f, 5);
+             basis(y, z), s.hand >= Sv::CLUB ? Sv::shapeOf(s.hand) : SHAPE[s.hand - Sv::KNIFE], knife ? 1.f : 0.85f,
+             5 + mark);
       }
     }
+  }
+  if (!menuOpen && !editing && !plain && s.lantern()) {
+    const Vec3 p = held_(-0.30f, -0.36f + walk + idle, 0.62f);
+    put_(p, basis({ 0, 1, 0.05f }, { 0, 0, 1 }), Sv::M_LANTERN, 0.8f, 5, 0, 1);
+    light(add(p, U, 0.18f), 2.4f);  // over 2: a light that does not flicker
   }
   if (!menuOpen && !editing && !plain && s.lit()) {
     const Vec3 p = held_(-0.30f, -0.30f + walk + idle, 0.62f);
@@ -1093,9 +1176,9 @@ void Game::stage(Globals& g) {
     if (o.age < 600 && seen(o.p, 0.4f)) {
       const float a = o.turn / 2;
       put_(add(o.p, { 0, -0.1f * o.size, 0 }), Quat{ std::sin(a), 0, 0, std::cos(a) },
-           o.item == Sv::FLINT ? Sv::S_FLINT : Sv::S_ROCK, o.size, o.seed,
-           o.item == Sv::COAL ? 1.f : o.item == Sv::IRON ? 2.f : o.item == Sv::COPPER_ORE ? 3.f : o.item == Sv::CRYSTAL ? 4.f : 0.f,
-           0);
+           o.item == Sv::FLINT || o.item == Sv::COPPER_ORE || o.item == Sv::IRON || o.item == Sv::COAL ? Sv::shapeOf(o.item)
+                                                                                                       : Sv::S_ROCK,
+           o.size, o.seed, o.item == Sv::CRYSTAL ? 4.f : 0.f, 0);
     }
   if (s.inCave)  // what the Hollow Survey left in there
     for (const cave::Prop& o : s.cave_.camp) {
@@ -1135,7 +1218,7 @@ void Game::stage(Globals& g) {
       pieceAt(s.houses[p.house], p, c, turn);
       if (leng(add(c, e, -1)) < 160 && seen(add(c, { 0, 1, 0 }), 2.4f))
         put_(c, upright({ 0, 1, 0 }, { std::sin(turn), 0, std::cos(turn) }), p.shape, 1,
-             float(p.i * 7 + p.j * 13 + p.k * 5 + p.side * 3 + 40));
+             float(p.i * 7 + p.j * 13 + p.k * 5 + p.side * 3 + 40), 0, p.shape == Sv::B_FURNACE ? stationGlow(c) : 0.f);
     }
     if (ghostOn && s.building >= 0) {
       Vec3 c;
@@ -1165,6 +1248,11 @@ void Game::stage(Globals& g) {
       const float in_ = std::clamp((till - o.far_) / (0.12f * till), 0.f, 1.f);
       put_(add(o.p, { 0, -0.5f * o.f->size * (1 - in_), 0 }), o.q, k, o.f->size, o.f->seed, k == Sv::S_MOUTH ? std::hypot(o.f->lean[0], o.f->lean[1]) : k == Sv::S_FIRE ? 1.f : 0.f);
     }
+  }
+  for (const Thing& o : forgeThings()) {
+    if (leng(add(o.p, e, -1)) > 50 || !seen(o.p, 0.6f)) continue;
+    if (o.kind) put_(o.p, o.q, o.kind, o.size, o.seed, o.pose, o.glow);
+    else light(o.p, 1.5f * o.glow);
   }
   for (const Shown& o : gallery) put_(o.p, o.q, o.kind, 1, o.seed, o.pose, o.glow);
   ghostOn = ghostOn && s.building >= 0;
@@ -1219,31 +1307,39 @@ void Game::survivalWords(int w, int h) {
             bars[i].v < 0.2f ? 0.6f + 0.4f * std::sin(6 * (float)s.lived) : 0.95f);
   }
   // what you own, by number
-  float x = x0 + bw + 88;
+  float x = x0 + bw + 88, up = 0;
   int k = 0;
   for (int i = 0; i < Sv::ITEMS; i++) {
     if (!Sv::held(i) || !s.have[i]) continue;
     char t[60];
     if (s.have[i] > 1) snprintf(t, sizeof t, "%d  %s x%d", ++k, Sv::NAME[i], s.have[i]);
     else snprintf(t, sizeof t, "%d  %s", ++k, Sv::NAME[i]);
-    const float l = ui.textW(t) + 16.f, y = h - ui.lineH - 14.f;
+    const float l = ui.textW(t) + 16.f;
+    if (x + l > w - 8) x = x0 + bw + 88, up += ui.lineH + 12;
+    const float y = h - ui.lineH - 14.f - up;
     ui.chip(x, y, l, ui.lineH + 8.f, s.hand == i ? 0.85f : 0.4f);
     ui.text(x + 8, y + 4, t, 1, s.hand == i ? 0.92f : 0.96f, s.hand == i ? 0.70f : 0.96f, s.hand == i ? 1 : 0.75f);
     x += l + 6;
   }
-  const char* help = s.hand == Sv::BOW     ? "Hold LMB to draw"
-                     : s.hand == Sv::SPEAR ? "LMB thrust   RMB throw"
+  if (const char* g = goalWords(); g && s.making < 0 && !s.inCave) {
+    const std::string next = std::string("Next: ") + g;
+    ui.chip(10, 10, ui.textW(next.c_str()) + 20.f, ui.lineH + 10.f, 0.35f);
+    ui.text(20, 15, next.c_str(), 0.86f, 0.88f, 0.86f, 0.85f);
+  }
+  const char* help = s.hand == Sv::BOW        ? "Hold LMB to draw"
+                     : s.hand == Sv::CROSSBOW ? "Hold LMB to span, let go to shoot"
+                     : s.hand == Sv::SPEAR || s.hand == Sv::IRON_SPEAR ? "LMB thrust   RMB throw"
                      : s.hand == Sv::ROD   ? s.bites  ? "It bites!  LMB"
                                              : s.cast ? "Wait for the float to dip"
                                                       : "LMB cast"
                      : !k                  ? "Tab: make things.  Look for flint, sticks and fibre (ferns, reeds).  E picks up"
                                            : "";
   std::string line = !prompt.empty() ? prompt : help;
-  if (s.hand == Sv::BOW) line += "   " + std::to_string(s.have[Sv::ARROW]) + " arrows";
+  if (s.hand == Sv::BOW || s.hand == Sv::CROSSBOW) line += "   " + std::to_string(s.have[Sv::ARROW]) + " arrows";
   if (s.making >= 0) {
     const Sv::Recipe& r = Sv::BOOK[s.making];
-    line = std::string(r.carved ? "Carving: " : "Making: ") + Sv::NAME[r.makes];
-    if (r.carved) line = std::string("Hold LMB to carve: ") + Sv::NAME[r.makes] + "   RMB stop";
+    line = std::string(r.carved ? "Carving: " : "Making: ") + Sv::nameOf(r.makes);
+    if (r.carved) line = std::string("Hold LMB to carve: ") + Sv::nameOf(r.makes) + "   RMB stop";
     const float l = 220, cx = (w - l) / 2, cy = h * 0.885f;
     ui.rect(cx, cy, l, 5, 0, 0, 0, 0.5f);
     ui.rect(cx, cy, l * std::min(1.f, s.makeT / (r.carved ? Sv::STROKES * Sv::STROKE : r.seconds)), 5, 0.92f, 0.80f, 0.52f,
@@ -1257,40 +1353,72 @@ void Game::survivalWords(int w, int h) {
   }
 }
 
-// the page of the Esc menu, also on Tab: what you have, and what can be made of it
+// the page of the Esc menu, also on Tab: what you have, and what can be made of it here
 void Game::craftPage() {
   Sv& s = *surv;
+  if (s.openChest) return chestPage();
   std::string all;
-  for (int i = 0; i < Sv::KNIFE; i++)
-    if (s.have[i]) all += (all.empty() ? "You carry " : ", ") + std::to_string(s.have[i]) + " " + Sv::NAME[i];
+  for (int i = 0; i < Sv::ITEMS; i++)
+    if (!Sv::held(i) && s.have[i]) all += (all.empty() ? "You carry " : ", ") + std::to_string(s.have[i]) + " " + Sv::NAME[i];
   ui.words(all.empty() ? "You carry nothing yet. Look for flint, sticks and fibre." : all.c_str(), UI::WHITE);
-  ui.cy += 8;
-  for (int i = 0; i < Sv::RECIPES; i++) {
-    const Sv::Recipe& r = Sv::BOOK[i];
-    static constexpr const char* BIG[] = { "Campfire", "Floor", "Wall", "Wall with a door", "Roof" };
-    const char* name = r.makes >= Sv::FIREPLACE ? BIG[r.makes - Sv::FIREPLACE] : Sv::NAME[r.makes];
-    char t[80];
-    if (r.n > 1) snprintf(t, sizeof t, "%s x%d", name, r.n);
-    else snprintf(t, sizeof t, "%s", name);
-    const bool can = s.can(r);
-    const float x = (float)ui.cx, y = (float)ui.cy, w = (float)ui.cw, h = 40, line = y + (h - ui.lineH + 3) / 2;
-    const bool here = ui.over(x, y, w, h);
-    ui.round(x, y, w, h, here && can ? UI::RAISED : UI::SHELF, can ? 0.95f : 0.45f);
-    if (can) ui.edge(x, y, w, h, UI::ACCENT, here ? 1.f : 0.55f);
-    ui.text(x + 16, line, t, can ? UI::WHITE : UI::SOFT);
-    std::string need;
-    for (const Sv::Need& q : r.of)
-      if (q.n) need += (need.empty() ? "" : ", ") + std::to_string(q.n) + " " + Sv::NAME[q.item];
-    if (r.carved) need += ", carved with the knife";
-    ui.text(x + 190, line, need.c_str(), can ? UI::ACCENT : UI::SOFT);
-    if (here) ui.tip = std::string(r.what) + (can ? "" : ". You need: " + need);
-    ui.cy += 45;
-    if (here && can && ui.mPressed) {
-      setMenu(false);
-      craft(i);
-      return;
+  ui.cy += 4;
+
+  struct Group {
+    int where, station;
+    const char *title, *how, *else_;
+  };
+
+  static constexpr Group G[] = {
+    { Sv::HANDS, 0, "By hand", "Logs laid in a burning campfire turn to charcoal.", "" },
+    { Sv::BENCH, Sv::B_WORKBENCH, "At the workbench", "Planks, and tools of copper.",
+      "A workbench would add planks, the hammer, copper tools and the crossbow." },
+    { Sv::FURNACE, Sv::B_FURNACE, "In the furnace", "Look at it and press E to put in ore, then charcoal. Take the bar with E.",
+      "A furnace of stone and clay smelts ore into bars of copper and iron." },
+    { Sv::ANVIL, Sv::B_ANVIL, "On the anvil", "Choose, then hammer the glowing bar. Reheat it in the furnace when it greys.",
+      "On an anvil, iron is hammered into knife, axe, pickaxe, sword, spear, nails and lantern." }
+  };
+  for (const Group& g : G) {
+    if (g.station && !stationNear(g.station, 3.5f)) {
+      ui.cy += 6;
+      ui.words(g.else_);
+      continue;
+    }
+    ui.heading(g.title);
+    ui.words(g.how);
+    ui.cy += 6;
+    for (int i = 0; i < Sv::RECIPES; i++) {
+      const Sv::Recipe& r = Sv::BOOK[i];
+      if (r.where != g.where) continue;
+      static constexpr const char* BIG[] = { "Campfire", "Floor", "Wall", "Wall with a door", "Roof" };
+      const char* name = r.makes >= Sv::FIREPLACE ? BIG[r.makes - Sv::FIREPLACE] : Sv::NAME[r.makes];
+      char t[80];
+      if (r.n > 1) snprintf(t, sizeof t, "%s x%d", name, r.n);
+      else snprintf(t, sizeof t, "%s", name);
+      const bool info = g.where == Sv::FURNACE, can = !info && s.can(r);
+      const float x = (float)ui.cx, y = (float)ui.cy, w = (float)ui.cw, h = 36, line = y + (h - ui.lineH + 3) / 2;
+      const bool here = ui.over(x, y, w, h);
+      ui.round(x, y, w, h, here && can ? UI::RAISED : UI::SHELF, can ? 0.95f : 0.45f);
+      if (can) ui.edge(x, y, w, h, UI::ACCENT, here ? 1.f : 0.55f);
+      ui.text(x + 16, line, t, can || info ? UI::WHITE : UI::SOFT);
+      std::string need;
+      for (const Sv::Need& q : r.of)
+        if (q.n) need += (need.empty() ? "" : ", ") + std::to_string(q.n) + " " + Sv::NAME[q.item];
+      if (r.carved) need += ", carved with the knife";
+      if (g.where == Sv::ANVIL) {
+        const Sv::Forged& f = Sv::FORGE[Sv::forgedShape(r.makes)];
+        for (const Sv::Need& q : f.fit)
+          if (q.n) need += std::string(&q == f.fit ? "; handle: " : ", ") + std::to_string(q.n) + " " + Sv::NAME[q.item];
+      }
+      ui.text(x + 190, line, need.c_str(), can ? UI::ACCENT : UI::SOFT);
+      if (here) ui.tip = std::string(r.what) + (can || info ? "" : ". You need: " + need);
+      ui.cy += 40;
+      if (here && can && ui.mPressed) {
+        setMenu(false);
+        craft(i);
+        return;
+      }
     }
   }
-  ui.cy += 4;
-  ui.words("1-9 or the wheel: take a tool. Q: empty hands. E: take. F: eat. Tab: this page.");
+  ui.cy += 6;
+  ui.words("1-9 or the wheel: take a tool. Q: empty hands. E: take and use. F: eat. C: mark a grip. Tab: this page.");
 }

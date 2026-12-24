@@ -114,9 +114,12 @@ void Game::menu(int W, int H) {
   const int edge = std::clamp(H / 26, 10, 36);
   const UI::Page p{ edge, edge, std::min(W - 2 * edge, 960), std::min(H - 2 * edge, 880) };
   static constexpr int PLAY[] = { S::POWERPAGE, S::SHOWCASE, S::WORLDPAGE, S::RECORDPAGE },
-                       WILD[] = { S::POWERPAGE, S::RECORDPAGE }, SET[] = { S::PICTURE, S::PACKPAGE,    S::DETAIL,  S::DISTANCE,
+                       WILD[] = { S::POWERPAGE, JOURNALPAGE, S::RECORDPAGE }, SET[] = { S::PICTURE, S::PACKPAGE,    S::DETAIL,  S::DISTANCE,
                                                                            S::LOOK,    S::WEATHERPAGE, S::PHYSICS, S::CONTROLS };
-  auto name = [&](int k) { return surv && k == S::POWERPAGE ? "Make things" : S::PAGE[k]; };
+  if (!surv && menuPage == JOURNALPAGE) menuPage = S::POWERPAGE;
+  auto name = [&](int k) {
+    return k == JOURNALPAGE ? "Journal" : surv && k == S::POWERPAGE ? "Make things" : S::PAGE[k];
+  };
   static int lastPage = -1;
   if (lastPage != menuPage) {
     lastPage = menuPage;
@@ -140,7 +143,7 @@ void Game::menu(int W, int H) {
     if (ui.over(ui.cx - 10.f, (float)y, ui.cw + 20.f, 40)) ui.tip = "Moves the sun round the sky: morning, noon, evening, night.";
   }
   if (menuPage == S::PACKPAGE) shaderpack::page(ui, realVulkan());
-  else
+  else if (menuPage != JOURNALPAGE)
     changed |= settingsRows(ui, s, menuPage, beach.N,
                            ctx.dlss.ready ? "DLSS by NVIDIA. Native is DLAA; it draws no larger than the window."
                                           : ("No DLSS: " + ctx.dlss.why + ". Using the first kind.").c_str());
@@ -150,6 +153,7 @@ void Game::menu(int W, int H) {
   if (menuPage == S::SHOWCASE) showcase();
   else if (menuPage == S::POWERPAGE) surv ? craftPage() : powerPage();
   else if (menuPage == S::WORLDPAGE) travelPage();
+  else if (menuPage == JOURNALPAGE) journalPage();
   if (!menuOpen) return;
   ui.pageEnd(p, menuScroll, t);
 
@@ -159,7 +163,9 @@ void Game::menu(int W, int H) {
   auto tabs = [&](const int* k, int many) {
     for (int i = 0; i < many; i++) {
       ui.cx = p.x + 14;
-      if (ui.tab(name(k[i]), surv && k[i] == S::POWERPAGE ? UI::HAMMER : pageSign<UI>(k[i]), k[i] == menuPage, p.rail - 28, tall))
+      if (ui.tab(name(k[i]), k[i] == JOURNALPAGE              ? UI::NEWS
+                 : surv && k[i] == S::POWERPAGE ? UI::HAMMER
+                                                : pageSign<UI>(k[i]), k[i] == menuPage, p.rail - 28, tall))
         menuPage = k[i];
     }
   };

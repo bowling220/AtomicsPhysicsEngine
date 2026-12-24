@@ -453,6 +453,7 @@ float shade(vec3 p, vec3 L, float far, float soft, float jit) {
 }
 
 float flicker(int k) {
+  if (pc.g.GEAR.lamp[k].w > 2.0) return 1.0;  // the lantern burns steadily behind its glass
   float t = pc.g.time * 8.0 + float(k) * 17.3;
   return 0.84 + 0.22 * vnoise(vec2(t, float(k) * 3.0)) + 0.10 * vnoise(vec2(t * 2.9, 9.0 + float(k)));
 }
