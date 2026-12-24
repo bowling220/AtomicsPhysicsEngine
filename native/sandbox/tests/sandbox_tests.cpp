@@ -1344,9 +1344,11 @@ void testRubbleVolumeRoundTrip() {
   double spawned = 0;
   for (const BulkEdit& shard : dig.rubbleEdits) spawned += shard.amount;
   check(near(spawned, holeVolume, 1e-9), "the spawned shard pile totals the volume of the dug hole");
+  // The dig starts at the simulated hit depth; only the depth it adds is the volume this dig removed.
+  const double preDepth = surface - deepHit.anchor.height;
   const double floorDepth = dugDepthAt(world, store, deepHit.anchor, DigRadius);
-  check(near(Pi * DigRadius * DigRadius * floorDepth, holeVolume, 1e-9),
-        "the hole depth and radius hold the same volume as the spawned pile");
+  check(near(Pi * DigRadius * DigRadius * (floorDepth - preDepth), holeVolume, 1e-9),
+        "the hole depth gained and radius hold the same volume as the spawned pile");
   RayHit floorHit = deepHit;
   floorHit.anchor.height = surface - floorDepth;
   const BulkEdit* removed = store.findBulkNear(world, floorHit.anchor, 0.001);
@@ -1433,9 +1435,10 @@ void testBrushDigRecords() {
   check(near(floorDepth, preDepth + oneDig, 1e-9), "the sandbox dig goes one dig below the brush-dug floor");
   check(near(digAmountForFloor(floorHit.anchor.height, surface, floorDepth, DigRadius, 0.25), 0.25, 1e-5),
         "the bridge dig amount from the brush-dug floor is one dig");
-  const BulkEdit* after = store.findBulkNear(world, floorHit.anchor, oneDig + 0.01);
-  check(after != nullptr && after->kind == EditKind::Removed &&
-            near(after->anchor.height, floorHit.anchor.height - oneDig, 1e-9),
+  PlanetAnchor want = floorHit.anchor;
+  want.height -= oneDig;
+  const BulkEdit* after = store.findBulkNear(world, want, 0.01);
+  check(after != nullptr && after->kind == EditKind::Removed && near(after->anchor.height, want.height, 1e-9),
         "the sandbox dig record sits one dig below the visible brush-dug floor");
 
   // The brush digging through an older deeper removed record merges it instead of being blocked by the duplicate rule.
