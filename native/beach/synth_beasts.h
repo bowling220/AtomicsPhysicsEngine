@@ -34,7 +34,7 @@ struct Animals {
   void add(Ear& ear, const Noise& n) {
     for (Beat& b : beat) {
       if (b.amp < 1e-4f) continue;
-      ear.add((b.earth(n.l, 170, 0.5f) * 1.6f + b.horn(n.r, 1300, 0.35f) * 0.30f) * b.amp, 0.5f);
+      ear.add((b.earth(n.l, 170, 0.5f) * 2.4f + b.horn(n.r, 1300, 0.35f) * 0.45f) * b.amp, 0.5f);
       b.amp *= 1 - DT * 55;
     }
     if (loud <= 0) return;
@@ -57,7 +57,7 @@ struct Animals {
       // a grunt comes in pulses
       if (what >= 2) x *= 0.55f + 0.45f * std::sin(TAU * t * (what == 2 ? 11.f : 24.f));
     }
-    ear.add(x * env * loud * 0.55f, pan);
+    ear.add(x * env * loud * 0.9f, pan);  // heard over the recorded woods (a forest bed peaks near 0.6)
   }
 };
 

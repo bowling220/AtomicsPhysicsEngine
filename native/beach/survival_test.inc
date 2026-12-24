@@ -886,9 +886,30 @@ std::string testSurvival(void (*pump)()) {
     G.gallery.clear();
     G.pitch = -0.1f;
     run(30);
-    speed("no animals");
-    row(Sv::A_DEER, 3.2f, L"b_cost");
-    speed("three deer close by");
+    // many times, turn about: the card's pace wanders more than the animals cost, so the middle one of the differences counts
+    {
+      auto timed = [&] {
+        vkDeviceWaitIdle(ctx.dev);
+        const double t0 = now();
+        run(40);
+        vkDeviceWaitIdle(ctx.dev);
+        return std::pair{ (now() - t0) * 1000 / 40, (double)ctx.ms[3] };
+      };
+      std::vector<double> frame, draw;
+      for (int again = 0; again < 10; again++) {
+        row(Sv::A_DEER, 3.2f, again ? L"b_cost_again" : L"b_cost");
+        const auto with_ = timed();
+        G.gallery.clear();  // the same view without them
+        run(8);
+        const auto without = timed();
+        frame.push_back(with_.first - without.first);
+        draw.push_back(with_.second - without.second);
+      }
+      std::sort(frame.begin(), frame.end());
+      std::sort(draw.begin(), draw.end());
+      note("  three deer close by cost %.1f ms a frame (draw pass %.1f), middle of ten; from %.1f to %.1f\n",
+           (frame[4] + frame[5]) / 2, (draw[4] + draw[5]) / 2, frame[1], frame[8]);
+    }
     G.gallery.clear();
   }
   if (wcsstr(GetCommandLineW(), L" forge")) {
