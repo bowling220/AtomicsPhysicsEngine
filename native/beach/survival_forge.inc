@@ -429,7 +429,7 @@ std::vector<Game::Thing> Game::forgeThings() {
     if (f.coal) out.push_back({ add(localOf(f.n, f.y), { 0.3f, 0.05f, 0.1f }), Quat(), Sv::M_CHARCOAL, 0.5f, 9, 0, 0 });
   for (auto& [id, p] : pageSpots) out.push_back({ p, facing(float(id % 628) * 0.01f), Sv::M_PAGE, 1, 4, 0, 0 });
   for (const Sv::Spark& o : s.sparks)
-    out.push_back({ o.p, Quat(), Sv::S_SPARK, o.steam ? 1 + 2.5f * o.age : 1 - 0.6f * o.age / o.life, 5,
+    out.push_back({ o.p, Quat(), Sv::S_SPARK, o.steam ? 1 - 0.7f * o.age / o.life : 1 - 0.6f * o.age / o.life, 5,
                     o.steam ? 2.f : 1 - o.age / o.life, 0 });
   return out;
 }
@@ -446,8 +446,8 @@ bool Game::goalDone(int i) const {
              iron = h[Sv::IRON_BAR] || s.forged;
   switch (i) {
     case 0: return s.knife();
-    case 1: return s.anyAxe();
-    case 2: return h[Sv::PICK] || h[Sv::COPPER_PICK] || h[Sv::IRON_PICK];
+    case 1: return s.anyAxe() || copper;
+    case 2: return h[Sv::PICK] || copper || h[Sv::COPPER_PICK] || h[Sv::IRON_PICK];
     case 3: return !s.fires.empty() || !s.pieces.empty();
     case 4: return h[Sv::CLAY] || built(Sv::B_FURNACE);
     case 5: return built(Sv::B_WORKBENCH);

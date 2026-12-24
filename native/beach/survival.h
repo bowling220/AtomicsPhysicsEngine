@@ -597,7 +597,7 @@ struct Survival {
     bool steam = false;
   };
 
-  static constexpr float ANVIL_TOP = 0.70f, HEARTH = 0.45f;  // how high the bar lies over the floor, at anvil and furnace
+  static constexpr float ANVIL_TOP = 0.751f, HEARTH = 0.45f;  // how high the bar lies over the floor, at anvil and furnace
 
   std::map<uint64_t, Furnace> furnaces;
   std::map<uint64_t, Rack> racks;

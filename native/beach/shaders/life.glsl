@@ -824,7 +824,7 @@ float lifeDist(int kind, vec3 p, float seed, float pose) {
   else if (kind == LIFE_MOUTH) lifeMouth(p, seed, pose);
   else if (kind == LIFE_BLANK) lifeBlank(p, seed, pose);
   else if (kind == LIFE_CHIP) lifeChip(p, seed);
-  else if (kind == LIFE_SPARK) lifeAdd(length(p) - (pose > 1.5 ? 0.007 : 0.0025 + 0.0025 * pose), LIFE_PALE, p);
+  else if (kind == LIFE_SPARK) lifeAdd(length(p) - (pose > 1.5 ? 0.0022 : 0.0025 + 0.0025 * pose), LIFE_PALE, p);
   else lifeStump(p, seed);
   return gearNear;
 }
@@ -941,7 +941,7 @@ GearLook lifeLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
   g.wet = 0.0;
   g.moss = 0.0;
   g.glow = vec3(0.0);
-  if (kind == LIFE_SPARK) {  // hot scale that flies off the anvil, or a bead of steam
+  if (kind == LIFE_SPARK) {  // hot scale that flies off the anvil, or a drop of the water that boils off
     g.alb = pose > 1.5 ? vec3(0.65) : vec3(0.02);
     if (pose < 1.5) g.glow = mix(vec3(0.55, 0.05, 0.004), vec3(1.7, 0.55, 0.07), pose);
     return g;

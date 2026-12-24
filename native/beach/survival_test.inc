@@ -926,15 +926,15 @@ std::string testSurvival(void (*pump)()) {
         if (o.shape == shape) return o;
       return Game::Station{};
     };
-    auto look = [&](Vec3 p, float back = 1.5f, float up = 0.55f) {
-      G.eye.x = p.x;
-      G.eye.z = p.z - back;
+    auto look = [&](Vec3 p, float back = 1.5f, float up = 0.55f, float turn = 3.1415927f) {
+      G.eye.x = p.x + back * std::sin(turn);
+      G.eye.z = p.z + back * std::cos(turn);
       G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
       run(8);
       G.lookAt(G.eye, { p.x, p.y + up, p.z });
       run(6);
     };
-    auto go = [&](int shape) { look(at(shape).at); };
+    auto go = [&](int shape) { look(at(shape).at, 1.5f, 0.55f, at(shape).turn); };  // where its front is
     auto wait = [&](float seconds, auto done) {
       int i = 0;
       for (; i < int(60 * seconds) && !done(); i++) run(1);
