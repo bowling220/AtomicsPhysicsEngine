@@ -148,8 +148,8 @@ std::string testSurvival(void (*pump)()) {
     G.gallery.clear();
     return log;
   }
-  // outcrops: the three forms of the way into a cave, six seeds of each, from the front, both sides and behind, with no trees
-  // round them: docs\survival_o<form>_<seed>_<side>.png
+  // outcrops: the three forms of the way into a cave, six seeds of each, from 3, 8 and 20 m, with no trees round them: by turns
+  // from straight before and from a side: docs\survival_o<form>_<seed>_<how far>.png
   if (wcsstr(GetCommandLineW(), L" outcrops")) {
     G.surv->hand = -1;
     G.fly = true;
@@ -161,12 +161,13 @@ std::string testSurvival(void (*pump)()) {
       for (int n = 0; n < 6; n++) {
         G.gallery = { { { middle.x, ground - 0.12f, middle.z }, upright({ 0, 1, 0 }, { std::sin(front), 0, std::cos(front) }),
                         Survival::S_MOUTH, float(3 * (n * 37 + 11) + form) + 0.4f, 0.12f } };
-        for (int side = 0; side < 4; side++) {
-          const float a = front + 1.5707963f * side;
-          G.eye = { middle.x + 12.5f * std::sin(a), 0, middle.z + 12.5f * std::cos(a) };
-          G.eye.y = std::max(G.groundAt(G.eye.x, G.eye.z), ground) + 2.0f;
-          G.lookAt(G.eye, { middle.x, ground + 1.6f, middle.z });
-          run(side || n ? 8 : 40);
+        for (int side = 0; side < 3; side++) {
+          const float a = front + (n % 3 == 1 ? 0.6f : n % 3 == 2 ? -1.1f : 0.0f), far_ = side == 0 ? 3.0f : side == 1 ? 8.0f : 20.0f;
+          // (3 m from the rock's face, which stands about a metre before the middle)
+          G.eye = { middle.x + (far_ + 1) * std::sin(a), 0, middle.z + (far_ + 1) * std::cos(a) };
+          G.eye.y = std::max(G.groundAt(G.eye.x, G.eye.z), ground) + 1.7f;
+          G.lookAt(G.eye, { middle.x, ground + (side ? 1.6f : 1.9f), middle.z });
+          run(side || n ? 12 : 40);
           pic(L"o" + std::to_wstring(form) + L"_" + std::to_wstring(n) + L"_" + std::to_wstring(side));
         }
       }
