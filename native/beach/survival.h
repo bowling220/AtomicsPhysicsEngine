@@ -287,7 +287,7 @@ struct Survival {
   // the thing that shows an item in the hands or on the ground
   static int shapeOf(int item) {
     static constexpr int FIRST[ROD + 1] = { S_STICK, S_ROCK, S_FLINT, S_FIBRE, S_LOG, S_FEATHER, M_COAL, M_IRON_ORE, S_ROCK,
-                                            S_MEAT,  S_MEAT, S_ARROW, S_KNIFE, S_SPEAR, S_BOW,   S_AXE,  S_PICK,     S_TORCH,
+                                            S_MEAT,  S_MEAT, S_ARROW, M_KNIFE, S_SPEAR, S_BOW,   M_AXE,  M_PICK,     S_TORCH,
                                             S_ROD };
     if (item <= ROD) return FIRST[item];
     if (item >= CLUB) return M_CLUB + item - CLUB;
