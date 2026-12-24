@@ -107,6 +107,13 @@ inline void Beach::bringTrees(Now& now) {
     if (std::fabs(are - propsWere) > 1e-3f) shadeOld = true;
     propsWere = are;
   }
+  pg.propN[1] = pg.propN[2] = 0;
+  if (planet::wild) {  // (there are no props there, their last places are free for the bare circles)
+    pg.propN[1] = bareN;
+    std::memcpy(pg.props[8], bare, sizeof bare);
+    pg.propN[2] = floorN;
+    std::memcpy(pg.floors, floors, sizeof floors);
+  }
   const float from = std::hypot(g.cam.x - woodAt_[0], g.cam.z - woodAt_[1]);
   if ((wd.dirty && (wd.now || (vk->frame & (wd.SIDE > 256 ? 31 : 3)) == 0)) || turned || from > 25) {
     wd.table(world->chart, n, (float*)woodStage[now.slot].map);
@@ -666,12 +673,14 @@ inline void Beach::bringCave(VkCommandBuffer c) {
 }
 
 // what stands, lies, flies and what you hold. The things in your hands come last and are never inside a wall (gear.vert)
-inline void Beach::drawGear(VkCommandBuffer c, VkPipeline p) {
+inline void Beach::drawGear(VkCommandBuffer c, const VkPipeline* p) {
   if (!p) p = gearDraw;
-  if (!things || !p || !(only & 2)) return;
-  vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
-  if (things > thingsHeld) vkCmdDraw(c, 36, things - thingsHeld, 0, thingsHeld);
-  if (thingsHeld) {
+  if (!things || !(only & 2)) return;
+  for (int f = 0; f < 4; f++) {
+    if (!p[f] || !(families >> f & 1)) continue;  // the box shader leaves out the things of the other families
+    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p[f]);
+    if (things > thingsHeld) vkCmdDraw(c, 36, things - thingsHeld, 0, thingsHeld);
+    if (!thingsHeld) continue;
     constants(c, push(1));
     vkCmdDraw(c, 36, thingsHeld, 0, 0);
     constants(c, push(0));

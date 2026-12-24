@@ -6,7 +6,7 @@ const int LIFE_KNIFE = 12, LIFE_SPEAR = 13, LIFE_BOW = 14, LIFE_ARROW = 15, LIFE
           LIFE_ROD = 19, LIFE_SONGBIRD = 20, LIFE_CROW = 21, LIFE_DUCK = 22, LIFE_TROUT = 23, LIFE_CARP = 24,
           LIFE_FEATHER = 25, LIFE_FLINT = 26, LIFE_FIBRE = 27, LIFE_MEAT = 28, LIFE_FIRE = 29, LIFE_ROCK = 30,
           LIFE_REEDS = 31, LIFE_FERN = 32, LIFE_LOG = 33, LIFE_STUMP = 34, LIFE_MOUTH = 35,
-          LIFE_BLANK = 36, LIFE_CHIP = 37;
+          LIFE_BLANK = 36, LIFE_CHIP = 37, LIFE_SPARK = 38;
 
 // is the box round its own 0 (held things, birds, fish), or standing on it?
 bool lifeCentred(int kind) { return kind <= LIFE_CARP || kind >= LIFE_BLANK; }
@@ -37,7 +37,8 @@ vec3 lifeHalf(int kind) {
   if (kind == LIFE_LOG) return vec3(1.560, 0.290, 0.450);
   if (kind == LIFE_BLANK) return vec3(0.040, 0.622, 0.040);
   if (kind == LIFE_CHIP) return vec3(0.0135, 0.0135, 0.012);
-  if (kind == LIFE_MOUTH) return vec3(3.200, 1.700, 2.900);
+  if (kind == LIFE_SPARK) return vec3(0.014);
+  if (kind == LIFE_MOUTH) return vec3(7.200, 4.300, 7.000);  // (see lifeBounds: it reaches down too)
   return vec3(0.520, 0.330, 0.520);
 }
 
@@ -46,7 +47,10 @@ void lifeBounds(int kind, float pose, out vec3 low, out vec3 high) {
   vec3 h = lifeHalf(kind);
   low = vec3(-h.x, lifeCentred(kind) ? 0.0 - h.y : 0.0, -h.z);
   high = vec3(h.x, lifeCentred(kind) ? h.y : 2.0 * h.y, h.z);
-  if (kind == LIFE_BOW) {
+  if (kind == LIFE_MOUTH) {
+    low = vec3(-7.2, -2.9, -7.0);
+    high = vec3(7.2, 5.6, 5.0);
+  } else if (kind == LIFE_BOW) {
     low.z = -0.165 - 0.61 * clamp(pose, 0.0, 1.0);
     high.z = 0.035;
   } else if (pose < -0.5 && kind == LIFE_SONGBIRD) {
@@ -592,17 +596,41 @@ void lifeFire(vec3 p, float seed, float pose) {
   }
 }
 
-// what kind of lump the seed gives: 0 coal, 1 iron ore, 2 limestone
-int lifeMineral(float seed) { return int(lifeRand(seed, 2).x * 2.999); }
+// A loose stone. pose says what was broken out: 0 stone of the cave's own limestone, 1 coal, 2 iron ore, 3 copper ore,
+// 4 crystal
+// six-sided points of quartz standing out from one root, each leaning its own way
+void lifeCrystals(vec3 p, float seed) {
+  float d = 1e3;
+  [[dont_unroll]] for (int i = 0; i < 6; i++) {
+    vec3 r = lifeRand(seed, 90 + i);
+    float lean = i == 0 ? 0.08 : 0.35 + 0.55 * r.x, to = 1.2566 * float(i) + 1.0 * r.y;
+    vec3 up = vec3(sin(lean) * cos(to), cos(lean), sin(lean) * sin(to));
+    vec3 q = p - vec3(0.05 * cos(to), 0.0, 0.05 * sin(to)) * float(i > 0);
+    float along = dot(q, up);
+    vec3 side = normalize(cross(up, vec3(0.0, 0.0, 1.0))), other = cross(up, side);
+    vec2 a = abs(vec2(dot(q, side), dot(q, other)));
+    float round_ = max(dot(a, vec2(0.866, 0.5)), a.y);
+    float wide = 0.020 + 0.022 * r.z * (i == 0 ? 1.6 : 1.0), len = (i == 0 ? 0.23 : 0.09 + 0.11 * r.y);
+    float prism = max(round_ - wide, dot(vec2(round_, along - len), vec2(0.80, 0.60)));
+    d = min(d, max(prism, -along - 0.04));
+  }
+  lifeAdd(d * 0.85, LIFE_LUMP, vec3(p.x, p.y, 5.0));
+}
 
-void lifeRock(vec3 p, float seed) {
-  int m = lifeMineral(seed);
+void lifeRock(vec3 p, float seed, float pose) {
+  int m = int(pose + 0.5);
+  if (m == 5) {
+    lifeCrystals(p, seed);
+    return;
+  }
   vec3 q = p - vec3(0.0, 0.110, 0.0);
-  float d = lifeStone(q, vec3(0.195, 0.150, 0.180), seed, m == 2 ? 7 : 12);
+  float d = lifeStone(q, vec3(0.195, 0.150, 0.180), seed, m == 0 ? 8 : 12);
   if (d < 0.03) {
-    if (m == 0) d += 0.016 * abs(n3(q * vec3(19.0, 34.0, 19.0) + seed) - 0.5) - 0.004;  // coal breaks in bright steps
+    if (m == 1) d += 0.016 * abs(n3(q * vec3(19.0, 34.0, 19.0) + seed) - 0.5) - 0.004;  // coal breaks in bright steps
     else d += 0.022 * (n3(q * 16.0 + seed) - 0.5) + 0.008 * (n3(q * 48.0) - 0.5);
-    if (m == 2) d += 0.006 * max(1.0 - abs(fract(q.y * 17.0 + n3(q * 7.0)) - 0.5) / 0.12, 0.0);
+    // the beds of the rock show as steps
+    if (m == 0) d += 0.009 * smoothstep(0.30, 0.05, abs(fract(q.y * 15.0 + 1.5 * n3(q * 6.0 + seed)) - 0.5));
+    if (m == 4) d = max(d, -0.004 + 0.018 * abs(fract(dot(q, vec3(21.0, 9.0, 13.0))) - 0.5) + d);
   }
   lifeAdd(d * 0.75, LIFE_LUMP, vec3(q.x, q.y, float(m)));
 }
@@ -765,6 +793,11 @@ float lifeDist(int kind, vec3 p, float seed, float pose) {
   vec3 h = lifeHalf(kind);
   vec3 o = abs(p - vec3(0.0, lifeCentred(kind) ? 0.0 : h.y, 0.0)) - h;
   float far = length(max(o, 0.0));
+  if (kind == LIFE_MOUTH) {
+    vec3 low, high;
+    lifeBounds(kind, pose, low, high);
+    far = length(max(max(low - p, p - high), 0.0));
+  }
   gearNear = 1e3;
   gearPart = LIFE_HAFT;
   lifeU = p;
@@ -784,13 +817,14 @@ float lifeDist(int kind, vec3 p, float seed, float pose) {
   else if (kind == LIFE_FIBRE) lifeFibre(p, seed);
   else if (kind == LIFE_MEAT) lifeMeat(p, seed, pose);
   else if (kind == LIFE_FIRE) lifeFire(p, seed, pose);
-  else if (kind == LIFE_ROCK) lifeRock(p, seed);
+  else if (kind == LIFE_ROCK) lifeRock(p, seed, pose);
   else if (kind == LIFE_REEDS) lifeReeds(p, seed);
   else if (kind == LIFE_FERN) lifeFern(p, seed);
   else if (kind == LIFE_LOG) lifeLog(p, seed);
-  else if (kind == LIFE_MOUTH) lifeMouth(p, seed);
+  else if (kind == LIFE_MOUTH) lifeMouth(p, seed, pose);
   else if (kind == LIFE_BLANK) lifeBlank(p, seed, pose);
   else if (kind == LIFE_CHIP) lifeChip(p, seed);
+  else if (kind == LIFE_SPARK) lifeAdd(length(p) - (pose > 1.5 ? 0.0022 : 0.0025 + 0.0025 * pose), LIFE_PALE, p);
   else lifeStump(p, seed);
   return gearNear;
 }
@@ -815,8 +849,11 @@ vec3 lifeFlat(int made, int kind, float seed) {
       vec3(0.36, 0.28, 0.17), vec3(0.20, 0.13, 0.065), vec3(0.04, 0.055, 0.012), vec3(0.14, 0.11, 0.07));
   vec3 c = D[made - 16];
   if (made == LIFE_PLUME) c = kind == LIFE_CROW ? vec3(0.010, 0.010, 0.013) : kind == LIFE_DUCK ? vec3(0.17, 0.14, 0.11) : vec3(0.11, 0.072, 0.04);
-  if (made == LIFE_CLIFF) c = lifeU.z < -0.5 && abs(lifeU.x) < 1.0 && lifeU.y < 1.9 ? vec3(0.01) : vec3(0.19, 0.18, 0.15);
-  if (made == LIFE_LUMP) c = lifeMineral(seed) == 0 ? vec3(0.014) : lifeMineral(seed) == 1 ? vec3(0.12, 0.065, 0.045) : vec3(0.32, 0.30, 0.25);
+  if (made == LIFE_CLIFF) c = lifeU.z < 0.3 && abs(lifeU.x) < 2.0 && lifeU.y < 2.2 ? vec3(0.008) : vec3(0.19, 0.17, 0.13);
+  if (made == LIFE_LUMP) {
+    int m = int(lifeU.z);
+    c = m == 1 ? vec3(0.014) : m == 2 ? vec3(0.12, 0.065, 0.045) : m == 3 ? vec3(0.07, 0.17, 0.11) : m >= 4 ? vec3(0.45, 0.45, 0.52) : vec3(0.24, 0.22, 0.175);
+  }
   return c;
 }
 
@@ -904,6 +941,11 @@ GearLook lifeLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
   g.wet = 0.0;
   g.moss = 0.0;
   g.glow = vec3(0.0);
+  if (kind == LIFE_SPARK) {  // hot scale that flies off the anvil, or a drop of the water that boils off
+    g.alb = pose > 1.5 ? vec3(0.65) : vec3(0.02);
+    if (pose < 1.5) g.glow = mix(vec3(0.55, 0.05, 0.004), vec3(1.7, 0.55, 0.07), pose);
+    return g;
+  }
   vec3 w = p + 9.0 * lifeRand(seed, 3);
   float cloud = n3(w * 9.0), blot = n3(w * 31.0), grain = gearFine(w, 150.0, foot);
   vec3 f = vec3(90.0);  // how fast the relief changes along x, y, z
@@ -1097,48 +1139,61 @@ GearLook lifeLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     depth = 0.005;
     soil = 0.6;
   } else if (made == LIFE_CLIFF) {
-    float bed = smoothstep(0.35, 0.65, n3(w * vec3(1.1, 9.0, 1.1))), stain = smoothstep(0.50, 0.75, n3(w * vec3(2.6, 0.7, 2.6) + 7.0));
-    g.alb = mix(vec3(0.120, 0.112, 0.094), vec3(0.255, 0.240, 0.200), 0.55 * bed + 0.45 * n3(w * 5.0)) * (0.75 + 0.5 * grain);
-    g.alb = mix(g.alb, vec3(0.055, 0.052, 0.044), 0.6 * stain);
-    g.alb = mix(g.alb, vec3(0.145, 0.155, 0.110), 0.5 * smoothstep(0.62, 0.72, n3(w * 17.0)));  // lichen
-    g.rough = 0.82;
-    f = vec3(24.0);
-    depth = 0.010;
-    mossy = 1.0;
-    soil = 0.8;
-    // the way in: damp, and dark within an arm's length
-    float in_ = smoothstep(1.15, 0.80, length(vec2(u.x, (u.y - 0.88) * 0.84))) * smoothstep(0.9, -0.9, u.z);
-    g.alb *= mix(1.0, 0.03, in_);
-    mossy *= 1.0 - in_;
-    soil *= 1.0 - in_;
-    g.rough = mix(g.rough, 0.6, in_);
+    mouthLook(p, n, seed, pose, foot, g, soil, mossy);
+    f = vec3(26.0);
+    depth = 0.009;
   } else if (made == LIFE_LUMP) {
     int m = int(u.z);
     f = vec3(45.0);
     depth = 0.004;
-    if (m == 0) {
+    if (m == 5) {
+      // clear to milky quartz, smoky violet at the root, with growth lines across the faces
+      g.alb = mix(vec3(0.16, 0.10, 0.45), vec3(0.62, 0.80, 1.00), smoothstep(0.02, 0.17, p.y)) * (0.8 + 0.35 * grain);
+      g.alb *= 1.0 - 0.18 * smoothstep(0.3, 0.0, abs(fract(p.y * 46.0 + 2.0 * cloud) - 0.5));
+      g.rough = 0.05;
+      g.metal = 0.45;
+      depth = 0.0004;
+    } else if (m == 1) {
       g.alb = vec3(0.010, 0.010, 0.011) * (0.6 + 1.4 * blot);
       g.rough = mix(0.14, 0.6, smoothstep(0.4, 0.65, n3(w * vec3(40.0, 90.0, 40.0))));
       depth = 0.0025;
-    } else if (m == 1) {
+    } else if (m == 2) {
       float vein = smoothstep(0.42, 0.72, 0.7 * n3(w * vec3(22.0, 60.0, 22.0) + 2.0 * cloud) + 0.3 * grain);
-      g.alb = mix(vec3(0.055, 0.045, 0.040), vec3(0.19, 0.068, 0.028), vein) * (0.5 + 1.0 * gearFine(w, 120.0, foot));
+      g.alb = mix(vec3(0.055, 0.045, 0.040), vec3(0.24, 0.078, 0.024), vein) * (0.5 + 1.0 * gearFine(w, 120.0, foot));
       float shine = smoothstep(0.72, 0.80, gearFine(w, 260.0, foot));
       g.alb = mix(g.alb, vec3(0.20, 0.19, 0.19), shine);
       g.metal = 0.8 * shine;
       g.rough = mix(0.82, 0.3, shine);
     } else {
-      g.alb = mix(vec3(0.15, 0.135, 0.105), vec3(0.36, 0.335, 0.27), 0.6 * cloud + 0.4 * blot) * (0.85 + 0.3 * grain);
-      g.alb = mix(g.alb, vec3(0.30, 0.20, 0.09), 0.5 * smoothstep(0.55, 0.75, n3(w * 12.0 + 3.0)));
-      g.alb = mix(g.alb, vec3(0.06, 0.065, 0.05), 0.7 * smoothstep(0.66, 0.74, n3(w * 24.0)));  // lichen
-      mossy = 0.4;
-      soil = 0.6;
+      // the limestone of the caves
+      g.alb = mix(vec3(0.15, 0.135, 0.105), vec3(0.36, 0.325, 0.26), 0.6 * cloud + 0.4 * blot) * (0.75 + 0.5 * grain);
+      g.alb *= 1.0 - 0.35 * smoothstep(0.30, 0.05, abs(fract(p.y * 15.0 + 1.5 * n3(p * 6.0 + seed)) - 0.5));
+      g.alb = mix(g.alb, vec3(0.30, 0.17, 0.07), 0.5 * smoothstep(0.55, 0.75, n3(w * 12.0 + 3.0)));
+      if (m == 3) {  // green crust, blue where thickest, the red metal where it broke
+        float crust = smoothstep(0.34, 0.52, n3(w * 13.0 + 11.0)), blue = smoothstep(0.55, 0.70, n3(w * 8.0 + 47.0));
+        vec3 col = mix(vec3(0.015, 0.17, 0.10), vec3(0.16, 0.42, 0.27), blot) * (0.6 + 0.8 * grain);
+        g.alb = mix(g.alb, mix(col, vec3(0.018, 0.075, 0.30), blue), crust);
+        float native = smoothstep(0.66, 0.76, gearFine(w, 90.0, foot)) * crust;
+        g.alb = mix(g.alb, vec3(0.55, 0.22, 0.09), native);
+        g.metal = native;
+        g.rough = mix(0.72, 0.25, native);
+      } else if (m == 4) {
+        g.alb = mix(vec3(0.45, 0.42, 0.55), vec3(0.66, 0.70, 0.74), cloud) * (0.7 + 0.5 * blot);
+        g.rough = 0.12;
+        g.glow = vec3(0.02, 0.022, 0.03) * smoothstep(0.6, 0.85, blot);
+        depth = 0.001;
+      } else {
+        g.alb = mix(g.alb, vec3(0.34, 0.36, 0.29), 0.6 * smoothstep(0.62, 0.72, n3(w * 24.0)));  // lichen
+        mossy = 0.4;
+        soil = 0.6;
+      }
     }
   } else if (made == LIFE_REED) {
+    // (the ferns of a cave's mouth look as ferns do anywhere)
     g.alb = mix(vec3(0.055, 0.095, 0.020), vec3(0.155, 0.215, 0.045), cloud);
     g.alb = mix(vec3(0.075, 0.062, 0.030), g.alb, smoothstep(0.02, 0.25, u.x));
     if (u.z > 0.5 && kind == LIFE_REEDS) g.alb = mix(vec3(0.19, 0.13, 0.060), vec3(0.42, 0.31, 0.15), blot);
-    if (kind == LIFE_FERN) g.alb *= vec3(1.1, 0.75, 0.6);
+    if (kind == LIFE_FERN || kind == LIFE_MOUTH) g.alb *= vec3(1.1, 0.75, 0.6);
     g.rough = 0.55;
   } else if (made == LIFE_HEAD) {
     g.alb = mix(vec3(0.055, 0.024, 0.009), vec3(0.155, 0.072, 0.024), gearFine(w, 320.0, foot));
@@ -1146,7 +1201,7 @@ GearLook lifeLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     f = vec3(330.0);
     depth = 0.0012;
   } else if (made == LIFE_LEAF) {
-    if (kind == LIFE_FERN) {
+    if (kind == LIFE_FERN || kind == LIFE_MOUTH) {
       float vein = smoothstep(0.14, 0.0, abs(u.y));
       g.alb = mix(vec3(0.030, 0.085, 0.012), vec3(0.11, 0.21, 0.030), 0.5 * cloud + 0.5 * clamp(u.z - 2.0, 0.0, 1.0));
       g.alb = mix(g.alb, vec3(0.16, 0.20, 0.05), 0.5 * vein);

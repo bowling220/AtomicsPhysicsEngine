@@ -16,7 +16,10 @@ void Game::control(float dt) {
     mine = in;
     const bool bare = surv->hand < 0 && surv->building < 0 && surv->making < 0 && !surv->inCave;
     for (const char* k = "OIJYLKGHVRBCXZTMNEQF123456789"; *k; k++)
-      if (*k != 'M' && *k != 'N' && !(testing && *k == 'F')) in.hit[(int)*k] = in.key[(int)*k] = false;
+      if (*k != 'M' && *k != 'N' && !((testing || surv->creative) && *k == 'F')) {
+        in.hit[(int)*k] = false;
+        if (*k != 'E') in.key[(int)*k] = false;  // E is held to take something down
+      }
     in.hit[VK_DELETE] = in.hit[VK_MENU] = in.use = false;
     in.wheel = bare && clickHold ? in.wheel : 0;
     if (!bare) in.left = in.right = false;
@@ -89,7 +92,7 @@ void Game::control(float dt) {
     if (!airborne) {
       airborne = true;
       jump = 3;
-    } else if (!surv || testing) {
+    } else if (!surv || testing || surv->creative) {
       fly = true;
       airborne = false;
       vel.y = std::max(vel.y, jump);
@@ -285,6 +288,7 @@ void Game::planetMove(float dt, float f, float r, float sp) {
     const double alt = eye.y + W.datum, agl = std::max(0.0, alt - std::max(0.0, planet::height(under(), true)));
     sp = float(std::clamp(3.6 + agl * 0.8, 3.6, 60000.0)) * (in.key[VK_SHIFT] ? 3.f : 1.f) * (beach.live() ? 1.f : pace);
     if (editing) sp = std::min(sp, 8.f);
+    if (surv && !testing) sp = std::min(sp, in.key[VK_SHIFT] ? 30.f : 12.f);  // a small planet
     want.y = d.y * f + float(in.key[VK_SPACE]) - float(in.key[VK_CONTROL]) +
              (editing ? float(in.key['E']) - float(in.key['Q']) : 0.f);
   }
@@ -325,6 +329,7 @@ void Game::planetMove(float dt, float f, float r, float sp) {
   if (surv && !fly) bump();
   if (fly) eye.y += vel.y * dt;
   else vel.y = 0;
+  if (fly && surv && !testing) eye.y = std::min(eye.y, float(std::max(0.0, planet::height(under())) - W.datum) + 90);
   if (!fly && beach.live() && beach.liveFrames > 4) {
     const float* t = beach.stateAt(14);
     const float x = eye.x - t[0], z = eye.z - t[1], l = std::hypot(x, z), gap = t[2] + 0.30f - l;

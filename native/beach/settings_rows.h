@@ -20,6 +20,7 @@ constexpr typename U::Icon pageSign(int page) {
     case S::POWERPAGE: return U::BOLT;
     case S::RECORDPAGE: return U::FILM;
     case S::WORLDPAGE: return U::PLANET;
+    case S::CHEATS: return U::BOLT;
     default: return U::MONITOR;
   }
 }
@@ -175,7 +176,15 @@ bool settingsRows(U& ui, Settings& s, int page, int cells, const char* dlss) {
       }
     }
   }
-  if (page <= S::CONTROLS || page == S::RECORDPAGE) {
+  if (page == S::CHEATS) {
+    ui.cy += 8;
+    ui.words("For the Survival game. While it is on:");
+    ui.words("Every tool is yours, and making and building cost nothing.");
+    ui.words("Nothing hurts you, and you do not get hungry, thirsty or cold.");
+    ui.words("Press Space twice to fly outdoors, and F to land.");
+    ui.words("Your own things are kept, and come back when you turn it off. What you build stays.");
+  }
+  if (page <= S::CONTROLS || page == S::RECORDPAGE || page == S::CHEATS) {
     ui.cy += 14;
     ui.cx = ui.cx0();
     if (ui.button("Reset this page", false, 0, 0, U::RESET)) {

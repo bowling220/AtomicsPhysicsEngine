@@ -570,9 +570,10 @@ struct Gpu {
   float voxN[12][4], voxT[12][4];
   int32_t voxI[6][4], voxNow[24][4], voxOn[4];
   float worlds[2][4];
+  float floors[48][4];  // survival: what stands on the ground there, x, -, z, how far nothing grows; propN[2] of them
 };
 
-static_assert(sizeof(Gpu) == 7 * 16 + 5 * 16 + 28 * 28 + 6 * 20 + 32 + 208 + 1024 + 32 + 1040 + 528 + 32 + 208 + 384 + 96 + 384 + 16 + 32);
+static_assert(sizeof(Gpu) == 7 * 16 + 5 * 16 + 28 * 28 + 6 * 20 + 32 + 208 + 1024 + 32 + 1040 + 528 + 32 + 208 + 384 + 96 + 384 + 16 + 32 + 768);
 
 // The trunk of a palm, the same numbers as in shaders/palm.glsl: enough to know how much wood is left beside a notch and what it
 // has to carry

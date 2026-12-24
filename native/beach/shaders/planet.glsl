@@ -67,4 +67,5 @@ layout(buffer_reference, scalar) buffer Planet {
   ivec4 voxNow[24];  // per face and level: the first column kept, now and the frame before
   ivec4 voxOn;  // 1 = this is one; which bodies the next two are
   vec4 worlds[2];  // other bodies in the sky, besides g.moon: the way there, sine of half their width
+  vec4 floors[48];  // survival: what somebody built on the ground, x, -, z, how far round it nothing grows; propN.z of them
 };

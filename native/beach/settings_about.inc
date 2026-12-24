@@ -58,3 +58,4 @@
     /* RECSIZE */ "Size of the film: as the window, or 1080p, 1440p or 4K.",
     /* RECBEST */ "Makes the film with more detail than the game can play live. It can take much longer to make.",
     /* RECWORDS */ "Puts the messages on the screen into the film too. Off leaves them out of the film.",
+    /* CREATIVE */ "Survival only. Everything is free to make and build, nothing hurts you, and you can fly. Your own things come back when you turn it off.",

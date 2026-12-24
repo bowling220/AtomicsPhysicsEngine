@@ -7,6 +7,18 @@ struct News {
 };
 
 static constexpr News NEWS[] = {
+  { "Version 1.9: Survival grows up", nullptr },
+  { "Ore and iron",
+    "Mine copper, coal and iron in the caves, smelt them in a furnace of stone and clay, and hammer the glowing bar into shape "
+    "on an anvil. Tools and weapons of copper and iron, a crossbow and a lantern." },
+  { "Building",
+    "Press B. Shelters of sticks, leaves or canvas for the first night; then walls of wattle, planks, logs and stone, floors, stairs, "
+    "roofs and foundations that follow a slope. The hammer raises a wall to a better one." },
+  { "Real caves", "Ways in through outcrops of rock, layered walls, veins of ore, crystals, a great hall." },
+  { "Hunting", "Deer, stags, hares, foxes and boar live on the planet. Hides dry to leather on a rack." },
+  { "Your mark", "Cut notches into a handle you carved. Every tool is held and swung in its own way." },
+  { "Creative mode", "Under Settings, Cheats: everything in Survival is free, nothing hurts, and you can fly." },
+  { "A lost survey crew", "Pages of their journal lie in camps and caves, and tell what happened and how things are made." },
   { "Version 1.8.1", nullptr },
   { "Real sounds",
     "Recordings of wind, trees, breaking ice, fire, axes, falling rock, thunder, birds, crickets and frogs. In the cold you may "

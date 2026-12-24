@@ -8,6 +8,7 @@
 #include <thread>
 #include "synth_hits.h"
 #include "synth_life.h"
+#include "synth_beasts.h"
 #include "real.h"
 #pragma comment(lib, "winmm.lib")
 
@@ -18,7 +19,9 @@ struct Sound {
   std::atomic<float> wind{ 0 }, rain{ 0 }, fire{ 0 }, firePan{ 0.5f };
   // events: how strong. The sound thread takes them
   std::atomic<float> thunder{ 0 }, boom{ 0 }, rock{ 0 }, ice{ 0 }, thud{ 0 }, splash{ 0 }, step{ 0 };
-  std::atomic<float> creak{ 0 }, chop{ 0 };
+  std::atomic<float> creak{ 0 }, chop{ 0 }, clang{ 0 }, hiss{ 0 };
+  std::atomic<float> hoof{ 0 }, call{ 0 }, callPan{ 0.5f };  // the animals of the land
+  std::atomic<int> callKind{ 0 };
   std::atomic<bool> stepWet{ false }, stepLeft{ false };
   std::atomic<int> stepOn{ 0 };  // synth::Steps::On
 
@@ -117,6 +120,9 @@ struct Sound {
       stone.add(hard, now);
       blast.add(hard, now);
       blow.add(hard, now);
+      anvil.add(hard, now);
+      quench.add(hard, now);
+      animals.add(hard, now);
       ear.l += hard.l;
       ear.r += hard.r;
       const float back = (tape.has(BIRD) || tape.has(FOREST) ? 0 : birds.add(ear, here, now, life, rough, rnd)) + steps.add(ear, rnd) +
@@ -203,8 +209,12 @@ private:
         water.drip(4);
       }
     }
+    if (float e = hoof.exchange(0); e > 0) animals.hoof(e);
+    if (float e = call.exchange(0); e > 0) animals.call(e, callKind, callPan);
     if (float e = chop.exchange(0); e > 0 && !play(AXE, 0.8f * e, 0.92f, 1.08f, about)) blow.go(e);
     if (float e = creak.exchange(0); e > 0 && !play(CREAK, 0.9f * e, 0.80f, 1.05f, about)) trunk.start(e);
+    if (float e = clang.exchange(0); e > 0) anvil.go(e, rnd);
+    if (float e = hiss.exchange(0); e > 0) quench.go(e);
     if (float e = thunder.exchange(0); e > 0 && !play(THUNDER, 0.95f * e, 0.80f, 1.0f, about, 0.35f + 0.65f * e)) storm.strike(e, rnd);
   }
 
@@ -245,6 +255,9 @@ private:
   synth::Stone stone;
   synth::Blast blast;
   synth::Thud blow;
+  synth::Anvil anvil;
+  synth::Quench quench;
+  synth::Animals animals;
   synth::Water water;
   synth::Surf surf;
   synth::Wind gale;
