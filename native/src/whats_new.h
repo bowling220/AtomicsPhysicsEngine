@@ -7,6 +7,9 @@ struct News {
 };
 
 static constexpr News NEWS[] = {
+  { "Version 1.9.2", nullptr },
+  { "The Sandbox planet is back to its old size",
+    "120 km in radius, as before 1.9, with everything nearer. The world you had before 1.9 is there again." },
   { "Version 1.9.1", nullptr },
   { "Window or full screen", "Under Settings, Picture: play in a window, in a borderless window or in full screen." },
   { "Version 1.9: Survival grows up", nullptr },
@@ -21,8 +24,6 @@ static constexpr News NEWS[] = {
   { "Your mark", "Cut notches into a handle you carved. Every tool is held and swung in its own way." },
   { "Creative mode", "Under Settings, Cheats: everything in Survival is free, nothing hurts, and you can fly." },
   { "A lost survey crew", "Pages of their journal lie in camps and caves, and tell what happened and how things are made." },
-  { "Sandbox: a larger planet",
-    "The planet is 600 km in radius now, five times as large. It is a new world: what you changed on the old one is not in it." },
   { "Sandbox: dig and carry",
     "Press F2 to dig with the left mouse button and place with the right one. F3 picks what you place, F4 crafts. By favasur." },
   { "Version 1.8.1", nullptr },

@@ -26,7 +26,7 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
   ![Dragging a cloud over the sea](docs/images/cloud_drag.jpg)
   ![The curve of the planet under the clouds](docs/images/clouds.jpg)
 
-- **A whole globe.** Beaches, dunes, coves, fields, mountains with snow, and waterfalls, on a planet of 600 km radius. Fly up and watch the horizon curve.
+- **A whole globe.** Beaches, dunes, coves, fields, mountains with snow, and waterfalls, on a planet of 120 km radius. Fly up and watch the horizon curve.
 
   ![The beach where you start](docs/images/beach.jpg)
   ![In the wood](docs/images/wood.jpg)
