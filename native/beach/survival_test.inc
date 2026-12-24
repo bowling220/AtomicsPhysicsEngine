@@ -32,8 +32,8 @@ std::string testSurvival(void (*pump)()) {
     run(60);
     vkDeviceWaitIdle(ctx.dev);
     const double ms = (now() - t0) * 1000 / 60;
-    note("  %-28s %5.1f ms a frame, %.0f fps | gpu before %.1f steps %.1f after %.1f draw %.1f picture %.1f\n", n, ms, 1000 / ms,
-         ctx.ms[0], ctx.ms[1], ctx.ms[2], ctx.ms[3], ctx.ms[4]);
+    note("  %-28s %5.1f ms a frame, %.0f fps | gpu before %.1f steps %.1f after %.1f draw %.1f picture %.1f, scale %.2f\n", n, ms, 1000 / ms,
+         ctx.ms[0], ctx.ms[1], ctx.ms[2], ctx.ms[3], ctx.ms[4], float(ctx.low.width) / ctx.size.width);
   };
   auto passes = [&] {
     auto& B = G.beach;
@@ -627,8 +627,8 @@ std::string testSurvival(void (*pump)()) {
       for (const auto& a : G.herds->all)
         if (a.kind == kind) one = &a;
       if (!one) continue;
-      const float seed = one->seed;
       const Vec3 at = one->p;
+      Vec3 last = at;  // it is known by its place: its seed changes with what it does
       G.eye.x = at.x - 9;
       G.eye.z = at.z;
       G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
@@ -636,9 +636,15 @@ std::string testSurvival(void (*pump)()) {
       float before = 9, after = 0, fast = 0;
       bool charged = false;
       for (int i = 0; i < 8; i++) {
-        watch(30);
-        for (const auto& a : G.herds->all)
-          if (a.seed == seed) after = flat_(a.p, G.eye), fast = std::max(fast, a.speed), charged = charged || a.does == Herds::CHARGE;
+        for (int j = 0; j < 6; j++) {
+          watch(5);
+          const BeastAnimal* near_ = nullptr;
+          for (const auto& a : G.herds->all)
+            if (a.kind == kind && (!near_ || flat_(a.p, last) < flat_(near_->p, last))) near_ = &a;
+          if (!near_) break;
+          last = near_->p;
+          after = flat_(last, G.eye), fast = std::max(fast, near_->speed), charged = charged || near_->does == Herds::CHARGE;
+        }
       }
       snprintf(what, sizeof what, "%s: fly from you (%.0f m to %.0f m, %.1f m/s)%s", NAME[k], before, after, fast,
                charged ? " or charge" : "");

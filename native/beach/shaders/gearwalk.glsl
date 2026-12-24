@@ -85,6 +85,11 @@ void main() {
     px = pixel * t;
     if (mouth && (phase == WALK || phase == SHADOW || phase == OPEN)) px = max(px, 0.012);
 #if FAMILY == 0
+    // well under the ground beside the passage: the land is in front of whatever is there
+    if (mouth && phase == WALK && q.y < -0.7 - clamp(is.pose, 0.0, 0.8) * q.z && d.y < 0.0 && (abs(q.x) > 3.6 || q.z > 4.3)) {
+      phase = DONE;
+      continue;
+    }
     // so far down the passage it is black: there is no need to find the wall
     if (mouth && phase == WALK && q.z < -3.8 && abs(q.x) < 3.0 && q.y < 3.0 && mouthHole(q, is.seed, mouthForm(is.seed), is.pose) < -0.1) {
       phase = DONE;

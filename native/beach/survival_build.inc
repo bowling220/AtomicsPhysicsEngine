@@ -387,18 +387,19 @@ void Game::buildSolids() {
       for (float v : { -1.45f, 1.45f }) part(0, v, 0.07f, 0.07f, 1.4f);
     } else part(0, 0, b.hx, b.hz, b.mid + b.hy);
   }
-  // the bamboo and bushes of the wood: their places are a table of their own, looked through twice a second
+  // the bamboo and bushes of the wood, and willows, whose twigs hang like curtains: their places are a table of their own, looked through twice a second
   if (beach.floorN && (ctx.frame & 31) == 0) {
     auto& wood = W.wood;
     for (size_t i = 0; i < std::min<size_t>(wood.order.size(), 420); i++) {
       auto& t = wood.t[(wood.at[1] + wood.order[i].first & wood.SIDE - 1) +
                        wood.SIDE * (wood.at[2] + wood.order[i].second & wood.SIDE - 1)];
-      if (t.kind != 33 && t.kind != 31) continue;
+      const bool willow = t.kind == 28 && t.breed == 1;
+      if (t.kind != 33 && t.kind != 31 && !willow) continue;
       double x, z;
       W.chart.at(t.n, x, z);
       for (int k = 0; k < beach.floorN; k++) {
         const float* b = beach.floors[k];
-        if (std::hypot(x - b[0], z - b[2]) > b[3] + (t.kind == 33 ? 1.1f : 0.6f)) continue;
+        if (std::hypot(x - b[0], z - b[2]) > b[3] + (willow ? 4.5f * t.size : t.kind == 33 ? 3.0f * t.size : 0.9f)) continue;
         t.kind = -1;
         wood.dirty = wood.now = true;
         break;

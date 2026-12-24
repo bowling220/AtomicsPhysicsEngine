@@ -57,7 +57,7 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
 
   ![The moon in pieces](docs/images/power_moon.jpg)
 
-- **Survival.** A second game on a much smaller planet: woods, rivers, swamps, ruins, camps and small caves. Gather sticks and stones, make a knife, carve a spear or a bow with it (every stroke takes wood off), hunt, fish, build a house from walls that snap together, and mine in the caves with a pickaxe you made.
+- **Survival.** A second game on a much smaller planet: woods, rivers, swamps, ruins, camps and small caves. Gather sticks and stones, make a knife, carve a spear or a bow with it (every stroke takes wood off), fish, hunt deer, boar, hares and foxes, and put up a shelter before the night. Caves behind outcrops of rock hold copper, coal and iron: smelt the ore in a furnace, hammer the glowing bar on an anvil, and fit the head to a handle you carved. Build with sticks, planks, logs and stone: floors, walls, stairs, roofs and foundations that follow a slope. Pages of a lost survey crew tell how things are made and what became of them.
 
   ![A house from walls that snap together](docs/images/survival_house.jpg)
   ![Carving a spear](docs/images/survival_carving.jpg)
@@ -145,7 +145,7 @@ Packs are not part of this project and keep their authors' terms.
 | M | Main menu |
 | Delete | Editor |
 
-Only in Survival: 1 to 9 or the mouse wheel take a tool, Q empties your hands, E takes what you look at, F eats.
+Only in Survival: 1 to 9 or the mouse wheel take a tool, Q empties your hands, E takes or uses what you look at, F eats, B builds (R and the mouse wheel turn a piece). With the hammer in hand, the left mouse button raises a wall to a better one; hold E with it to take a piece down.
 
 ## Build it yourself
 
