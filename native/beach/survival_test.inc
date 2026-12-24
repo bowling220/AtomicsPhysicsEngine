@@ -97,6 +97,44 @@ std::string testSurvival(void (*pump)()) {
     G.gallery.clear();
     return log;
   }
+  // outcrops: the three forms of the way into a cave, six seeds of each, from the front, both sides and behind, with no trees
+  // round them: docs\survival_o<form>_<seed>_<side>.png
+  if (wcsstr(GetCommandLineW(), L" outcrops")) {
+    G.surv->hand = -1;
+    G.fly = true;
+    G.vel = {};
+    const Vec3 middle = G.add(G.eye, G.fwd(), 16);
+    const float ground = G.groundAt(middle.x, middle.z), front = G.yaw + 3.1415927f;
+    G.beach.only = ~1u;
+    for (int form = 0; form < 3; form++)
+      for (int n = 0; n < 6; n++) {
+        G.gallery = { { { middle.x, ground - 0.12f, middle.z }, upright({ 0, 1, 0 }, { std::sin(front), 0, std::cos(front) }),
+                        Survival::S_MOUTH, float(3 * (n * 37 + 11) + form) + 0.4f, 0.12f } };
+        for (int side = 0; side < 4; side++) {
+          const float a = front + 1.5707963f * side;
+          G.eye = { middle.x + 12.5f * std::sin(a), 0, middle.z + 12.5f * std::cos(a) };
+          G.eye.y = std::max(G.groundAt(G.eye.x, G.eye.z), ground) + 2.0f;
+          G.lookAt(G.eye, { middle.x, ground + 1.6f, middle.z });
+          run(side || n ? 8 : 40);
+          pic(L"o" + std::to_wstring(form) + L"_" + std::to_wstring(n) + L"_" + std::to_wstring(side));
+        }
+      }
+    G.gallery.clear();
+    G.beach.only = ~0u;
+    return log;
+  }
+  // a save written by the game before the caves changed (saves\old_survival.txt): all is read but what was dug in them
+  if (wcsstr(GetCommandLineW(), L" oldsave")) {
+    Survival old;
+    const bool read = old.load(docs + L"\\..\\saves\\old_survival.txt");
+    int things = 0;
+    for (int i = 0; i < Survival::ITEMS; i++) things += old.have[i];
+    note("  read: %d things, %d houses, %d pieces, %d taken, %d caves dug\n", things, (int)old.houses.size(), (int)old.pieces.size(),
+         (int)old.taken.size(), (int)old.digs.size());
+    say("an old save is read, its digs dropped", read && things == 12 && old.houses.size() == 1 && old.pieces.size() == 1 &&
+                                                      old.taken.size() == 1 && old.digs.empty());
+    return log;
+  }
   if (wcsstr(GetCommandLineW(), L" land")) {
     // the processor's ground against the card's, in the window
     const auto S = ctx.read(G.beach.S[G.beach.s]);
@@ -567,10 +605,33 @@ std::string testSurvival(void (*pump)()) {
         run(40);
         pic((L"m" + std::to_wstring(k) + L"_c").c_str());
         speed("before the mouth");
+        const uint64_t mouth = of[k]->parts[0].id;
+        s.taken[mouth] = s.lived;
+        run(10);
+        speed("without the mouth");
+        s.taken.erase(mouth);
         G.beach.only = ~2u;
         run(10);
         speed("without things");
         G.beach.only = ~0u;
+        // and in: walking at it from in front
+        G.eye.x = at.x + 4.2f * z.x, G.eye.z = at.z + 4.2f * z.z;
+        G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+        G.lookAt(G.eye, { at.x, at.y + 1, at.z });
+        run(20);
+        const double t0 = now();
+        while (s.caveReady != 2 && now() - t0 < 10) run(1);
+        in.key['W'] = true;
+        for (int i = 0; i < 600 && !s.inCave; i++) run(1);
+        in.key['W'] = false;
+        const std::string what = "walking into form " + std::to_string(k) + " leads into the cave";
+        say(what.c_str(), s.inCave);
+        if (s.inCave) {
+          run(20);
+          pic((L"m" + std::to_wstring(k) + L"_in").c_str());
+          G.leaveCave();
+          run(20);
+        }
       }
     }
     if (best[Sv::CAVE] && wcsstr(GetCommandLineW(), L" cave")) {
@@ -687,9 +748,13 @@ std::string testSurvival(void (*pump)()) {
           run(1);
         }
         in.key['W'] = false;
-        pic(L"c5_dig");
         in.left = false;
+        // a step back from the face, at rest: what was broken, not the swing
+        in.key['S'] = true;
+        run(20);
+        in.key['S'] = false;
         run(60);
+        pic(L"c5_dig");
         note("  %d blows into the rock, %d lumps broke off, %d stones in the bag\n", int(s.cave_.edits().size() - e) / 2,
              (int)s.lumps.size(), s.have[Sv::STONE] - stone);
         say("the pickaxe breaks rock", s.cave_.edits().size() > e);

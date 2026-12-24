@@ -71,10 +71,10 @@ void Game::lookRound() {
         case Sv::S_MOUTH: {  // the rock on both sides of the way in, and behind it (shaders/mouth.glsl: the three forms)
           const Vec3 x = o.q.turn({ 1, 0, 0 });
           const int form = int(f.seed) % 3;
-          const float half_ = form == 0 ? 2.6f : form == 1 ? 2.0f : 1.8f;
+          const float half_ = form == 0 ? 2.6f : form == 1 ? 2.0f : 1.9f;
           for (float k : { -1.f, 1.f })
-            solid(add(add(o.p, x, (half_ + 1.45f) * k), z, -1.0f), turn, 1.3f, 1.7f, y - 2, y + 3.0f);
-          solid(add(o.p, z, -3.4f), turn, half_ + 1.6f, 0.6f, y - 2, y + 3.0f);
+            solid(add(add(o.p, x, (half_ + 2.1f) * k), z, -1.0f), turn, 1.95f, 1.7f, y - 2, y + 3.0f);
+          solid(add(o.p, z, -4.0f), turn, half_ + 1.6f, 1.3f, y - 2, y + 3.0f);
           break;
         }
       }
@@ -1103,6 +1103,14 @@ void Game::stage(Globals& g) {
       static constexpr int SHAPE[] = { Sv::S_DRUM, Sv::S_CRATE, Sv::S_PACK, Sv::S_RIFLE };
       const Vec3 p{ o.x + c.x, o.y + c.y - 0.03f, o.z + c.z };
       if (seen(p, 1)) put_(p, upright({ 0, 1, 0 }, { std::sin(o.turn), 0, std::cos(o.turn) }), SHAPE[o.what], 1, 11.f + o.what);
+    }
+  if (s.inCave)  // the crystals in their hollow, as long as the rock under them holds
+    for (const cave::Cave::Shard& o : s.cave_.shards) {
+      const cave::V c = s.cave_.corner;
+      const Vec3 p{ o.at.x + c.x, o.at.y + c.y, o.at.z + c.z };
+      if (s.cave_.at(o.at - o.n * 0.12f) <= 0 && seen(p, 1))
+        put_(p, upright({ o.n.x, o.n.y, o.n.z }, std::fabs(o.n.z) < 0.9f ? Vec3{ 0, 0, 1 } : Vec3{ 1, 0, 0 }), Sv::S_ROCK, o.size,
+             31.f + o.size * 7, 5.f);
     }
   if (!s.inCave) {
     for (const Sv::Bird& b : s.birds) {

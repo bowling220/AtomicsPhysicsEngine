@@ -37,7 +37,7 @@ vec3 lifeHalf(int kind) {
   if (kind == LIFE_LOG) return vec3(1.560, 0.290, 0.450);
   if (kind == LIFE_BLANK) return vec3(0.040, 0.622, 0.040);
   if (kind == LIFE_CHIP) return vec3(0.0135, 0.0135, 0.012);
-  if (kind == LIFE_MOUTH) return vec3(6.000, 4.300, 6.000);  // (see lifeBounds: it reaches down too)
+  if (kind == LIFE_MOUTH) return vec3(7.200, 4.300, 7.000);  // (see lifeBounds: it reaches down too)
   return vec3(0.520, 0.330, 0.520);
 }
 
@@ -47,8 +47,8 @@ void lifeBounds(int kind, float pose, out vec3 low, out vec3 high) {
   low = vec3(-h.x, lifeCentred(kind) ? 0.0 - h.y : 0.0, -h.z);
   high = vec3(h.x, lifeCentred(kind) ? h.y : 2.0 * h.y, h.z);
   if (kind == LIFE_MOUTH) {
-    low = vec3(-6.0, -2.9, -6.0);
-    high = vec3(6.0, 5.6, 5.0);
+    low = vec3(-7.2, -2.9, -7.0);
+    high = vec3(7.2, 5.6, 5.0);
   } else if (kind == LIFE_BOW) {
     low.z = -0.165 - 0.61 * clamp(pose, 0.0, 1.0);
     high.z = 0.035;
@@ -597,8 +597,31 @@ void lifeFire(vec3 p, float seed, float pose) {
 
 // A loose stone. pose says what was broken out: 0 stone of the cave's own limestone, 1 coal, 2 iron ore, 3 copper ore,
 // 4 crystal
+// six-sided points of quartz standing out from one root, each leaning its own way
+void lifeCrystals(vec3 p, float seed) {
+  float d = 1e3;
+  [[dont_unroll]] for (int i = 0; i < 6; i++) {
+    vec3 r = lifeRand(seed, 90 + i);
+    float lean = i == 0 ? 0.08 : 0.35 + 0.55 * r.x, to = 1.2566 * float(i) + 1.0 * r.y;
+    vec3 up = vec3(sin(lean) * cos(to), cos(lean), sin(lean) * sin(to));
+    vec3 q = p - vec3(0.05 * cos(to), 0.0, 0.05 * sin(to)) * float(i > 0);
+    float along = dot(q, up);
+    vec3 side = normalize(cross(up, vec3(0.0, 0.0, 1.0))), other = cross(up, side);
+    vec2 a = abs(vec2(dot(q, side), dot(q, other)));
+    float round_ = max(dot(a, vec2(0.866, 0.5)), a.y);
+    float wide = 0.020 + 0.022 * r.z * (i == 0 ? 1.6 : 1.0), len = (i == 0 ? 0.23 : 0.09 + 0.11 * r.y);
+    float prism = max(round_ - wide, dot(vec2(round_, along - len), vec2(0.80, 0.60)));
+    d = min(d, max(prism, -along - 0.04));
+  }
+  lifeAdd(d * 0.85, LIFE_LUMP, vec3(p.x, p.y, 5.0));
+}
+
 void lifeRock(vec3 p, float seed, float pose) {
   int m = int(pose + 0.5);
+  if (m == 5) {
+    lifeCrystals(p, seed);
+    return;
+  }
   vec3 q = p - vec3(0.0, 0.110, 0.0);
   float d = lifeStone(q, vec3(0.195, 0.150, 0.180), seed, m == 0 ? 8 : 12);
   if (d < 0.03) {
@@ -827,7 +850,7 @@ vec3 lifeFlat(int made, int kind, float seed) {
   if (made == LIFE_CLIFF) c = lifeU.z < 0.3 && abs(lifeU.x) < 2.0 && lifeU.y < 2.2 ? vec3(0.008) : vec3(0.19, 0.17, 0.13);
   if (made == LIFE_LUMP) {
     int m = int(lifeU.z);
-    c = m == 1 ? vec3(0.014) : m == 2 ? vec3(0.12, 0.065, 0.045) : m == 3 ? vec3(0.07, 0.17, 0.11) : m == 4 ? vec3(0.45, 0.45, 0.52) : vec3(0.24, 0.22, 0.175);
+    c = m == 1 ? vec3(0.014) : m == 2 ? vec3(0.12, 0.065, 0.045) : m == 3 ? vec3(0.07, 0.17, 0.11) : m >= 4 ? vec3(0.45, 0.45, 0.52) : vec3(0.24, 0.22, 0.175);
   }
   return c;
 }
@@ -1116,7 +1139,14 @@ GearLook lifeLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     int m = int(u.z);
     f = vec3(45.0);
     depth = 0.004;
-    if (m == 1) {
+    if (m == 5) {
+      // clear to milky quartz, smoky violet at the root, with growth lines across the faces
+      g.alb = mix(vec3(0.16, 0.10, 0.45), vec3(0.62, 0.80, 1.00), smoothstep(0.02, 0.17, p.y)) * (0.8 + 0.35 * grain);
+      g.alb *= 1.0 - 0.18 * smoothstep(0.3, 0.0, abs(fract(p.y * 46.0 + 2.0 * cloud) - 0.5));
+      g.rough = 0.05;
+      g.metal = 0.45;
+      depth = 0.0004;
+    } else if (m == 1) {
       g.alb = vec3(0.010, 0.010, 0.011) * (0.6 + 1.4 * blot);
       g.rough = mix(0.14, 0.6, smoothstep(0.4, 0.65, n3(w * vec3(40.0, 90.0, 40.0))));
       depth = 0.0025;

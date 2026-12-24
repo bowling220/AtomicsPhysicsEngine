@@ -41,6 +41,14 @@ void Game::leaveCave() {
 // the cave of the way in you are near is made before you get there
 void Game::prepareCave() {
   Sv& s = *surv;
+  // no bush or fern stands in a way in, nor just before it
+  beach.bareN = 0;
+  for (const Near& o : near_)
+    if (o.f->shape == Sv::S_MOUTH && o.far_ < 150 && beach.bareN < 4) {
+      const Vec3 z = o.q.turn({ 0, 0, 1 });
+      float* b = beach.bare[beach.bareN++];
+      b[0] = o.p.x + 2.2f * z.x, b[2] = o.p.z + 2.2f * z.z, b[3] = 4.8f;
+    }
   if (s.inCave || s.caveReady == 1) return;
   const Near* best = nullptr;
   for (const Near& o : near_)

@@ -57,7 +57,7 @@ void main() {
   bool mouth = false;
 #if FAMILY == 0
   mouth = kind == LIFE_MOUTH;
-  if (mouth) thin = 1.0, steps = min(steps, 64);
+  if (mouth) thin = 1.0, steps = min(steps, 48);
 #endif
   float reach = min(1.0, 2.0 * length(h));  // how far round a place its openness is asked
 
@@ -88,7 +88,7 @@ void main() {
       bool close = far < 0.0002 + thin * px;
       k++;
       if (!close && k < steps) {
-        t += far * 0.8;
+        t += far * (mouth ? 1.25 : 0.8);  // (the outcrop's formula says less than it could)
         if (t >= end) phase = DONE;
       } else {
         if (close || far < 0.002 + 2.0 * px) {
@@ -114,9 +114,9 @@ void main() {
       }
     } else if (phase == SHADOW) {
       shade = min(shade, 0.5 + 26.0 * far / s);
-      s += clamp(far, mouth ? 0.11 : 0.012 * reach, 0.8);
+      s += clamp(far, mouth ? 0.18 : 0.012 * reach, 0.8);
       k++;
-      if (k >= (mouth ? 7 : 14) || shade <= 0.01 || s > 4.0 * reach) {
+      if (k >= (mouth ? 5 : 14) || shade <= 0.01 || s > 4.0 * reach) {
         shade = clamp(shade, 0.0, 1.0);
         sun *= shade * shade * (3.0 - 2.0 * shade);
         phase = OPEN;

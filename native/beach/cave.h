@@ -128,12 +128,18 @@ struct Cave {
   uint32_t seed = 0;
   std::vector<Prop> camp;  // places from the corner
 
+  struct Shard {  // a cluster of crystals: where it is rooted, which way it stands, how large
+    V at, n;
+    float size;
+  };
+
   struct Vein {  // where a body of ore shows, from where it is best seen, and what it is
     V from, at;
     int rock;
   };
 
   std::vector<Vein> veins;
+  std::vector<Shard> shards;
   float sky[2] = {};       // the hole in the roof of the hall: x and z from the corner
   int dirtyLo[3]{}, dirtyHi[3]{};
   bool dirty = false;
@@ -560,6 +566,7 @@ struct Cave {
     });
 
     veins.clear();
+    shards.clear();
     // ---- the veins: each a thin body of ore that shows on a wall, with just as much rock in it as it shall give
     auto vein = [&](V from, V toward, int rock, float lumps, V thin, uint16_t stain) {
       // the wall that is met going that way
@@ -596,7 +603,14 @@ struct Cave {
           cells[o.i] = uint16_t((cells[o.i] & ~0x0f00) | rock << 8);
           want -= litres;
           most = o.score;
-        } else if (stain && o.score < most * 1.7f + 0.6f) cells[o.i] |= stain;
+        } else if (stain) {
+          // the water has carried it downwards: little above the seam, a long way below
+          const uint32_t x = o.i % X, z = o.i / X % Z, y = o.i / X / Z;
+          const V p{ (x + 0.5f) * CELL, (y + 0.5f) * CELL, (z + 0.5f) * CELL };
+          const float below = c.y - p.y, side = std::hypot(p.x - c.x, p.z - c.z);
+          if (below < 0.15f && o.score < most * 1.2f + 0.3f || below > 0 && below < 2.2f && side < 0.75f - 0.2f * below)
+            cells[o.i] |= stain;
+        }
       }
     };
     auto chest = [](V c) { return V{ c.x, c.y + 1.3f, c.z }; };
@@ -612,7 +626,31 @@ struct Cave {
     vein(chest(pool), { -0.2f, 0.0f, 1 }, IRON, 3, { -0.7f, 0.7f, 0 }, RUST);
     vein(chest(pockets[1]), { -1, 0.0f, 0.3f }, IRON, 3, { 0.3f, 0.8f, -0.5f }, RUST);
     // and crystal in the last pocket
-    vein(chest(pockets[3]), { 0.5f, 0.1f, 1 }, CRYSTAL, 3, { 0.2f, 1, 0.4f }, 0);
+    {
+      // a hollow in the wall, lined with crystal
+      const V from = chest(pockets[3]), way = V{ 0.5f, 0.1f, 1 } * (1 / length({ 0.5f, 0.1f, 1 }));
+      V c = from;
+      for (int k = 0; k < 140 && at(c) > 0; k++) c = c + way * 0.1f;
+      const V heart = c + way * 0.25f;
+      for (int y = std::max(int((heart.y - 1.3f) / CELL), 1); y < std::min(int((heart.y + 1.3f) / CELL) + 1, Y - 1); y++)
+        for (int z = std::max(int((heart.z - 1.3f) / CELL), 1); z < std::min(int((heart.z + 1.3f) / CELL) + 1, Z - 1); z++)
+          for (int x = std::max(int((heart.x - 1.3f) / CELL), 1); x < std::min(int((heart.x + 1.3f) / CELL) + 1, X - 1); x++) {
+            const V p{ (x + 0.5f) * CELL, (y + 0.5f) * CELL, (z + 0.5f) * CELL };
+            const float open = 0.85f - length(p - heart);
+            uint16_t& o = cells[x + size_t(X) * (z + size_t(Z) * y)];
+            const int now_ = o & 255, want = std::clamp(128 + int(open * 127), 0, 255);
+            if (want > now_) o = uint16_t((o & 0xff00) | want);
+          }
+      vein(from, way, CRYSTAL, 3, { 0.2f, 1, 0.4f }, 0);
+      for (int k = 0; k < 9; k++) {
+        const float turn = k * 2.4f, out_ = 0.25f + 0.09f * k;
+        V d = way + V{ std::cos(turn) * out_, std::sin(turn) * out_ - 0.25f, std::sin(turn * 1.7f) * out_ };
+        d = d * (1 / length(d));
+        V q = heart;
+        for (int i = 0; i < 60 && at(q) > 0; i++) q = q + d * 0.05f;
+        if (at(q) <= 0) shards.push_back({ q, d * -1.f, 0.9f + 1.2f * float((k * 7) % 9) / 8.f });
+      }
+    }
 
     camp.clear();
     auto put = [&](float dx, float dz, float turn, int what) {
