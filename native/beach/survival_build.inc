@@ -327,7 +327,7 @@ void Game::buildSolids() {
     Vec3 c;
     float turn;
     pieceAt(s.houses[p.house], p, c, turn);
-    if (std::hypot(c.x - eye.x, c.z - eye.z) > 40) continue;
+    if (std::hypot(c.x - eye.x, c.z - eye.z) > 80) continue;  // animals mind them far off too
     const float y = c.y;
     if (p.shape >= S::B_WORKBENCH) continue;  // a station on the grid (only the forge test makes such)
     const BuildBox b = boxOf(p.shape);
@@ -358,7 +358,7 @@ void Game::buildSolids() {
     Vec3 c;
     float turn;
     thingAt(t, c, turn);
-    if (std::hypot(c.x - eye.x, c.z - eye.z) > 40 || t.shape == S::B_WALLTORCH) continue;
+    if (std::hypot(c.x - eye.x, c.z - eye.z) > 80 || t.shape == S::B_WALLTORCH) continue;
     const BuildBox b = boxOf(t.shape);
     const float y = c.y;
     // the shelters are open: only their walls stop you

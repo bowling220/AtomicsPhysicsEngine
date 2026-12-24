@@ -31,6 +31,9 @@ struct Quat {
   }
 };
 
+struct Herds;  // survival_beasts.inc
+struct BeastAnimal;
+
 struct Game {
   Beach beach;
   float eyeWide = 0;
@@ -714,6 +717,25 @@ struct Game {
   void buildHud(int w, int h);
   void spill(const Survival::Thing& t);  // what a station held comes back to you
   bool eWaits = false;                   // E was pressed and has not acted yet
+
+  // survival_beasts.inc: the animals of the land
+  std::shared_ptr<Herds> herds;
+  void beastsOn(float dt);
+  void beastsAbout();
+  void beastMoves(BeastAnimal& a, float dt);
+  BeastAnimal& beastPut(int kind, Vec3 p, float yaw);
+  bool beastGround(int kind, float x, float z) const;
+  bool beastTree(float x, float z, float r, float* out) const;
+  float beastSteer(const BeastAnimal& a, float wish, bool& open) const;
+  void beastAlarm(BeastAnimal& a, Vec3 from);
+  void beastHurt(BeastAnimal& a, float damage);
+  void beastDie(BeastAnimal& a);
+  void beastDrop(const BeastAnimal& a);
+  void beastCall(int what, Vec3 at, float how);
+  bool beastShot(Survival::Shot& o, Vec3 from, Vec3 tip);
+  bool beastReach(bool doIt, std::string& words);
+  template <class F>
+  void beastStage(F put_);
 
   // survival_play.inc
   void gain(int item, int n);

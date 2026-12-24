@@ -11,6 +11,11 @@ layout(location = 1) in flat int vI;
 layout(location = 0) out vec4 o;
 layout(depth_less) out float gl_FragDepth;  // see gear.vert
 
+#ifdef GEAR_SHADE
+const int SHADOW_STEPS = 8;  // animals are long formulas, and their own shadow is broad
+#else
+const int SHADOW_STEPS = 14;
+#endif
 const int WALK = 0, SLOPE = 1, SHADOW = 2, OPEN = 3, AGAIN = 4, DONE = 5;
 
 void main() {
@@ -101,7 +106,7 @@ void main() {
       shade = min(shade, 0.5 + 26.0 * far / s);
       s += clamp(far, 0.012 * reach, 0.8);
       k++;
-      if (k >= 14 || shade <= 0.01 || s > 4.0 * reach) {
+      if (k >= SHADOW_STEPS || shade <= 0.01 || s > 4.0 * reach) {
         shade = clamp(shade, 0.0, 1.0);
         sun *= shade * shade * (3.0 - 2.0 * shade);
         phase = OPEN;
@@ -116,6 +121,19 @@ void main() {
       phase = DONE;  // AGAIN: the part and the place on it are those of x once more
     }
   }
+#ifdef GEAR_SHADE
+  // a soft dark patch on the ground under an animal; speckled, which the averaging over frames smooths
+  if (!hit && !held && !flat_ && d.y < 0.0) {
+    float tg = (0.008 - c.y) / d.y;
+    vec3 on = c + d * tg;
+    if (tg > 0.0 && all(greaterThanEqual(on.xz, low.xz)) && all(lessThanEqual(on.xz, high.xz)) &&
+        hash3(speckle(gl_FragCoord.xy), 11).x < kindShade(kind, on, is.pose)) {
+      gl_FragDepth = clamp(0.015 / max(tg * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
+      o = vec4(finish(vec3(0.004), base + R * (on * is.size)), 1.0);
+      return;
+    }
+  }
+#endif
   if (!hit) {
     discard;
     return;

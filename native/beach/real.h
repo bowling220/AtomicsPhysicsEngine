@@ -12,7 +12,7 @@ namespace real {
 enum Group {
   SEA, SHORE, WIND, LEAVES, RAIN, FIRE, FOREST, SEABIRDS, CRICKETS, FROGS, CICADAS, STREAM, UNDER, DIG, BEDS,
   THUNDER = BEDS, BIRD, OWL, SPLASH, PLOP, BLAST, BLASTFAR, ROCK, ICE, AXE, CREAK,
-  STEP_GRASS, STEP_GRAVEL, STEP_SNOW, STEP_WOOD, STEP_WET, STEP_EARTH, GROUPS
+  STEP_GRASS, STEP_GRAVEL, STEP_SNOW, STEP_WOOD, STEP_WET, STEP_EARTH, LAKE, GROUPS
 };
 
 struct Clip {
@@ -130,7 +130,7 @@ struct Player {
   void loop(synth::Ear& ear, Group g, float left, float right, synth::Random& rnd, float quick = 2) {
     Bed& b = bed[g];
     const float vl = b.l(left, quick), vr = b.r(right, quick);
-    if (vl + vr < 0.0008f) {
+    if (vl + vr < 0.0008f || !has(g)) {
       b.on = false;
       return;
     }

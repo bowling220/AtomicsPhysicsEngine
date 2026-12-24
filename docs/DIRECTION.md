@@ -237,7 +237,7 @@ What holds the code back, most important first: the land's formulas exist twice,
 
 - **When a graphics API fails** the game starts itself again with the next one (`startAnew` in `beachmap.cpp`), twice at most: the Vulkan functions are bound for good, so the same process cannot change over. Too little memory on the card (VkResult -2) is not the API's fault: the quality goes down to Potato instead.
 - **A folder that cannot be written to** (Program Files): saves, shader cache and packs go to `%LOCALAPPDATA%\AtomicsPhysicsEngine` (`data_dir.h`).
-- **Automatic quality** aims at 70 frames a second where one stands, so that heavier places hold 60. At Potato the 3D scale may fall further by itself.
+- **Automatic quality** aims at 64 frames a second where one stands, so that heavier places hold 60. At Potato the 3D scale may fall further by itself.
 - **Beside the program** there must be `shaderc_shared.dll`, `nvngx_dlss.dll` and Microsoft's `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`; `build.bat` puts them there.
 - Windows 10 and 11, 64 bit. Tried on Windows 10 only.
 

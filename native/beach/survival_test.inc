@@ -443,6 +443,365 @@ std::string testSurvival(void (*pump)()) {
                                         again.pieces.size() == s.pieces.size() && again.taken.size() == s.taken.size());
     DeleteFileW(file.c_str());
   }
+  if (wcsstr(GetCommandLineW(), L" beasts")) {
+    // beasts [posing]: the animals of the land. Each kind at a place it lives, what it does, how it is hunted
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    run(30);
+    static const char* const NAME[5] = { "deer", "stag", "hare", "boar", "fox" };
+    auto flat_ = [&](Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.z - b.z); };
+    int inTree = 0, inWater = 0, checked = 0;
+    auto watch = [&](int frames) {  // run, and see that none is ever inside a trunk or under water
+      for (int i = 0; i < frames; i++) {
+        run(1);
+        if (i % 3) continue;
+        for (const auto& a : G.herds->all) {
+          if (a.does >= Herds::DYING) continue;
+          checked++;
+          inTree += G.beastTree(a.p.x, a.p.z, 0.02f, nullptr);
+          inWater += planet::height(G.W.chart.dir(a.p.x, a.p.z)) < (a.kind == Sv::A_BOAR ? -0.2 : 0.0);
+        }
+      }
+    };
+    const bool pictures = wcsstr(GetCommandLineW(), L" posing");
+    // ---- homes: how many of each, and the nearest to where you start
+    Herds::Home best[5];
+    double near_[5] = { -2, -2, -2, -2, -2 };
+    int homes[5] = {};
+    for (int f = 0; f < 6 && !pictures; f++)
+      for (int i = 0; i < Herds::HOMES; i++)
+        for (int j = 0; j < Herds::HOMES; j++) {
+          const Herds::Home h = beastHome(f, i, j);
+          if (!h.kind) continue;
+          const int k = h.kind - Sv::A_DEER;
+          homes[k]++;
+          // a meadow to stand and watch from
+          const double d = planet::dot(h.n, G.home[1]);
+          if (d > near_[k] && planet::grade(h.n) < 0.15) near_[k] = d, best[k] = h;
+          if (h.stag && d > near_[1]) near_[1] = d, best[1] = h;
+        }
+    if (!pictures)
+      note("  homes on the planet: deer %d (with a stag %s), hare %d, boar %d, fox %d\n", homes[0], best[1].kind ? "too" : "none",
+           homes[2], homes[3], homes[4]);
+    auto goTo = [&](const Herds::Home& h, float back) {
+      G.placeOn(h.n, G.home[0], 1.7);
+      G.fly = false;
+      run(10);
+      // a dry place that far from the middle of the home
+      const Vec3 c = G.localOf(h.n, 0);
+      for (int i = 0; i < 24; i++) {
+        const float a = i * 2.4f, x = c.x + back * std::sin(a), z = c.z + back * std::cos(a);
+        if (planet::height(G.W.chart.dir(x, z)) < 0.3 || G.beastTree(x, z, 0.5f, nullptr)) continue;
+        G.eye.x = x;
+        G.eye.z = z;
+        break;
+      }
+      G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+      G.lookAt(G.eye, { c.x, G.groundAt(c.x, c.z) + 0.5f, c.z });
+      G.herds->all.clear();
+      G.herds->killed.clear();
+      G.herds->lookIn = -10;
+      run(90);
+    };
+    auto count = [&](int kind) {
+      int n = 0;
+      for (const auto& a : G.herds->all) n += a.kind == kind;
+      return n;
+    };
+    for (int k : { 0, 2, 3, 4, 1 }) {
+      if (pictures || near_[k] < -1) continue;
+      const int kind = Sv::A_DEER + k;
+      char what[80];
+      s.health = 1;
+      goTo(best[k], 40);
+      snprintf(what, sizeof what, "%s: live at their home (%d there)", NAME[k], count(kind));
+      say(what, count(kind) > 0);
+      if (!count(kind)) continue;
+      // undisturbed: from far off
+      std::vector<std::pair<float, Vec3>> was;
+      for (const auto& a : G.herds->all) was.push_back({ a.seed, a.p });
+      float walked = 0;
+      bool grazed = false;
+      for (int i = 0; i < 40; i++) {
+        watch(30);
+        for (const auto& a : G.herds->all) {
+          if (a.kind != kind) continue;
+          walked = std::max(walked, a.speed);
+          grazed = grazed || a.down > 0.99f;
+        }
+      }
+      snprintf(what, sizeof what, "%s: walk about and feed (fastest %.1f m/s)", NAME[k], walked);
+      say(what, walked > 0.3f && (grazed || kind == Sv::A_FOX));
+      // run at them
+      const BeastAnimal* one = nullptr;
+      for (const auto& a : G.herds->all)
+        if (a.kind == kind) one = &a;
+      if (!one) continue;
+      const float seed = one->seed;
+      const Vec3 at = one->p;
+      G.eye.x = at.x - 9;
+      G.eye.z = at.z;
+      G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+      G.lookAt(G.eye, at);
+      float before = 9, after = 0, fast = 0;
+      bool charged = false;
+      for (int i = 0; i < 8; i++) {
+        watch(30);
+        for (const auto& a : G.herds->all)
+          if (a.seed == seed) after = flat_(a.p, G.eye), fast = std::max(fast, a.speed), charged = charged || a.does == Herds::CHARGE;
+      }
+      snprintf(what, sizeof what, "%s: fly from you (%.0f m to %.0f m, %.1f m/s)%s", NAME[k], before, after, fast,
+               charged ? " or charge" : "");
+      say(what, fast > 2 && (after > (kind == Sv::A_BOAR ? 12 : 18) || charged));
+    }
+    note("  %d looks at where they stand: %d in a trunk, %d under water\n", checked, inTree, inWater);
+    if (!pictures) say("never inside a tree or under water", checked > 100 && !inTree && !inWater);
+
+    // ---- hunting, on a level meadow
+    s.health = 1;
+    s.have[Sv::ARROW] = 20;
+    s.have[Sv::BOW] = 1;
+    s.have[Sv::KNIFE] = 1;
+    if (near_[0] > -1) goTo(best[0], 30);
+    else G.placeOn(G.home[1], G.home[0], 1.7), run(30);
+    G.herds->all.clear();
+    G.herds->lookIn = 1e9f;
+    auto ahead = [&](float far_) {
+      const Vec3 f = G.fwd();
+      const float l = std::hypot(f.x, f.z);
+      return Vec3{ G.eye.x + f.x / l * far_, 0, G.eye.z + f.z / l * far_ };
+    };
+    // turn to where the way is level, dry and open: nothing that grows within `room` of the line of sight
+    auto openWay = [&](float far_, float room) {
+      int bestBad = 1 << 30;
+      float to = G.yaw;
+      for (int i = 0; i < 64; i++) {
+        G.yaw = to + 0;
+        const float a = i * 0.0982f;
+        const float x0 = G.eye.x, z0 = G.eye.z;
+        int bad = 0;
+        for (float d = 1; d < far_; d += 0.5f) {
+          const float x = x0 + d * std::sin(a), z = z0 + d * std::cos(a);
+          bad += 4 * (planet::height(G.W.chart.dir(x, z)) < 0.3);
+          bad += std::fabs(G.groundAt(x, z) - (G.eye.y - 1.6f)) > 0.05f * d + 0.12f;
+          bad += G.beastTree(x, z, room * (0.4f + 0.6f * d / far_), nullptr) ? 3 : 0;
+        }
+        if (bad < bestBad) bestBad = bad, to = a;
+      }
+      G.yaw = to;
+      G.pitch = 0;
+    };
+    openWay(16, 1.5f);
+    auto put = [&](int kind, float far_, float turn) -> BeastAnimal& {
+      auto& a = G.beastPut(kind, ahead(far_), G.yaw + turn);
+      a.does = Herds::STAND;
+      a.down = 0;
+      a.t = 0;
+      return a;
+    };
+    if (!pictures) {
+      G.herds->still = true;
+      auto& d = put(Sv::A_DEER, 11, 1.5708f);
+      const float seed = d.seed;
+      s.hand = Sv::BOW;
+      s.building = -1;
+      const Vec3 chest = beasts::toWorld(d, { 0, 0.74f, 0.16f });
+      G.lookAt(G.eye, { chest.x, chest.y + 0.24f, chest.z });
+      auto loose = [&](int frames) {
+        for (int i = 0; i < frames; i++) {
+          in.left = true;
+          run(1);
+        }
+        in.left = false;
+        run(30);
+      };
+      loose(70);
+      loose(70);
+      const int arrows = s.have[Sv::ARROW];
+      run(10);
+      const bool dead = !G.herds->all.empty() && G.herds->all[0].seed == seed && G.herds->all[0].does >= Herds::DYING;
+      say("two arrows of the bow in the chest kill a deer", dead);
+      if (dead) {
+        pic(L"b_dying");
+        run(60);
+        auto& a = G.herds->all[0];
+        note("  %d arrows in it\n", (int)a.stuck.size());
+        const Vec3 mid = beasts::toWorld(a, beasts::lain(a, { 0, 0.7f, 0 }));
+        G.eye.x = mid.x - (mid.x - G.eye.x) / flat_(mid, G.eye) * 1.7f;
+        G.eye.z = mid.z - (mid.z - G.eye.z) / flat_(mid, G.eye) * 1.7f;
+        G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+        s.hand = -1;
+        G.lookAt(G.eye, mid);
+        run(20);
+        pic(L"b_dead");
+        const int had[3] = { s.have[Sv::MEAT], s.have[Sv::HIDE], s.have[Sv::BONE] };
+        for (int i = 0; i < 3; i++) {
+          in.hit['E'] = true;
+          run(2);
+        }
+        note("  taken: %d meat, %d hide, %d bone, %d arrows back\n", s.have[Sv::MEAT] - had[0], s.have[Sv::HIDE] - had[1],
+             s.have[Sv::BONE] - had[2], s.have[Sv::ARROW] - (arrows));
+        say("taking it gives 4 meat, 2 hide, 2 bone",
+            s.have[Sv::MEAT] - had[0] == 4 && s.have[Sv::HIDE] - had[1] == 2 && s.have[Sv::BONE] - had[2] == 2);
+        say("and it is gone", G.herds->all.empty());
+      }
+      // every weapon by its own button: a blow from close by, a shot and a throw from some metres
+      {
+        static constexpr int WEAPON[] = { Sv::KNIFE,  Sv::SPEAR,      Sv::AXE,         Sv::PICK,       Sv::CLUB,     Sv::HAMMER,
+                                          Sv::COPPER_AXE, Sv::COPPER_PICK, Sv::IRON_KNIFE, Sv::IRON_AXE, Sv::IRON_PICK, Sv::SWORD,
+                                          Sv::IRON_SPEAR, Sv::BOW,     Sv::CROSSBOW,    Sv::SPEAR,      Sv::IRON_SPEAR };
+        for (int w = 0; w < 17; w++) {
+          const int item = WEAPON[w];
+          const bool shot = item == Sv::BOW || item == Sv::CROSSBOW, thrown = w >= 15, melee = !shot && !thrown;
+          G.herds->all.clear();
+          s.shots.clear();
+          run(70);  // the last blow is over
+          G.herds->all.clear();
+          const float far_ = melee ? 1.25f : thrown ? 6.f : 8.f;
+          auto& d = put(Sv::A_DEER, far_, 1.5708f);
+          s.hand = item;
+          s.have[item] = std::max(s.have[item], 1);
+          s.have[Sv::ARROW] = std::max(s.have[Sv::ARROW], 5);
+          s.draw = 0;
+          s.health = 1;
+          Vec3 at = beasts::toWorld(d, { 0, 0.74f, 0.16f });
+          at.y += shot ? (item == Sv::BOW ? 0.12f : 0.06f) : thrown ? 0.16f : 0.f;
+          G.lookAt(G.eye, at);
+          run(2);
+          const float had = d.hp;
+          for (int i = 0; i < (item == Sv::CROSSBOW ? 130 : item == Sv::BOW ? 70 : 2); i++) {
+            (thrown ? in.right : in.left) = true;
+            run(1);
+          }
+          in.left = in.right = false;
+          run(45);
+          const float took = G.herds->all.empty() ? had : had - G.herds->all[0].hp;
+          char what[64];
+          snprintf(what, sizeof what, "%s%s wounds a deer (%.0f of 100)", Sv::nameOf(item), thrown ? " thrown" : "", took);
+          say(what, took >= 8);
+        }
+        s.shots.clear();
+        G.pitch = 0;
+      }
+      // by hand
+      G.herds->all.clear();
+      G.pitch = -0.6f;
+      auto& h = put(Sv::A_HARE, 1.6f, 1.5708f);
+      const Vec3 to = beasts::toWorld(h, { 0, 0.17f, 0 });
+      G.lookAt(G.eye, to);
+      const bool struck = G.hitBeast(G.eye, G.fwd(), 2.6f, 16);
+      say("a blow kills a hare", struck && G.herds->all[0].does >= Herds::DYING);
+      // a wounded deer runs, leaves blood and grows slow
+      G.herds->all.clear();
+      G.herds->blood.clear();
+      G.herds->still = false;
+      openWay(16, 1.5f);
+      auto& w = put(Sv::A_DEER, 10, 1.5708f);
+      G.beastHurt(w, 36);
+      float fast = 0;
+      for (int i = 0; i < 6; i++) {
+        watch(30);
+        if (!G.herds->all.empty()) fast = std::max(fast, G.herds->all[0].speed);
+      }
+      note("  wounded: %.1f m/s, %d drops of blood\n", fast, (int)G.herds->blood.size());
+      say("a wounded one flees slower and leaves a trail", fast > 1 && fast < 7 && G.herds->blood.size() > 5);
+      if (!G.herds->blood.empty()) {
+        const Vec3 p = G.herds->blood.front().p;
+        G.eye.x = p.x - 1.2f;
+        G.eye.z = p.z;
+        G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+        G.lookAt(G.eye, p);
+        run(10);
+        pic(L"b_blood");
+      }
+      // the boar
+      G.herds->all.clear();
+      openWay(14, 1.0f);
+      auto& b = put(Sv::A_BOAR, 10, 3.1416f);
+      s.health = 1;
+      G.beastHurt(b, 20);
+      bool came = false;
+      for (int i = 0; i < 12; i++) {
+        watch(15);
+        if (i == 4) pic(L"b_charge");
+        came = came || s.health < 0.9f;
+      }
+      note("  health after the charge %.2f\n", s.health);
+      say("a hurt boar charges and runs you down", came);
+    }
+    // ---- pictures: walking, running and feeding, near and far; a row of them standing in the open
+    G.herds->all.clear();
+    G.herds->lookIn = 1e9f;
+    s.hand = -1;
+    s.health = 1;
+    G.pitch = 0;
+    G.herds->still = true;
+    // an open place for them: the flattest, barest meadow near a home of deer
+    // below the woods nothing grows but grass
+    {
+      double near2 = -2;
+      planet::D3 at = G.home[1];
+      for (int i = 0; i < 40000; i++) {
+        const double y = 1.6 * ((i + 0.5) / 40000 - 0.5), r = std::sqrt(1 - y * y), a = i * 2.399963;
+        const planet::D3 q{ r * std::cos(a), y, r * std::sin(a) };
+        const double h = planet::height(q, true), d = planet::dot(q, G.home[1]);
+        if (h > 1.0 && h < 1.5 && d > near2 && planet::swamp(q, 99) < 0.05 && planet::grade(q) < 0.04 && planet::clime(q).cold < 0.1)
+          near2 = d, at = q;
+      }
+      G.placeOn(at, G.home[0], 1.7);
+      G.fly = false;
+      run(150);
+    }
+    openWay(28, 4.0f);
+    auto row = [&](int kind, float far_, const wchar_t* name) {
+      const float H = kind == Sv::A_HARE ? 0.3f : kind == Sv::A_FOX ? 0.4f : kind == Sv::A_BOAR ? 0.7f : 1.1f;
+      G.gallery.clear();
+      const Vec3 c = ahead(far_);
+      const Vec3 side = G.right();
+      const float wide = kind == Sv::A_HARE ? 0.6f : kind == Sv::A_FOX ? 1.1f : 2.2f;
+      int i = -1;
+      for (float pose : { 0.3f, 2.3f, 4.4f }) {
+        Vec3 p = G.add(c, side, wide * i++);
+        p.y = G.groundAt(p.x, p.z);
+        const float a = G.yaw + 1.5708f;
+        G.gallery.push_back({ p, upright({ 0, 1, 0 }, { std::sin(a), 0, std::cos(a) }), kind, float(7 + 31 * i), pose, 0 });
+      }
+      G.lookAt(G.eye, { c.x, G.groundAt(c.x, c.z) + 0.6f * H, c.z });
+      run(12);
+      pic(name);
+    };
+    for (int k = 0; k < 5; k++) {
+      const int kind = Sv::A_DEER + k;
+      const float nearBy = kind == Sv::A_HARE ? 1.3f : kind == Sv::A_FOX ? 2.0f : kind == Sv::A_STAG ? 4.4f : 3.8f;
+      row(kind, nearBy, (std::wstring(L"b_near") + std::to_wstring(k)).c_str());
+      row(kind, 25, (std::wstring(L"b_far") + std::to_wstring(k)).c_str());
+    }
+    // close by, as you stand over one: from the side, from before and lying dead
+    for (int k = 0; k < 6; k++) {
+      const int kind = Sv::A_DEER + k;
+      const float H = k == 2 ? 0.45f : k == 4 ? 0.6f : k == 3 ? 0.9f : k == 1 ? 1.8f : k == 5 ? 0.6f : 1.35f;
+      int shot = 0;
+      for (const auto& [turn, pose] : { std::pair{ 1.5708f, -1.5f }, std::pair{ 2.6f, k == 5 ? 0.f : 4.4f },
+                                        std::pair{ 1.3f, k == 5 ? 0.f : 5.f } }) {
+        G.gallery.clear();
+        Vec3 p = ahead(0.4f + 1.5f * H);
+        p.y = G.groundAt(p.x, p.z);
+        const float a = G.yaw + turn + (pose >= 5 ? 0 : 0);
+        G.gallery.push_back({ p, upright({ 0, 1, 0 }, { std::sin(a), 0, std::cos(a) }), kind, 12, pose, 0 });
+        G.lookAt(G.eye, { p.x, p.y + 0.45f * H * (pose >= 5 ? 0.3f : 1.f), p.z });
+        run(10);
+        pic(L"b_close" + std::to_wstring(k) + L"_" + std::to_wstring(shot++));
+      }
+    }
+    // what they cost: three deer close by
+    G.gallery.clear();
+    G.pitch = -0.1f;
+    run(30);
+    speed("no animals");
+    row(Sv::A_DEER, 3.2f, L"b_cost");
+    speed("three deer close by");
+    G.gallery.clear();
+  }
   if (wcsstr(GetCommandLineW(), L" forge")) {
     Survival& s = *G.surv;
     using Sv = Survival;
@@ -1360,6 +1719,13 @@ std::string testSurvival(void (*pump)()) {
       stop();
       run(5);
       pic(L"b10_torch");
+    }
+    // animals take the same walls for walls
+    {
+      run(2);
+      const Vec3 in_ = W_(0, 0, -0.5f), wall_ = W_(0, 0, -1.5f);
+      say("an animal cannot walk through a wall",
+          !G.beastGround(Sv::A_BOAR, wall_.x, wall_.z) && !G.beastGround(Sv::A_BOAR, wall_.x + 0.1f, wall_.z + 0.1f));
     }
     // the door: E opens it, walk through; shut it holds you
     auto outside = [&] {

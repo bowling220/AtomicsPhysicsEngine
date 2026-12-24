@@ -3,10 +3,12 @@
 #pragma once
 #include <windows.h>
 #include <mmsystem.h>
+#include <xmmintrin.h>
 #include <atomic>
 #include <thread>
 #include "synth_hits.h"
 #include "synth_life.h"
+#include "synth_beasts.h"
 #include "real.h"
 #pragma comment(lib, "winmm.lib")
 
@@ -18,6 +20,8 @@ struct Sound {
   // events: how strong. The sound thread takes them
   std::atomic<float> thunder{ 0 }, boom{ 0 }, rock{ 0 }, ice{ 0 }, thud{ 0 }, splash{ 0 }, step{ 0 };
   std::atomic<float> creak{ 0 }, chop{ 0 }, clang{ 0 }, hiss{ 0 };
+  std::atomic<float> hoof{ 0 }, call{ 0 }, callPan{ 0.5f };  // the animals of the land
+  std::atomic<int> callKind{ 0 };
   std::atomic<bool> stepWet{ false }, stepLeft{ false };
   std::atomic<int> stepOn{ 0 };  // synth::Steps::On
 
@@ -118,9 +122,10 @@ struct Sound {
       blow.add(hard, now);
       anvil.add(hard, now);
       quench.add(hard, now);
+      animals.add(hard, now);
       ear.l += hard.l;
       ear.r += hard.r;
-      const float back = (tape.has(BIRD) ? 0 : birds.add(ear, here, now, life, rough, rnd)) + steps.add(ear, rnd) +
+      const float back = (tape.has(BIRD) || tape.has(FOREST) ? 0 : birds.add(ear, here, now, life, rough, rnd)) + steps.add(ear, rnd) +
                          trunk.add(ear, now, rnd) + tape.add(ear) + 0.35f * (hard.l + hard.r);
       echo.add(ear, back, here.echo);
       ears.change(ear, underTo);
@@ -132,6 +137,7 @@ struct Sound {
 private:
   void feed() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    _mm_setcsr(_mm_getcsr() | 0x8040);  // numbers next to nothing are nothing: the tail of the echo took five times the work
     float b[BLOCK * 2];
     while (on) {
       for (int i = 0; i < BLOCKS; i++)
@@ -182,7 +188,9 @@ private:
       if (!play(big ? SPLASH : PLOP, std::min(1.f, big ? e : 1.8f * e), 0.85f, 1.15f, about))
         water.hit(std::min(e, 1.f), rnd.between(0.35f, 0.65f));
     }
-    if (float e = step.exchange(0); e > 0) {
+    // gravel, grass and moss are silent underfoot: neither the made nor the recorded steps sounded right
+    const bool quiet = !stepWet && (stepOn == synth::Steps::GRAVEL || stepOn == synth::Steps::GRASS);
+    if (float e = step.exchange(0); e > 0 && !quiet) {
       // sand gives way like snow, only softer; rock and ice are hard ground
       static constexpr struct {
         Group g;
@@ -201,6 +209,8 @@ private:
         water.drip(4);
       }
     }
+    if (float e = hoof.exchange(0); e > 0) animals.hoof(e);
+    if (float e = call.exchange(0); e > 0) animals.call(e, callKind, callPan);
     if (float e = chop.exchange(0); e > 0 && !play(AXE, 0.8f * e, 0.92f, 1.08f, about)) blow.go(e);
     if (float e = creak.exchange(0); e > 0 && !play(CREAK, 0.9f * e, 0.80f, 1.05f, about)) trunk.start(e);
     if (float e = clang.exchange(0); e > 0) anvil.go(e, rnd);
@@ -210,6 +220,12 @@ private:
 
   // single calls over the beds: a blackbird by day, an owl by night
   void sing(const synth::Place& p, float life, float rough, int samples) {
+    // the ice of a lake calls as it tightens
+    if ((nextIce -= samples / float(RATE)) < 0) {
+      nextIce = rnd.between(8, 26);
+      if (p.cold > 0.5f && tape.has(real::LAKE) && !tape.sounding(real::LAKE))
+        tape.play(real::LAKE, life * p.cold * (1 - 0.7f * rough) * rnd.between(0.12f, 0.34f), rnd.between(0.15f, 0.85f), rnd.between(0.9f, 1.05f), rnd, 0.8f);
+    }
     if ((nextCall -= samples / float(RATE)) > 0) return;
     const bool night = p.day < 0.25f;
     nextCall = night ? rnd.between(9, 30) : rnd.between(4, 15);
@@ -220,7 +236,7 @@ private:
       tape.play(g, much * (0.08f + 0.30f * near_ * near_), rnd.between(0.1f, 0.9f), rnd.between(0.94f, 1.06f), rnd, 0.35f + 0.65f * near_);
   }
 
-  float nextCall = 3;
+  float nextCall = 3, nextIce = 6;
   real::Player tape;
 
   synth::Noise noise() {
@@ -241,6 +257,7 @@ private:
   synth::Thud blow;
   synth::Anvil anvil;
   synth::Quench quench;
+  synth::Animals animals;
   synth::Water water;
   synth::Surf surf;
   synth::Wind gale;

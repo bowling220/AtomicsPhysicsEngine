@@ -302,12 +302,6 @@ void Game::flyThings(float dt) {
     const float fast = leng(o.v), drag = std::exp(-(wet ? 5.f : (o.item == Sv::ARROW ? 0.0022f : 0.0012f) * fast) * dt);
     o.v = { o.v.x * drag, o.v.y * drag - 9.81f * dt * (wet ? 0.15f : 1.f), o.v.z * drag };
     const Vec3 from = o.p, to = add(o.p, o.v, dt), tip = add(to, unit(o.v), 0.3f);
-    if (!s.inCave && hitBeast(from, unit(o.v), leng(add(tip, from, -1)),
-                              o.item == Sv::ARROW ? fast * 0.7f : Sv::tool(o.item).damage * 1.3f)) {
-      o.stuck = true;  // it falls where it struck, to be taken up again
-      sound.thud = 0.4f * loud();
-      continue;
-    }
     for (size_t i = 0; i < s.birds.size(); i++) {
       B& b = s.birds[i];
       if (b.does == B::LIES || b.does == B::FALLS || toLine(b.p, from, tip) > (b.shape == Sv::S_SONGBIRD ? 0.16f : 0.27f))
@@ -325,7 +319,7 @@ void Game::flyThings(float dt) {
         if (c.does == B::SITS) c.t = 0;
       break;
     }
-    if (o.stuck) continue;
+    if (o.stuck || beastShot(o, from, tip)) continue;
     for (Sv::Fish& f : s.fish)
       if (!f.dead && !s.inCave && toLine(f.p, from, tip) < 0.22f) {
         f.dead = true;
@@ -673,6 +667,7 @@ bool Game::reachFor(bool doIt, std::string& words) {
       }
       return true;
     }
+  if (beastReach(doIt, words)) return true;
   for (size_t i = 0; i < s.fish.size(); i++)
     if (s.fish[i].dead && looksTo(s.fish[i].p, 0.7f)) {
       words = "E  take the fish";
@@ -864,6 +859,7 @@ void Game::survive(float dt, const Input& mine) {
     prepareCave();
     flyBirds(dt);
     swimFish(dt);
+    beastsOn(dt);
   }
   flyThings(dt);
   forgeTick(dt);
@@ -1283,6 +1279,7 @@ void Game::stage(Globals& g) {
     if (o.kind) put_(o.p, o.q, o.kind, o.size, o.seed, o.pose, o.glow);
     else light(o.p, 1.5f * o.glow);
   }
+  beastStage(put_);
   for (const Shown& o : gallery) put_(o.p, o.q, o.kind, 1, o.seed, o.pose, o.glow);
   // near ones first, so that the card need not walk through what they hide. What you hold stays in front
   std::sort(out.begin() + inHand, out.begin() + n, [&](const Out& a, const Out& b) {
