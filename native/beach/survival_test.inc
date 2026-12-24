@@ -1518,6 +1518,28 @@ std::string testSurvival(void (*pump)()) {
           };
           say("the stone pick gets copper", swing(cave::COPPER, Sv::PICK, Sv::COPPER_ORE) > 0);
           say("the stone pick gets no iron", swing(cave::IRON, Sv::PICK, Sv::IRON) == 0);
+          {  // struck right beside it, the iron stays whole, and doing the digs again from the save gives the same
+            auto trial = std::make_unique<cave::Cave>(s.cave_), again = std::make_unique<cave::Cave>(s.cave_);
+            const size_t old_ = trial->edits().size();
+            float before[cave::ROCKS], after[cave::ROCKS], redone[cave::ROCKS], got[cave::ROCKS], iron = 0, copper = 0;
+            trial->ore(before);
+            for (const cave::Cave::Vein& v : s.cave_.veins)
+              if (v.rock == cave::IRON)
+                for (int i = 0; i < 27; i++) {
+                  trial->dig({ v.at.x + (i % 3 - 1) * 0.4f, v.at.y + (i / 3 % 3 - 1) * 0.4f, v.at.z + (i / 9 - 1) * 0.4f }, 0.36f, got, true);
+                  iron += got[cave::IRON];
+                }
+            trial->ore(after);
+            const std::vector<uint32_t> all = trial->edits();
+            again->redo(std::vector<uint32_t>(all.begin() + old_, all.end()));
+            again->ore(redone);
+            for (const cave::Cave::Vein& v : s.cave_.veins)
+              if (v.rock == cave::IRON) trial->dig(v.at, 0.36f, got, false), copper += got[cave::IRON];
+            note("  iron: %.2f lumps, after stone %.2f, from the save %.2f; %d digs; a copper pick then takes %.1f litres\n", before[cave::IRON],
+                 after[cave::IRON], redone[cave::IRON], int(all.size() - old_) / 2, copper);
+            say("stone beside iron leaves the iron whole", iron == 0 && all.size() > old_ && std::fabs(before[cave::IRON] - after[cave::IRON]) < 0.01f &&
+                                                               std::fabs(after[cave::IRON] - redone[cave::IRON]) < 0.01f && copper > 0);
+          }
           say("the copper pick gets iron", swing(cave::IRON, Sv::COPPER_PICK, Sv::IRON) > 0);
           s.have[Sv::COPPER_PICK] = 0;
           s.hand = Sv::TORCH;

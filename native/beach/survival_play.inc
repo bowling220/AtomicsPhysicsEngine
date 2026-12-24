@@ -498,13 +498,12 @@ void Game::strike() {
       tell("Iron. Stone only rings off it: it wants a copper pickaxe.", 2.5f);
       return;
     }
-    if (!s.cave_.dig(p, 0.36f * (0.88f + 0.12f * tool.mine), got)) {
+    if (!s.cave_.dig(p, 0.36f * (0.88f + 0.12f * tool.mine), got, tool.mine < 2)) {
       tell("This rock does not give.", 1.5f);
       return;
     }
     static constexpr int GIVES[cave::ROCKS] = { Sv::STONE, Sv::STONE, -1,          Sv::FLINT, Sv::COAL,
                                                 Sv::IRON,  Sv::FLINT, Sv::CRYSTAL, Sv::STONE, Sv::COPPER_ORE };
-    if (tool.mine < 2) got[cave::IRON] = 0;  // (a stone pick breaks it up and nothing of it can be used)
     for (int k = 0; k < cave::ROCKS; k++) {
       if (GIVES[k] < 0 || got[k] <= 0) continue;
       caveGot[k] += got[k];

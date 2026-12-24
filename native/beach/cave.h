@@ -774,7 +774,8 @@ struct Cave {
 
   // ---- digging
 
-  bool dig(V p, float r, float got[ROCKS]) {
+  // stone: the pickaxe is of stone, iron stays where it is and stands out of the broken rock
+  bool dig(V p, float r, float got[ROCKS], bool stone = false) {
     // the dig is kept rounded, so that doing it again from the save gives the same cave
     const uint32_t x = uint32_t(std::clamp(int(std::lround(p.x * 32)), 0, 2047)),
                    y = uint32_t(std::clamp(int(std::lround(p.y * 32)), 0, 1023)),
@@ -782,8 +783,8 @@ struct Cave {
                    mm = uint32_t(std::clamp(int(std::lround(r * 1000)), 1, 4000));
     for (int i = 0; i < ROCKS; i++) got[i] = 0;
     bool changed = false;  // the distances may change where nothing was taken: that is kept too
-    const bool took = carve({ x / 32.f, y / 32.f, z / 32.f }, mm / 1000.f, got, changed);
-    if (changed) dug.push_back(x | y << 11 | z << 21), dug.push_back(mm);
+    const bool took = carve({ x / 32.f, y / 32.f, z / 32.f }, mm / 1000.f, got, changed, stone);
+    if (changed) dug.push_back(x | y << 11 | z << 21), dug.push_back(mm | (stone ? 1u << 16 : 0));
     return took;
   }
 
@@ -792,7 +793,7 @@ struct Cave {
   void redo(const std::vector<uint32_t>& e) {
     float got[ROCKS];
     for (size_t i = 0; i + 1 < e.size(); i += 2)
-      dig({ (e[i] & 2047) / 32.f, (e[i] >> 11 & 1023) / 32.f, (e[i] >> 21) / 32.f }, e[i + 1] / 1000.f, got);
+      dig({ (e[i] & 2047) / 32.f, (e[i] >> 11 & 1023) / 32.f, (e[i] >> 21) / 32.f }, (e[i + 1] & 0xffff) / 1000.f, got, e[i + 1] >> 16 & 1);
   }
 
   // ---- walking
@@ -897,7 +898,7 @@ private:
     return y - r;
   }
 
-  bool carve(V c, float r, float got[ROCKS], bool& changed) {
+  bool carve(V c, float r, float got[ROCKS], bool& changed, bool stone) {
     using namespace detail;
     const float reach = r * 1.2f + 1.0f;
     const float size[3] = { X * CELL, Y * CELL, Z * CELL }, cc[3] = { c.x, c.y, c.z };
@@ -921,7 +922,7 @@ private:
           const float shell = std::min({ px, size[0] - px, py, size[1] - py, pz, size[2] - pz }) - SHELL - CELL / 2;
           const size_t i = x + size_t(X) * (z + size_t(Z) * y);
           const int was = cells[i] & 255, now = code(std::min(s, shell));
-          if (now <= was) continue;
+          if (now <= was || (stone && (cells[i] >> 8 & 15) == IRON)) continue;
           auto air = [](int b) { return clampf(0.5f + (b - 128) / 127.f / CELL, 0, 1); };
           const float out_ = air(now) - air(was);
           if (out_ > 0) got[std::min(cells[i] >> 8 & 15, int(ROCKS) - 1)] += out_ * CELL * CELL * CELL * 1000, any = true;
