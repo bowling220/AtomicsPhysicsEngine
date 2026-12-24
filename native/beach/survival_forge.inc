@@ -22,6 +22,15 @@ std::vector<Game::Station> Game::stations() const {
     o.key = uint64_t(p.house + 1) << 48 | q(u) << 32 | q(v) << 16 | q(o.at.y - c.y);
     out.push_back(o);
   }
+  // the ones built from the strip stand free
+  for (const Sv::Thing& t : s.things) {
+    if (t.shape < Sv::B_WORKBENCH || t.shape > Sv::B_RACK) continue;
+    Station o;
+    o.shape = t.shape;
+    thingAt(t, o.at, o.turn);
+    o.key = thingKey(t);
+    out.push_back(o);
+  }
   return out;
 }
 
@@ -439,7 +448,8 @@ std::vector<Game::Thing> Game::forgeThings() {
 bool Game::goalDone(int i) const {
   const Sv& s = *surv;
   auto built = [&](int shape) {
-    return std::any_of(s.pieces.begin(), s.pieces.end(), [&](const Sv::Piece& p) { return p.shape == shape; });
+    return std::any_of(s.pieces.begin(), s.pieces.end(), [&](const Sv::Piece& p) { return p.shape == shape; }) ||
+           std::any_of(s.things.begin(), s.things.end(), [&](const Sv::Thing& t) { return t.shape == shape; });
   };
   const int* h = s.have;
   const bool copper = h[Sv::COPPER] || h[Sv::HAMMER] || h[Sv::COPPER_PICK] || h[Sv::COPPER_AXE],
@@ -448,7 +458,7 @@ bool Game::goalDone(int i) const {
     case 0: return s.knife();
     case 1: return s.anyAxe() || copper;
     case 2: return h[Sv::PICK] || copper || h[Sv::COPPER_PICK] || h[Sv::IRON_PICK];
-    case 3: return !s.fires.empty() || !s.pieces.empty();
+    case 3: return !s.fires.empty() || !s.pieces.empty() || !s.things.empty();
     case 4: return h[Sv::CLAY] || built(Sv::B_FURNACE);
     case 5: return built(Sv::B_WORKBENCH);
     case 6: return built(Sv::B_FURNACE);

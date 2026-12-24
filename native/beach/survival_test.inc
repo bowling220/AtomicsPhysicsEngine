@@ -461,7 +461,7 @@ std::string testSurvival(void (*pump)()) {
     s.have[Sv::LOG] = 200;
     auto build = [&](int what) {
       for (int i = 0; i < Sv::RECIPES; i++)
-        if (Sv::BOOK[i].makes == what) s.building = i;
+        if (Sv::BOOK[i].makes == what) G.craft(i);
       s.hand = -1;
       in.left = false;
       run(2);
@@ -1527,6 +1527,777 @@ std::string testSurvival(void (*pump)()) {
         say("out again, on the ground", !s.inCave && std::fabs(G.eye.y - 1.6f - G.groundAt(G.eye.x, G.eye.z)) < 0.6f);
         pic(L"c6_out");
       }
+    }
+  }
+  // village: what 64 of each thing one builds costs a frame, near and far, and 64 mixed
+  if (wcsstr(GetCommandLineW(), L" village")) {
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    run(60);
+    G.surv->hand = -1;
+    G.fly = true;
+    // the flattest open ground near home
+    const D3 h = G.home[1], e = std::fabs(h.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 },
+             ax = planet::unit(e - h * planet::dot(e, h)), az = planet::cross(ax, h);
+    D3 site = h;
+    double rough = 1e9;
+    for (int r = 20; r < 500; r += 15)
+      for (int k = 0; k < 24; k++) {
+        const D3 n = planet::unit(h + ax * (r * std::cos(k * 0.2618) / planet::R) + az * (r * std::sin(k * 0.2618) / planet::R));
+        const double y = planet::height(n, true);
+        if (y < 2 || y > 40) continue;
+        double bad = 0;
+        for (int j = 0; j < 9; j++)
+          bad += std::fabs(planet::height(planet::unit(n + ax * ((j % 3 - 1) * 14 / planet::R) + az * ((j / 3 - 1) * 14 / planet::R)),
+                                          true) - y);
+        if (bad < rough) rough = bad, site = n;
+      }
+    G.placeOn(site, ax, 1.7);
+    run(120);
+    const Vec3 mid{ G.eye.x, 0, G.eye.z };
+    auto lay = [&](int kind) {  // kind 0: every kind in turn
+      s.things.clear();
+      s.furnaces.clear();
+      for (int i = 0; i < 64; i++) {
+        const float x = mid.x + (i % 8 - 3.5f) * 3.3f, z = mid.z + (i / 8 - 3.5f) * 3.3f;
+        Sv::Thing t;
+        t.shape = kind ? kind : PIECES[i % PIECE_KINDS].shape;
+        t.n = G.W.chart.dir(x, z);
+        t.y = float(G.groundAt(x, z) + G.W.datum);
+        s.things.push_back(t);
+        if (t.shape == Sv::B_FURNACE) {
+          Sv::Furnace& f = s.furnaces[thingKey(t)];
+          f.heat = 1;
+          f.burn = 1e9f;
+        }
+      }
+    };
+    auto view = [&](float back, float up) {
+      G.eye = { mid.x, G.groundAt(mid.x, mid.z - back) + up, mid.z - back };
+      G.vel = {};
+      G.lookAt(G.eye, { mid.x, G.groundAt(mid.x, mid.z) + 1.0f, mid.z });
+      run(20);
+    };
+    const float BACK[] = { 17, 70 }, UP[] = { 11, 22 };  // from above the undergrowth
+    double base[2] = {};
+    auto measure = [&](const char* name, int kind) {
+      double ms[2], draw[2];
+      for (int v = 0; v < 2; v++) {
+        view(BACK[v], UP[v]);
+        vkDeviceWaitIdle(ctx.dev);
+        const double t0 = now();
+        run(60);
+        vkDeviceWaitIdle(ctx.dev);
+        ms[v] = (now() - t0) * 1000 / 60;
+        draw[v] = ctx.ms[3];
+        if (kind < 0) base[v] = ms[v];
+        if (kind == 0) pic(v ? L"v_far" : L"v_near");
+      }
+      note("  %-22s near %5.1f ms (%+5.1f, draw %4.1f)   far %5.1f ms (%+5.1f, draw %4.1f)\n", name, ms[0], ms[0] - base[0], draw[0],
+           ms[1], ms[1] - base[1], draw[1]);
+    };
+    s.things.clear();
+    run(120);
+    measure("nothing built", -1);
+    lay(0);
+    run(30);
+    measure("64 mixed", 0);
+    for (const BuildPlan& p : PIECES) {
+      lay(p.shape);
+      run(10);
+      char name[40];
+      snprintf(name, sizeof name, "64 %s", p.name);
+      measure(name, p.shape);
+    }
+    measure("64 again (last)", 1);
+    s.things.clear();
+    measure("nothing again", 1);
+    return log;
+  }
+
+  if (wcsstr(GetCommandLineW(), L" build")) {
+    // shelters, a house on a slope, the hammer and what falls without its support: all through the keys and the mouse
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    using P = Sv::Piece;
+    run(60);
+    auto stock = [&] {
+      for (int i : { Sv::STICK, Sv::LOG, Sv::STONE, Sv::FIBRE, Sv::CLAY, Sv::PLANK, Sv::ROPE, Sv::NAILS, Sv::LEATHER, Sv::IRON_BAR })
+        s.have[i] = 500;
+    };
+    stock();
+    auto tap = [&](int k) {
+      in.hit[k] = true;
+      run(1);
+    };
+    auto lmb = [&] {
+      in.left = true;
+      run(1);
+      in.left = false;
+      run(2);
+    };
+    // B, the group's number as often as needed
+    auto pick = [&](int shape) {
+      if (s.building < 0) tap('B');
+      const int tab = PIECES[planOf(shape)].tab;
+      for (int i = 0; i < 16 && (s.building < 0 || PIECES[s.building].shape != shape); i++) tap('1' + tab);
+      return s.building >= 0 && PIECES[s.building].shape == shape;
+    };
+    auto stop = [&] {
+      if (s.building >= 0) tap('B');
+      s.hand = -1;
+      run(1);
+    };
+    // the nearest spot to home with this much slope and no trees
+    auto spot = [&](double lowSlope, double highSlope, double from, D3& downhill) {
+      const D3 h = G.home[1], e = std::fabs(h.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 },
+               x = planet::unit(e - h * planet::dot(e, h)), z = planet::cross(x, h);
+      auto at = [&](D3 n, double a, double b) { return planet::unit(n + x * (a / planet::R) + z * (b / planet::R)); };
+      // of all that will do, the one with the fewest trees
+      D3 best = h;
+      double score = 1e9, wooded = 0;
+      downhill = x;
+      int n_[3] = {};  // fail at: the land, the slope, the roughness
+      for (double r = from; r < from + 900; r += 6)
+        for (int k = 0; k < 48; k++) {
+          const D3 n = at(h, r * std::cos(k * 0.1309), r * std::sin(k * 0.1309));
+          const double y = planet::height(n, true);
+          if (y < (lowSlope > 0.1 ? 4 : 1.5) || y > 60 || planet::swamp(n, 99) > 0.2) {
+            n_[0]++;
+            continue;
+          }
+          const double gx = (planet::height(at(n, 4, 0), true) - planet::height(at(n, -4, 0), true)) / 8,
+                       gz = (planet::height(at(n, 0, 4), true) - planet::height(at(n, 0, -4), true)) / 8, g = std::hypot(gx, gz);
+          if (g < lowSlope || g > highSlope) {
+            n_[1]++;
+            continue;
+          }
+          double off = 0;  // how far from a plane
+          for (int a = -2; a <= 2; a++)
+            for (int b = -2; b <= 2; b++)
+              off = std::max(off, std::fabs(planet::height(at(n, 2.5 * a, 2.5 * b), true) - y - 2.5 * a * gx - 2.5 * b * gz));
+          if (off > 0.4 + highSlope) {
+            n_[2]++;
+            continue;
+          }
+          const double wood = planet::Wood::density(n, y), v = wood + off * 0.02 + r * 2e-6;
+          if (v >= score) continue;
+          score = v;
+          wooded = wood;
+          best = n;
+          downhill = planet::unit(x * -gx + z * -gz);
+        }
+      note("  a spot: %s, woods %.3f (passed over: %d land, %d slope, %d rough)\n", score < 1e9 ? "found" : "NONE", wooded, n_[0],
+           n_[1], n_[2]);
+      return best;
+    };
+    auto ground = [&](Vec3 p) { return std::max(G.groundAt(p.x, p.z), G.standing(p.x, p.z, p.y)); };
+    auto stand = [&](float x, float z, float yaw) {
+      G.eye = { x, G.groundAt(x, z) + 1.6f, z };
+      G.yaw = yaw;
+      G.vel = {};
+      G.airborne = false;
+      G.fly = false;
+      run(6);
+    };
+    D3 down;
+    const D3 camp = spot(0, 0.05, 8, down);
+    G.placeOn(camp, down, 1.7);
+    G.sunAngle = 0.62f;
+    set_.v[Settings::WEATHER] = 1;
+    run(60);
+    const Vec3 mid = G.eye;
+    note("  camp: %d things, %d pieces before\n", (int)s.things.size(), (int)s.pieces.size());
+
+    // ---- (a) the camp of shelters
+    auto put = [&](int shape, float yaw, float ahead) {
+      stand(mid.x, mid.z, yaw);
+      const bool got = pick(shape);
+      const Vec3 at{ G.eye.x + std::sin(yaw) * ahead, 0, G.eye.z + std::cos(yaw) * ahead };
+      G.lookAt(G.eye, { at.x, G.groundAt(at.x, at.z), at.z });
+      run(3);
+      const size_t had = s.things.size() + s.fires.size();
+      lmb();
+      const bool ok = got && s.things.size() + s.fires.size() > had;
+      if (!ok) note("  not built (%s): %s / %s\n", PIECES[planOf(shape)].name, G.ghostWhy.c_str(), G.told);
+      return ok;
+    };
+    const int sticks = s.have[Sv::STICK];
+    bool a = put(Sv::B_LEANTO, 0, 3.5f);
+    say("a lean-to from the build strip", a && s.have[Sv::STICK] == sticks - 8);
+    a = put(Sv::B_DEBRIS, 1.57f, 3.8f);
+    say("a debris hut", a);
+    say("a tarp", put(Sv::B_TARP, -1.57f, 4.2f));
+    say("a campfire", put(Sv::S_FIRE, 3.14f, 2.5f));
+    // a ghost to look at, green
+    stand(mid.x, mid.z, 0.8f);
+    pick(Sv::B_WORKBENCH);
+    G.pitch = -0.5f;
+    run(4);
+    say("the ghost is green on open ground", G.ghostFits);
+    const float turn0 = G.ghostThing.turn;
+    tap('R');
+    in.wheel = 1;
+    run(3);
+    say("R and the wheel turn it by 15 degrees each",
+        std::fabs(std::remainder(G.ghostThing.turn - turn0 - 0.5236f, 6.2832f)) < 0.02f);
+    pic(L"b1_ghost");
+    lmb();
+    say("a workbench, and it is near", G.nearThing(Sv::B_WORKBENCH, 5) && !G.nearThing(Sv::B_FURNACE, 5));
+    stop();
+    // warmth: a night outside and one under the lean-to
+    const float sun = G.sunAngle;
+    G.sunAngle = -0.6f;
+    for (Sv::Fire& f : s.fires) f.left = 0;
+    stand(mid.x + 7, mid.z + 7, 0);
+    s.warmth = 0.8f;
+    run(600);
+    const float out_ = s.warmth, sh0 = G.shelterHere();
+    Vec3 leanAt = mid;
+    float leanTurn = 0;
+    for (const Sv::Thing& t : s.things)
+      if (t.shape == Sv::B_LEANTO) G.thingAt(t, leanAt, leanTurn);
+    stand(leanAt.x, leanAt.z, leanTurn);
+    s.warmth = 0.8f;
+    run(600);
+    note("  shelter outside %.2f, under the lean-to %.2f; warmth after 10 s of night: %.3f and %.3f\n", sh0, G.shelterHere(), out_,
+         s.warmth);
+    say("night is cold outside, warm under a roof", sh0 < 0.4f && G.shelterHere() >= 0.5f && out_ < 0.8f && s.warmth > 0.8f);
+    G.sunAngle = sun;
+    s.warmth = 1;
+    // pictures of the camp
+    stand(mid.x + 7.5f, mid.z + 6.5f, 0);
+    G.lookAt(G.eye, { mid.x, G.groundAt(mid.x, mid.z) + 0.4f, mid.z });
+    run(20);
+    pic(L"b2_camp");
+    stand(mid.x - 6, mid.z - 7, 0);
+    G.lookAt(G.eye, { mid.x, G.groundAt(mid.x, mid.z) + 0.4f, mid.z });
+    run(20);
+    pic(L"b3_camp");
+
+    // ---- (b) a house of two storeys on a slope
+    stock();
+    const D3 hill = spot(0.19, 0.25, 30, down);
+    G.placeOn(hill, down, 1.7);
+    run(60);
+    // the first floor is turned so that its x axis runs downhill
+    D3 cx, cz;
+    G.W.chart.axes(hill, cx, cz);
+    const float yaw = std::atan2(-(float)planet::dot(down, cz), (float)planet::dot(down, cx));
+    const Vec3 c0{ G.eye.x, 0, G.eye.z };
+    const size_t before = s.pieces.size();
+    stand(c0.x - 3.6f * std::sin(yaw), c0.z - 3.6f * std::cos(yaw), yaw);
+    say("a foundation chosen", pick(Sv::B_FOUNDATION));
+    G.lookAt(G.eye, { c0.x, G.groundAt(c0.x, c0.z), c0.z });
+    run(3);
+    pic(L"b4_first");
+    lmb();
+    say("the first foundation", s.pieces.size() == before + 1);
+    if (s.pieces.size() == before) {
+      note("  %s / %s\n", G.ghostWhy.c_str(), G.told);
+      return log;
+    }
+    const int house = s.pieces.back().house;
+    const P first = s.pieces.back();
+    // on the house's own axes, from the origin of the first cell
+    Vec3 o;
+    float turn = 0;
+    auto frame = [&] { G.pieceAt(s.houses[house], first, o, turn); };
+    auto W_ = [&](float u, float y, float v) {
+      frame();
+      return fromAxes(o, turn, u, y, v);
+    };
+    auto standOn = [&](float u, float v, float y) {
+      const Vec3 p = W_(u, y, v);
+      G.eye = { p.x, p.y + 1.6f, p.z };
+      G.vel = {};
+      G.airborne = false;
+      run(5);
+    };
+    auto find = [&](int group, int i, int j, int k, int side) -> P* {
+      for (P& p : s.pieces)
+        if (p.house == house && p.group() == group && p.i == i && p.j == j && p.k == k && (side < 0 || p.side == side)) return &p;
+      return nullptr;
+    };
+    int missed = 0;
+    // stand, look, press: is that piece there now?
+    auto want = [&](int shape, float su, float sv, float sy, Vec3 to, int i, int j, int k, int side) {
+      standOn(su, sv, sy);
+      pick(shape);
+      G.lookAt(G.eye, to);
+      run(3);
+      lmb();
+      P* p = find(P::groupOf(shape), i, j, k, P::groupOf(shape) == P::EDGES || P::groupOf(shape) == P::GABLES ? side : -1);
+      const bool ok = p && p->shape == shape;
+      if (!ok) {
+        frame();
+        float au, av, eu_, ev_;
+        inAxes(o, turn, G.aimPoint(), au, av);
+        inAxes(o, turn, G.eye, eu_, ev_);
+        note("  eye %.2f %.2f %.2f pitch %.2f, aim %.2f %.2f\n", eu_, G.eye.y - o.y, ev_, G.pitch, au, av);
+        missed++;
+        note("  not built (%s at %d %d %d %d): %s / %s | ghost %d %d %d %d fits %d\n", PIECES[planOf(shape)].name, i, j, k, side,
+             G.ghostWhy.c_str(), G.told, G.ghost.i, G.ghost.j, G.ghost.k, G.ghost.side, G.ghostFits);
+      }
+      return ok;
+    };
+    auto slopeSpot = [&](float u, float v) {  // on the ground beside the house
+      const Vec3 p = W_(u, 0, v);
+      return G.groundAt(p.x, p.z) - o.y;
+    };
+    for (int i : { 1, 2, 3 }) {
+      const Vec3 t = W_(3.f * i, 0, 0);
+      want(Sv::B_FOUNDATION, 3.f * i, -3.8f, slopeSpot(3.f * i, -3.8f), { t.x, G.groundAt(t.x, t.z), t.z }, i, 0, 0, 0);
+    }
+    const P* lower = find(P::FLOORS, 3, 0, 0, -1);
+    note("  ground under the cells, against the first floor: %.2f %.2f %.2f %.2f m; half storeys of 1, 2, 4: %d %d %d\n",
+         slopeSpot(0, 0), slopeSpot(9, 0),
+         slopeSpot(3, 0), slopeSpot(6, 0), first.half, find(P::FLOORS, 1, 0, 0, -1) ? find(P::FLOORS, 1, 0, 0, -1)->half : 9,
+         lower ? lower->half : 9);
+    say("foundations on a slope, the lowest half a storey down", lower && lower->half < 0 && missed == 0);
+    // ground floor: door, windows, walls; one wall of wattle, to be raised later
+    auto wall = [&](int shape, int cell, int i, int side, int j, int k, float up) {
+      // from the middle of the cell, at the foot of the edge
+      const float u = side ? (i == cell ? 1.45f : -1.45f) : 0, v = side ? 0 : (j == 0 ? 1.45f : -1.45f);
+      return want(shape, 3.f * cell, 0, up, W_(3.f * cell + u, up + 0.05f, v), i, j, k, side);
+    };
+    missed = 0;
+    wall(Sv::B_PLANKDOOR, 0, 0, 0, -1, 0, 0.2f);
+    wall(Sv::B_PLANKWINDOW, 0, 0, 0, 0, 0, 0.2f);
+    wall(Sv::B_WATTLE, 0, -1, 1, 0, 0, 0.2f);
+    wall(Sv::B_PLANKWINDOW, 1, 1, 0, -1, 0, 0.2f);
+    wall(Sv::B_PLANKWALL, 1, 1, 0, 0, 0, 0.2f);
+    wall(Sv::B_PLANKWINDOW, 1, 1, 1, 0, 0, 0.2f);
+    say("door, windows and walls snap to the edges", missed == 0);
+    want(Sv::B_PLANKFLOOR, 0.1f, 0.1f, 0.2f, W_(0, 3.4f, 0.05f), 0, 0, 1, 0);
+    say("an upper floor on the walls", find(P::FLOORS, 0, 0, 1, -1) != nullptr);
+    standOn(0, 0, 0.2f);
+    pick(Sv::B_PLANKFLOOR);
+    G.lookAt(G.eye, W_(3, 3.0f, 0));
+    run(3);
+    const bool overStairs = G.ghostFits;
+    want(Sv::B_STAIRS, 4.3f, 0, 0.2f, W_(2.6f, 0.2f, 0), 1, 0, 0, -1);
+    say("stairs in the second cell", find(P::STAIRS, 1, 0, 0, -1) != nullptr);
+    standOn(0, 0, 0.2f);
+    pick(Sv::B_PLANKFLOOR);
+    G.lookAt(G.eye, W_(3, 3.0f, 0));
+    run(3);
+    note("  floor over the stair cell before the stairs: %s, after: %s\n", overStairs ? "fits" : "no",
+         G.ghostFits && G.ghost.i == 1 ? "fits" : "no");
+    stop();
+    // walk up
+    standOn(4.25f, 0, 0.2f);
+    frame();
+    G.yaw = turn - 1.5708f;
+    G.pitch = -0.1f;
+    float u = 4.25f, v = 0;
+    pic(L"b5_stairs");
+    for (int i = 0; i < 400 && u > -0.4f; i++) {
+      in.key['W'] = true;
+      run(1);
+      frame();
+      inAxes(o, turn, G.eye, u, v);
+    }
+    in.key['W'] = false;
+    run(20);
+    note("  walked up: at u %.2f, feet %.2f over the first floor's base\n", u, G.eye.y - 1.6f - o.y);
+    say("you walk up the stairs and out on the upper floor", u < 0.1f && std::fabs(G.eye.y - 1.6f - o.y - 2.9f) < 0.2f);
+    // upper walls
+    missed = 0;
+    wall(Sv::B_PLANKWINDOW, 0, 0, 0, -1, 1, 2.9f);
+    wall(Sv::B_PLANKWALL, 0, 0, 0, 0, 1, 2.9f);
+    wall(Sv::B_PLANKWINDOW, 0, -1, 1, 0, 1, 2.9f);
+    want(Sv::B_PLANKWALL, 0.4f, 0, 2.9f, W_(3, 3.1f, -1.5f), 1, -1, 1, 0);
+    want(Sv::B_PLANKWALL, 0.4f, 0, 2.9f, W_(3, 3.1f, 1.5f), 1, 0, 1, 0);
+    want(Sv::B_PLANKWINDOW, 0.6f, 0, 2.9f, W_(4.5f, 3.3f, 0), 1, 0, 1, 1);
+    say("walls of the second storey", missed == 0);
+    missed = 0;
+    want(Sv::B_THATCH, 0.2f, 0, 2.9f, W_(0, 5.6f, 0), 0, 0, 1, 0);
+    want(Sv::B_THATCH, 0.8f, 0, 2.9f, W_(3, 5.6f, 0), 1, 0, 1, 0);
+    want(Sv::B_GABLE, 0.6f, 0, 2.9f, W_(-1.5f, 5.6f, 0), -1, 0, 1, 1);
+    want(Sv::B_GABLE, 0.9f, 0, 2.9f, W_(4.5f, 5.8f, 0), 1, 0, 1, 1);
+    say("a gable roof", missed == 0);
+    note("  in the house: shelter %.2f\n", G.shelterHere());
+    say("the house shelters", G.shelterHere() >= 0.6f);
+    stop();
+    pic(L"b6_upstairs");
+    // a torch on the back wall
+    {
+      standOn(0, -0.2f, 0.2f);
+      pick(Sv::B_WALLTORCH);
+      G.lookAt(G.eye, W_(-0.8f, 1.8f, 1.4f));
+      run(3);
+      const size_t n = s.things.size();
+      lmb();
+      say("a torch on the wall", s.things.size() == n + 1);
+      if (s.things.size() == n) note("  %s\n", G.ghostWhy.c_str());
+      stop();
+      run(5);
+      pic(L"b10_torch");
+    }
+    // animals take the same walls for walls
+    {
+      run(2);
+      const Vec3 in_ = W_(0, 0, -0.5f), wall_ = W_(0, 0, -1.5f);
+      say("an animal cannot walk through a wall",
+          !G.beastGround(Sv::A_BOAR, wall_.x, wall_.z) && !G.beastGround(Sv::A_BOAR, wall_.x + 0.1f, wall_.z + 0.1f));
+    }
+    // the door: E opens it, walk through; shut it holds you
+    auto outside = [&] {
+      standOn(0, -3.2f, slopeSpot(0, -3.2f));
+      G.lookAt(G.eye, W_(0, 1.3f, -1.5f));
+      run(4);
+    };
+    auto walk = [&](int n) {
+      frame();
+      G.yaw = turn;
+      G.pitch = -0.1f;
+      for (int i = 0; i < n; i++) {
+        in.key['W'] = true;
+        run(1);
+      }
+      in.key['W'] = false;
+      run(2);
+      frame();
+      inAxes(o, turn, G.eye, u, v);
+      return v;
+    };
+    outside();
+    const float shut = walk(90);
+    outside();
+    note("  the prompt at the door: %s\n", G.prompt.c_str());
+    tap('E');
+    P* door = find(P::EDGES, 0, -1, 0, 0);
+    say("E opens the door", door && door->open);
+    const float open_ = walk(90);
+    note("  walking at the door: shut v %.2f, open v %.2f (the wall is at -1.5)\n", shut, open_);
+    say("a shut door holds you, an open one lets you through", shut < -1.5f && open_ > -1.0f);
+    auto view = [&](float pu, float pv, float tu, float ty, const wchar_t* name) {
+      const Vec3 p = W_(pu, 0, pv);
+      G.eye = { p.x, G.groundAt(p.x, p.z) + 1.7f, p.z };
+      G.vel = {};
+      run(10);
+      G.lookAt(G.eye, W_(tu, ty, 0));
+      run(25);
+      pic(name);
+    };
+    view(-7, -9, 2, 2.4f, L"b7_house");
+    view(12, -8, 2, 1.6f, L"b8_house");
+    view(8, 9, 2, 2.0f, L"b9_house");
+    speed("beside the house");
+
+    // ---- (c) the hammer: raise a wall; take down what others hang on
+    stock();
+    s.have[Sv::HAMMER] = 1;
+    standOn(0, 0, 0.2f);
+    s.hand = Sv::HAMMER;
+    G.lookAt(G.eye, W_(-1.5f, 1.2f, 0));
+    run(3);
+    note("  the hammer says: %s\n", G.prompt.c_str());
+    const int logs = s.have[Sv::LOG];
+    lmb();
+    run(30);
+    P* side = find(P::EDGES, -1, 0, 0, 1);
+    say("the hammer raises wattle to logs", side && side->shape == Sv::S_LOGWALL && s.have[Sv::LOG] == logs - 4);
+    stop();
+    // a floor, one wall, a floor on it, a wall and a roof: all on that one wall
+    const D3 flat = spot(0, 0.05, 1000, down);  // well away from the camp
+    G.placeOn(flat, down, 1.7);
+    run(60);
+    const Vec3 t0{ G.eye.x, 0, G.eye.z };
+    const size_t had = s.pieces.size();
+    stand(t0.x, t0.z - 3.6f, 0);
+    pick(Sv::S_FLOOR);
+    G.lookAt(G.eye, { t0.x, G.groundAt(t0.x, t0.z), t0.z });
+    run(3);
+    lmb();
+    say("a second house begins", s.pieces.size() == had + 1 && s.pieces.back().house != house);
+    if (s.pieces.size() == had + 1) {
+      const P base = s.pieces.back();
+      auto Q = [&](float pu, float y, float pv) {
+        Vec3 c;
+        float r;
+        G.pieceAt(s.houses[base.house], base, c, r);
+        return fromAxes(c, r, pu, y, pv);
+      };
+      auto on = [&](float pu, float pv, float y) {
+        const Vec3 p = Q(pu, y, pv);
+        G.eye = { p.x, p.y + 1.6f, p.z };
+        G.vel = {};
+        run(5);
+      };
+      auto add_ = [&](int shape, float y, Vec3 to) {
+        on(0, -0.2f, y);
+        pick(shape);
+        G.lookAt(G.eye, to);
+        run(3);
+        const size_t n = s.pieces.size();
+        lmb();
+        if (s.pieces.size() == n) note("  not built (%s): %s / %s\n", PIECES[planOf(shape)].name, G.ghostWhy.c_str(), G.told);
+      };
+      add_(Sv::B_PLANKWALL, 0.2f, Q(0, 0.45f, 1.45f));
+      add_(Sv::B_PLANKFLOOR, 0.2f, Q(0, 3.4f, 0));
+      add_(Sv::B_PLANKWALL, 2.9f, Q(0, 3.15f, 1.45f));
+      add_(Sv::B_THATCH, 2.9f, Q(0, 5.6f, 0));
+      stop();
+      say("a tower on one wall", s.pieces.size() == had + 5);
+      auto seeTower = [&](const wchar_t* name) {
+        const Vec3 p = Q(5.5f, 0, -6);
+        G.eye = { p.x, G.groundAt(p.x, p.z) + 1.7f, p.z };
+        run(10);
+        G.lookAt(G.eye, Q(0, 2.6f, 0));
+        run(10);
+        pic(name);
+      };
+      seeTower(L"c1_tower");
+      on(0, -0.2f, 0.2f);
+      s.hand = Sv::HAMMER;
+      G.lookAt(G.eye, Q(0, 1.2f, 1.5f));
+      run(3);
+      const int planks = s.have[Sv::PLANK];
+      {
+        int pi, ti;
+        const bool seen = G.lookedAt(pi, ti, 4.5f);
+        note("  looked at: %d, piece %d shape %d, thing %d; it says: %s\n", seen, pi, pi < 0 ? -1 : s.pieces[pi].shape, ti,
+             G.prompt.c_str());
+      }
+      in.key['E'] = true;
+      lmb();
+      in.key['E'] = false;
+      const size_t at0 = s.pieces.size(), falling = s.falls.size();
+      note("  taken down: %d pieces left, %d coming down, planks %+d\n", (int)at0, (int)falling, s.have[Sv::PLANK] - planks);
+      run(12);
+      const size_t mid_ = s.falls.size();
+      run(150);
+      note("  after 0.2 s %d still to fall, after 3 s %d; pieces %d\n", (int)mid_, (int)s.falls.size(), (int)s.pieces.size());
+      say("what hung on the wall comes down, one after another",
+          falling == 3 && mid_ > 0 && mid_ < 3 + 1 && s.falls.empty() && s.pieces.size() == had + 1);
+      stop();
+      seeTower(L"c2_fallen");
+    }
+    // saved and read again
+    int halves = 0, opened = 0;
+    for (const P& p : s.pieces) halves += p.half != 0, opened += p.open;
+    const std::wstring file = docs + L"\\survival_test.txt";
+    s.save(file);
+    Survival again;
+    bool same = again.load(file) && again.pieces.size() == s.pieces.size() && again.things.size() == s.things.size();
+    for (size_t i = 0; same && i < s.pieces.size(); i++) {
+      const P &p = s.pieces[i], &q = again.pieces[i];
+      same = p == q && p.shape == q.shape && p.side == q.side && p.half == q.half && p.open == q.open;
+    }
+    for (size_t i = 0; same && i < s.things.size(); i++) same = s.things[i].shape == again.things[i].shape;
+    note("  saved: %d pieces (%d stepped, %d open doors), %d things, %d fires\n", (int)s.pieces.size(), halves, opened,
+         (int)s.things.size(), (int)s.fires.size());
+    say("buildings are saved and read", same && halves > 0 && opened > 0);
+    DeleteFileW(file.c_str());
+
+    // ---- (d) the stations, built from the strip and used with E; after a reload; and broken with things in them
+    {
+      stock();
+      const D3 yard = spot(0, 0.04, 1900, down);
+      G.placeOn(yard, down, 1.7);
+      run(60);
+      const Vec3 m = G.eye;
+      s.hand = -1;
+      stop();
+      static constexpr int WHAT[6] = { Sv::B_FURNACE, Sv::B_ANVIL, Sv::B_CHEST, Sv::B_BED, Sv::B_RACK, Sv::B_WORKBENCH };
+      int up = 0;
+      for (int i = 0; i < 6; i++) {
+        stand(m.x, m.z, i * 1.0472f);
+        pick(WHAT[i]);
+        const Vec3 at{ G.eye.x + 2.8f * std::sin(G.yaw), 0, G.eye.z + 2.8f * std::cos(G.yaw) };
+        G.lookAt(G.eye, { at.x, G.groundAt(at.x, at.z), at.z });
+        run(3);
+        const size_t n = s.things.size();
+        lmb();
+        if (s.things.size() > n) up++;
+        else note("  not built (%s): %s\n", PIECES[planOf(WHAT[i])].name, G.ghostWhy.c_str());
+        stop();
+      }
+      say("six stations built from the strip", up == 6);
+      auto at = [&](int shape) {
+        for (auto& q : G.stations())
+          if (q.shape == shape && std::hypot(q.at.x - G.eye.x, q.at.z - G.eye.z) < 9) return q;
+        return Game::Station{};
+      };
+      auto go = [&](int shape) {
+        const Vec3 p = at(shape).at;
+        const float dx = p.x - G.eye.x, dz = p.z - G.eye.z;
+        float cx = 0, cz = 0;
+        int k = 0;
+        for (const Sv::Thing& t : s.things)
+          for (int w : WHAT)
+            if (t.shape == w) {
+              Vec3 c;
+              float r;
+              G.thingAt(t, c, r);
+              if (std::hypot(c.x - p.x, c.z - p.z) < 8) cx += c.x, cz += c.z, k++;
+            }
+        cx = k ? cx / k : p.x - dx, cz = k ? cz / k : p.z - dz;
+        const float l = std::max(0.1f, std::hypot(cx - p.x, cz - p.z));
+        stand(p.x + 1.5f * (cx - p.x) / l, p.z + 1.5f * (cz - p.z) / l, 0);
+        G.lookAt(G.eye, { p.x, p.y + 0.5f, p.z });
+        run(4);
+      };
+      auto wait = [&](float seconds, auto done) {
+        for (int i = 0; i < int(60 * seconds) && !done(); i++) run(1);
+        return done();
+      };
+      auto make = [&](int item) {
+        for (int i = 0; i < Sv::RECIPES; i++)
+          if (Sv::BOOK[i].makes == item) {
+            G.craft(i);
+            break;
+          }
+      };
+      auto smelt = [&] {
+        s.have[Sv::COPPER_ORE] = 2;
+        s.have[Sv::CHARCOAL] = 4;
+        s.have[Sv::COPPER] = 0;
+        go(Sv::B_FURNACE);
+        tap('E');
+        tap('E');
+        const uint64_t key = at(Sv::B_FURNACE).key;
+        const bool hot = wait(60, [&] { return s.furnaces[key].outs == 1; });
+        tap('E');
+        return hot && s.have[Sv::COPPER] == 1;
+      };
+      auto smith = [&] {
+        s.have[Sv::IRON_BAR] = 10;
+        s.have[Sv::HAMMER] = 1;
+        s.have[Sv::NAILS] = 0;
+        go(Sv::B_ANVIL);
+        s.hand = -1;
+        make(Sv::NAILS);
+        run(2);
+        if (s.work.shape < 0) return false;
+        for (int i = 0; i < 60 * 90 && s.work.shape >= 0 && s.work.progress < 1; i++) {
+          if (s.work.heat < 0.4f) {
+            in.left = false;
+            s.have[Sv::CHARCOAL] = 4;
+            go(Sv::B_FURNACE);
+            tap('E');
+            wait(20, [&] { return !s.work.fire && s.work.heat > 0.9f; });
+            go(Sv::B_ANVIL);
+          }
+          in.left = true;
+          run(1);
+        }
+        in.left = false;
+        wait(5, [&] { return s.work.shape < 0; });
+        s.hand = -1;
+        return s.have[Sv::NAILS] == 8;
+      };
+      auto rack = [&] {
+        s.have[Sv::HIDE] = 2;
+        s.have[Sv::LEATHER] = 0;
+        go(Sv::B_RACK);
+        tap('E');
+        Sv::Rack& r = s.racks[at(Sv::B_RACK).key];
+        const bool hung = r.hides == 2;
+        r.t = Game::RACK_TIME - 0.5f;
+        run(60);
+        tap('E');
+        return hung && s.have[Sv::LEATHER] == 2;
+      };
+      auto chest = [&] {
+        go(Sv::B_CHEST);
+        tap('E');
+        const bool open = menuOpen && s.openChest == at(Sv::B_CHEST).key;
+        G.setMenu(false);
+        run(3);
+        return open;
+      };
+      auto sleep = [&] {
+        go(Sv::B_BED);
+        G.sunAngle = 4.6f;
+        run(5);
+        s.bed = {};
+        tap('E');
+        return G.sunUp(G.sunAngle) > 0.2f && planet::dot(s.bed, s.bed) > 0.5;
+      };
+      say("furnace: ore smelted with E", smelt());
+      say("anvil: nails forged", smith());
+      say("chest: opens with E", chest());
+      say("rack: hides to leather", rack());
+      say("bed: sleep to the morning", sleep());
+      go(Sv::B_WORKBENCH);
+      tap('E');
+      say("workbench: opens the page", menuOpen);
+      G.setMenu(false);
+      run(3);
+      pic(L"d1_stations");
+
+      // something in each, saved, read again
+      const uint64_t fk = at(Sv::B_FURNACE).key, ck = at(Sv::B_CHEST).key, rk = at(Sv::B_RACK).key;
+      s.chests[ck][Sv::STONE] = 7;
+      s.racks[rk].hides = 3;
+      s.furnaces[fk] = {};
+      s.furnaces[fk].ore = Sv::IRON;
+      s.furnaces[fk].ores = 2;
+      const std::wstring yardFile = docs + L"\\survival_test2.txt";
+      s.save(yardFile);
+      s.houses.clear(), s.pieces.clear(), s.things.clear(), s.fires.clear(), s.chests.clear(), s.racks.clear(),
+          s.furnaces.clear();
+      const bool read = s.load(yardFile);
+      DeleteFileW(yardFile.c_str());
+      run(3);
+      say("after loading, the contents are still in their stations",
+          read && at(Sv::B_FURNACE).key == fk && s.furnaces[fk].ores == 2 && at(Sv::B_CHEST).key == ck && s.chests[ck][Sv::STONE] == 7 &&
+              at(Sv::B_RACK).key == rk && s.racks[rk].hides == 3);
+      s.racks[rk] = {};
+      s.furnaces[fk] = {};
+      say("after loading: smelt, forge, rack, chest, bed", smelt() && smith() && rack() && chest() && sleep());
+
+      // broken with things in them
+      s.have[Sv::HAMMER] = 1;
+      auto breakIt = [&](int shape) {
+        go(shape);
+        s.hand = Sv::HAMMER;
+        run(2);
+        const size_t n = s.things.size();
+        in.key['E'] = true;
+        in.hit['E'] = true;
+        run(2);
+        in.left = true;
+        run(1);
+        in.left = false;
+        in.key['E'] = false;
+        run(3);
+        const bool gone_ = s.things.size() == n - 1;
+        if (!gone_) {
+          int pi, ti;
+          const bool seen = G.lookedAt(pi, ti, 4.5f);
+          note("  not broken: %s | %s | hand %d building %d making %d menu %d seen %d piece %d thing %d\n", G.prompt.c_str(),
+               G.told, s.hand, s.building, s.making, (int)menuOpen, (int)seen, pi, ti);
+        }
+        if (menuOpen) G.setMenu(false), run(3);
+        s.hand = -1;
+        return gone_;
+      };
+      s.chests[ck][Sv::STONE] = 7;
+      s.have[Sv::STONE] = 0;
+      bool got = breakIt(Sv::B_CHEST);
+      say("a broken chest gives back what was in it", got && s.have[Sv::STONE] >= 7 && !s.chests.count(ck));
+      s.furnaces[fk].ore = Sv::IRON;
+      s.furnaces[fk].ores = 2;
+      s.have[Sv::IRON] = 0;
+      got = breakIt(Sv::B_FURNACE);
+      say("a broken furnace gives back the ore", got && s.have[Sv::IRON] == 2 && !s.furnaces.count(fk));
+      s.racks[rk].hides = 3;
+      s.have[Sv::HIDE] = 0;
+      got = breakIt(Sv::B_RACK);
+      say("a broken rack gives back the hides", got && s.have[Sv::HIDE] == 3 && !s.racks.count(rk));
+      s.have[Sv::IRON_BAR] = 10;
+      go(Sv::B_ANVIL);
+      make(Sv::NAILS);
+      const int bars = s.have[Sv::IRON_BAR];
+      s.work.heat = 0;
+      got = breakIt(Sv::B_ANVIL);
+      say("a broken anvil gives back the bar on it", got && s.work.shape < 0 && s.have[Sv::IRON_BAR] > bars);
+      got = breakIt(Sv::B_BED);
+      say("a broken bed is no place to wake any more", got && planet::dot(s.bed, s.bed) < 0.5);
     }
   }
   return log;

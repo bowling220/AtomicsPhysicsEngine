@@ -645,6 +645,9 @@ struct Game {
   struct Solid {
     Vec3 c;
     float sn, cs, hx, hz, low, high;
+    float rise = 0;  // stairs: the top climbs by this towards -z
+
+    float top(float v) const { return rise ? high + rise * std::clamp((hz - v) / (2 * hz), 0.f, 1.f) : high; }
   };
 
   struct Near {  // a thing the formulas put near you
@@ -655,18 +658,6 @@ struct Game {
     bool gone;
   };
 
-  std::vector<Solid> solids;
-  std::vector<Vec3> trunks;
-  std::vector<Near> near_;
-  std::unordered_map<uint64_t, int> blows_;  // of the axe into a log
-  float caveGot[cave::ROCKS] = {}, roastFor = 0, caveBackYaw = 0;
-  Vec3 caveBack;
-  std::string prompt;
-  Survival::Piece ghost;
-  Survival::House ghostHouse;
-  float standingOn = -1e9f;  // the floor you were on
-  bool ghostOn = false, ghostNew = false, ghostFits = false;
-
   // --beach-shot terrain survival gallery: things put up to be looked at
   struct Shown {
     Vec3 p;
@@ -676,6 +667,21 @@ struct Game {
   };
 
   std::vector<Shown> gallery;
+
+  std::vector<Solid> solids;
+  std::vector<Vec3> trunks;
+  std::vector<Near> near_;
+  std::unordered_map<uint64_t, int> blows_;  // of the axe into a log
+  float caveGot[cave::ROCKS] = {}, roastFor = 0, caveBackYaw = 0;
+  Vec3 caveBack;
+  std::string prompt;
+  Survival::Piece ghost;
+  Survival::House ghostHouse;
+  Survival::Thing ghostThing;  // the ghost of what stands free
+  std::string ghostWhy;
+  float standingOn = -1e9f;  // the floor you were on
+  bool ghostOn = false, ghostNew = false, ghostFits = false;
+
 
   // survival.inc
   void mode(bool survival);
@@ -689,6 +695,28 @@ struct Game {
   void bump();
   void pieceAt(const Survival::House& h, const Survival::Piece& p, Vec3& at, float& turn) const;
   Survival::Piece snapped(int shape, Survival::House& house, bool& fresh, bool& fits, const char*& why);
+
+  // survival_build.inc
+  float turnAt(planet::D3 n, float turn) const;
+  void thingAt(const Survival::Thing& t, Vec3& at, float& turn) const;
+  Survival::Thing placed(int shape, bool& fits, const char*& why);
+  Vec3 aimPoint();
+  void buildPick(int shape);
+  void buildKeys(const Input& mine);
+  void buildMode(float dt, const Input& mine, bool press, bool pressR);
+  bool hammerWork(const Input& mine, bool press);
+  bool buildUse(bool doIt, std::string& words);
+  bool lookedAt(int& piece, int& thing, float reach);
+  void takeDown(int piece, int thing);
+  void buildTick(float dt);
+  void settleFalls();
+  void buildSolids();
+  std::vector<Shown> buildShown();
+  float shelterHere();                    // 0..1: a roof above you, walls round you
+  bool nearThing(int shape, float r) const;  // is a workbench, a furnace ... within r metres?
+  void buildHud(int w, int h);
+  void spill(const Survival::Thing& t);  // what a station held comes back to you
+  bool eWaits = false;                   // E was pressed and has not acted yet
 
   // survival_beasts.inc: the animals of the land
   std::shared_ptr<Herds> herds;

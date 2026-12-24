@@ -195,7 +195,7 @@ bool Game::beastGround(int kind_, float x, float z) const {
   const float r = beasts::kind(kind_).radius;
   if (beastTree(x, z, r, nullptr)) return false;
   for (const Solid& o : solids) {
-    if (o.high < g + 0.25f || o.low > g + 1.4f) continue;
+    if (o.high + o.rise < g + 0.25f || o.low > g + 1.4f) continue;  // stairs climb
     const float dx = x - o.c.x, dz = z - o.c.z, u = dx * o.cs - dz * o.sn, v = dx * o.sn + dz * o.cs;
     if (std::fabs(u) < o.hx + r && std::fabs(v) < o.hz + r) return false;
   }

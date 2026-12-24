@@ -103,21 +103,7 @@ void Game::lookRound() {
       if (s.cleared(p->n)) return;
       put_(*p, false);
     });
-  // what you built
-  for (const Sv::Piece& p : s.pieces) {
-    Vec3 c;
-    float turn;
-    pieceAt(s.houses[p.house], p, c, turn);
-    if (std::hypot(c.x - eye.x, c.z - eye.z) > 14) continue;
-    const float y = c.y;
-    if (p.shape == Sv::S_FLOOR) solid(c, turn, 1.5f, 1.5f, y, y + Sv::SILL);
-    else if (p.shape == Sv::S_ROOF) solid(c, turn, 1.5f, 1.5f, y + 0.1f, y + 0.6f);
-    else if (p.shape == Sv::S_LOGWALL) solid(c, turn, 1.5f, 0.12f, y, y + 2.5f);
-    else {
-      const Vec3 x{ std::cos(turn), 0, -std::sin(turn) };
-      for (float k : { -1.f, 1.f }) solid(add(c, x, k * 1.0f), turn, 0.5f, 0.12f, y, y + 2.5f);
-    }
-  }
+  buildSolids();  // what you built
   // trunks, for what flies: x, how thick, z
   if (!s.shots.empty() || !s.birds.empty()) {
     const auto& wood = W.wood;
@@ -223,8 +209,12 @@ void Game::flyBirds(float dt) {
     const Vec3 was = b.v;
     b.v = mix(b.v, want, k);
     if (b.p.y < g + 1.2f && !lands) b.v.y += 6 * dt;
+    const Vec3 before = b.p;
     b.p = add(b.p, b.v, dt);
     b.p.y = std::max(b.p.y, g + 0.05f);
+    Vec3 hit;
+    int of;
+    if (away < 40 && !solids.empty() && blocked(before, b.p, hit, of)) b.p = before, b.v = { 0, 3, 0 }, b.t = 0;  // walls
     const float turn = (was.x * b.v.z - was.z * b.v.x) / std::max(0.5f, dot3(b.v, b.v)) / std::max(dt, 1e-3f);
     b.roll += (std::clamp(-turn * 0.5f, -0.9f, 0.9f) - b.roll) * std::min(1.f, 4 * dt);
     if (std::hypot(b.v.x, b.v.z) > 0.2f) b.yaw = std::atan2(b.v.x, b.v.z);
@@ -556,6 +546,7 @@ bool Game::reachFor(bool doIt, std::string& words) {
       }
       return true;
     }
+  if (!s.inCave && buildUse(doIt, words)) return true;  // doors
   if (s.inCave) {
     const float foot = e.y - 1.7f;
     if (s.cave_.water > -1e8f && pitch < -0.25f && foot < s.cave_.water + 0.5f) {
@@ -729,15 +720,8 @@ void Game::craft(int i) {
     return;
   }
   if (r.makes >= Sv::FIREPLACE) {
-    if (s.inCave) {
-      tell("Not in here.", 2);
-      return;
-    }
-    s.building = i;
-    s.hand = -1;
-    tell(r.makes == Sv::FIREPLACE ? "Look at dry ground.   LMB build   RMB stop"
-                                  : "LMB build   RMB stop   R turn the first floor   look up for the next storey",
-         6);
+    static constexpr int SHAPES[5] = { Sv::S_FIRE, Sv::S_FLOOR, Sv::S_LOGWALL, Sv::S_DOOR, Sv::S_ROOF };
+    buildPick(SHAPES[r.makes - Sv::FIREPLACE]);
     return;
   }
   s.making = i;
@@ -805,6 +789,7 @@ void Game::survive(float dt, const Input& mine) {
     gain(Sv::ROAST, 1);
   }
   s.swing = std::max(0.f, s.swing - dt / Sv::tool(s.hand).time);
+  buildTick(dt);
   if (menuOpen || editing) return;
 
   // ---- choosing: number keys, or the wheel through what you own
@@ -812,9 +797,10 @@ void Game::survive(float dt, const Input& mine) {
   for (int i = 0; i < Sv::ITEMS; i++)
     if (Sv::held(i) && s.have[i] > 0) own[n++] = i;
   const int was = s.hand;
-  if (mine.hit['Q'] || mine.hit['0']) s.hand = -1;
+  if (s.making < 0) buildKeys(mine);
+  if ((mine.hit['Q'] || mine.hit['0']) && s.building < 0) s.hand = -1;
   for (int k = 0; k < n && k < 9; k++)
-    if (mine.hit['1' + k]) s.hand = s.hand == own[k] ? -1 : own[k];
+    if (mine.hit['1' + k] && s.building < 0) s.hand = s.hand == own[k] ? -1 : own[k];
   if (n && std::fabs(mine.wheel) > 0.5f && !clickHold && s.building < 0) {
     int at = -1;
     for (int k = 0; k < n; k++)
@@ -900,48 +886,14 @@ void Game::survive(float dt, const Input& mine) {
 
   // ---- building
   if (s.building >= 0) {
-    const Sv::Recipe& r = Sv::BOOK[s.building];
-    if (mine.hit['R']) s.ghostTurn++;
-    if (pressR) {
-      s.building = -1;
-      return;
-    }
-    if (r.makes == Sv::FIREPLACE) {
-      const float* h = beach.stateAt(18);
-      if (press && h[3] == 1 && beach.stateAt(22)[0] < 6) {
-        const planet::D3 q = W.chart.dir(h[0], h[2]);
-        s.pay(r);
-        use(CAMPFIRE, true, dt);
-        s.fires.push_back({ q, float(h[1] + W.datum), 600 });
-        s.building = -1;
-      } else if (press) tell("Look at dry ground near you.", 2);
-      return;
-    }
-    static constexpr int SHAPES[4] = { Sv::S_FLOOR, Sv::S_LOGWALL, Sv::S_DOOR, Sv::S_ROOF };
-    ghostOn = true;
-    const char* why = "";
-    ghost = snapped(SHAPES[r.makes - Sv::FLOOR], ghostHouse, ghostNew, ghostFits, why);
-    if (press) {
-      if (!ghostFits) tell(why, 2);
-      else {
-        if (ghostNew) s.houses.push_back(ghostHouse);
-        s.pieces.push_back(ghost);
-        s.pay(r);
-        sound.chop = 0.7f * loud();
-        sound.thud = 0.6f * loud();
-        jerk(0.05f);
-        if (!s.can(r)) {
-          s.building = -1;
-          tell("That was all the wood you had.", 2.5f);
-        }
-      }
-    }
+    buildMode(dt, mine, press, pressR);
     return;
   }
 
   // ---- the tool in your hand
   const bool cross_ = s.hand == Sv::CROSSBOW;
-  if (s.hand == Sv::BOW || cross_) {
+  if (s.hand == Sv::HAMMER && hammerWork(mine, press)) {
+  } else if (s.hand == Sv::BOW || cross_) {
     if (L && s.have[Sv::ARROW] > 0) {
       if (s.draw <= 0) sound.creak = (cross_ ? 0.5f : 0.25f) * loud();
       s.draw = std::min(1.f, s.draw + dt / (cross_ ? 1.8f : 0.9f));
@@ -999,10 +951,14 @@ void Game::survive(float dt, const Input& mine) {
       strike();
     }
   }
+  // with the hammer in hand E is also held to take something down: it acts when the key is let go
+  if (mine.hit['E']) eWaits = true;
   prompt.clear();
-  if (reachFor(false, prompt) && mine.hit['E']) {
+  const bool there = reachFor(false, prompt);
+  if (eWaits && (s.hand != Sv::HAMMER || !mine.key['E'])) {
+    eWaits = false;
     std::string w;
-    reachFor(true, w);
+    if (there) reachFor(true, w);
   }
 }
 
@@ -1098,20 +1054,12 @@ void Game::stage(Globals& g) {
         put_(f.p, upright(f.dead ? Vec3{ 1, 0.1f, 0 } : Vec3{ 0, 1, 0 }, { std::sin(f.yaw), 0, std::cos(f.yaw) }), f.shape, 1,
              f.seed, f.dead ? 0.f : 0.6f * std::sin(f.beat));
     if (s.cast) put_(s.bob, upright({ 0, 0, 1 }, { 0, 1, 0 }), Sv::S_FEATHER, 1.2f, 3);
-    for (const Sv::Piece& p : s.pieces) {
-      Vec3 c;
-      float turn;
-      pieceAt(s.houses[p.house], p, c, turn);
-      if (leng(add(c, e, -1)) < 160 && seen(add(c, { 0, 1, 0 }), 2.4f))
-        put_(c, upright({ 0, 1, 0 }, { std::sin(turn), 0, std::cos(turn) }), p.shape, 1,
-             float(p.i * 7 + p.j * 13 + p.k * 5 + p.side * 3 + 40), 0, p.shape == Sv::B_FURNACE ? stationGlow(c) : 0.f);
-    }
-    if (ghostOn && s.building >= 0) {
-      Vec3 c;
-      float turn;
-      pieceAt(ghostHouse, ghost, c, turn);
-      put_(c, upright({ 0, 1, 0 }, { std::sin(turn), 0, std::cos(turn) }), ghost.shape, 1, 9, 0, ghostFits ? -1.f : -2.f);
-    }
+    for (const Shown& o : buildShown())
+      if (leng(add(o.p, e, -1)) < 160 && seen(add(o.p, { 0, 1, 0 }), 2.4f)) {
+        put_(o.p, o.q, o.kind, 1, o.seed, o.pose, o.glow);
+        if (o.kind == Sv::B_WALLTORCH && o.glow > 0 && leng(add(o.p, e, -1)) < 40)
+          light(add(add(o.p, { 0, 1.95f, 0 }), o.q.turn({ 0, 0, 1 }), 0.3f), 1);
+      }
     for (const Sv::Fire& f : s.fires) {
       const Vec3 p = localOf(f.n, f.y);
       if (leng(add(p, e, -1)) < 60 && f.left > 0) light(add(p, { 0, 0.5f, 0 }), 1.6f);
@@ -1142,7 +1090,6 @@ void Game::stage(Globals& g) {
   }
   beastStage(put_);
   for (const Shown& o : gallery) put_(o.p, o.q, o.kind, 1, o.seed, o.pose, o.glow);
-  ghostOn = ghostOn && s.building >= 0;
   // near ones first, so that the card need not walk through what they hide. What you hold stays in front
   std::sort(out.begin() + inHand, out.begin() + n, [&](const Out& a, const Out& b) {
     auto far_ = [&](const Out& o) {
@@ -1219,7 +1166,7 @@ void Game::survivalWords(int w, int h) {
                      : s.hand == Sv::ROD   ? s.bites  ? "It bites!  LMB"
                                              : s.cast ? "Wait for the float to dip"
                                                       : "LMB cast"
-                     : !k                  ? "Tab: make things.  Look for flint, sticks and fibre (ferns, reeds).  E picks up"
+                     : !k                  ? "Tab: make things.  B: build.  Look for flint, sticks and fibre (ferns, reeds).  E picks up"
                                            : "";
   std::string line = !prompt.empty() ? prompt : help;
   if (s.hand == Sv::BOW || s.hand == Sv::CROSSBOW) line += "   " + std::to_string(s.have[Sv::ARROW]) + " arrows";
@@ -1233,6 +1180,8 @@ void Game::survivalWords(int w, int h) {
             0.95f);
   }
   if (roastFor > 0) line = "Roasting...";
+  buildHud(w, h);
+  if (s.building >= 0) line.clear();
   if (!line.empty()) {
     const float l = (float)ui.textW(line.c_str()), px = (w - l) / 2, py = h * (s.making >= 0 ? 0.90f : 0.74f);
     ui.chip(px - 10, py - 5, l + 20, ui.lineH + 10.f, 0.55f);
