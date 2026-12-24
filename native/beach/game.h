@@ -705,7 +705,6 @@ struct Game {
   void beastDrop(const BeastAnimal& a);
   void beastCall(int what, Vec3 at, float how);
   bool beastShot(Survival::Shot& o, Vec3 from, Vec3 tip);
-  bool hitBeast(Vec3 from, Vec3 dir, float reach, float damage);
   bool beastReach(bool doIt, std::string& words);
   template <class F>
   void beastStage(F put_);
@@ -729,6 +728,47 @@ struct Game {
   void stage(Globals& g);
   void survivalWords(int w, int h);
   void craftPage();
+
+  // survival_forge.inc: the stations, what is done at them, the journal and the goals
+  static constexpr int JOURNALPAGE = 100, GOALS = 14;  // a page of the menu that is no page of settings
+  static constexpr float CHAR_TIME = 40, RACK_TIME = 180;  // seconds: a log to charcoal, a hide to leather
+
+  struct Station {
+    int shape = 0;
+    uint64_t key = 0;
+    Vec3 at;
+    float turn = 0;
+  };
+
+  struct Thing {  // to be drawn; kind 0: a light only
+    Vec3 p;
+    Quat q;
+    int kind;
+    float size, seed, pose, glow;
+  };
+
+  std::vector<std::pair<uint64_t, Vec3>> pageSpots;  // the journal pages that lie near you
+  std::vector<Station> stations() const;
+  bool stationNear(int shape, float far_) const;
+  bool stationSeen(Station& out, int shape) const;
+  float stationGlow(const Vec3& at) const;
+  float sunUp(float a) const;
+  void sleepAt();
+  void sparks(Vec3 at, int n, bool steam);
+  void startForge(int shape);
+  bool forgeBlow();
+  void jobDone(int job);
+  void openPage(int page);
+  bool forgeReach(bool doIt, std::string& words);
+  void forgeTick(float dt);
+  std::vector<Thing> forgeThings();
+  bool goalDone(int i) const;
+  const char* goalWords() const;
+  void journalPage();
+  void chestPage();
+
+  // the land animals: a blow or a shot from here that way. true: it hit one
+  bool hitBeast(Vec3 from, Vec3 dir, float reach, float damage);
 
   // charts.inc
   void closeWindow();

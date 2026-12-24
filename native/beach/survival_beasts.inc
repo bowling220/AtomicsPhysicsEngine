@@ -57,6 +57,8 @@ struct Herds {
   static constexpr int HOMES = 48, MOST = 14;
 };
 
+#define SURVIVAL_BEASTS  // the animals are here: hitBeast is theirs
+
 namespace beasts {
 
 // what each kind is: how fast, how hard to kill, how large, and the measures of shaders/beast.glsl that the game needs
@@ -71,15 +73,15 @@ struct Kind {
 
 static const Kind& kind(int k) {
   static const Kind K[5] = {
-    { 0.8f, 8.6f, 60, 1.25f, 0.53f, 2.1f, 0.30f, 4, 2, 2, 0.23f, 0.70f, -0.34f, 0.75f, 0.19f, 0.155f, 0.355f, 0.77f, 0.515f,
+    { 0.8f, 8.6f, 100, 1.25f, 0.53f, 2.1f, 0.30f, 4, 2, 2, 0.23f, 0.70f, -0.34f, 0.75f, 0.19f, 0.155f, 0.355f, 0.77f, 0.515f,
       1.155f, 0.69f, 0.30f, 0.75f, 1.005f, 0.10f, 0.24f, 1.00f },
-    { 0.8f, 8.2f, 90, 1.25f, 0.53f, 2.1f, 0.36f, 5, 3, 3, 0.23f, 0.70f, -0.34f, 0.75f, 0.19f, 0.155f, 0.355f, 0.77f, 0.515f,
+    { 0.8f, 8.2f, 150, 1.25f, 0.53f, 2.1f, 0.36f, 5, 3, 3, 0.23f, 0.70f, -0.34f, 0.75f, 0.19f, 0.155f, 0.355f, 0.77f, 0.515f,
       1.155f, 0.69f, 0.30f, 0.75f, 1.005f, 0.10f, 0.24f, 1.21f },
-    { 1.1f, 9.0f, 8, 0.29f, 0.53f, 4.5f, 0.14f, 1, 1, 0, 0.05f, 0.165f, -0.10f, 0.17f, 0.085f, 0.075f, 0.085f, 0.16f, 0.135f,
+    { 1.1f, 9.0f, 14, 0.29f, 0.53f, 4.5f, 0.14f, 1, 1, 0, 0.05f, 0.165f, -0.10f, 0.17f, 0.085f, 0.075f, 0.085f, 0.16f, 0.135f,
       0.29f, 0.215f, 0.10f, 0.205f, 0.215f, 0.055f, 0.12f, 1.00f },
-    { 0.7f, 6.8f, 120, 0.56f, 0.53f, 2.6f, 0.30f, 5, 2, 2, 0.17f, 0.50f, -0.28f, 0.47f, 0.22f, 0.185f, 0.33f, 0.505f, 0.52f,
+    { 0.7f, 6.8f, 180, 0.56f, 0.53f, 2.6f, 0.30f, 5, 2, 2, 0.17f, 0.50f, -0.28f, 0.47f, 0.22f, 0.185f, 0.33f, 0.505f, 0.52f,
       0.56f, 0.545f, 0.30f, 0.58f, 0.47f, 0.13f, 0.33f, 1.00f },
-    { 1.0f, 7.2f, 22, 0.455f, 0.53f, 3.2f, 0.16f, 1, 1, 1, 0.095f, 0.29f, -0.15f, 0.30f, 0.09f, 0.07f, 0.165f, 0.335f, 0.262f,
+    { 1.0f, 7.2f, 40, 0.455f, 0.53f, 3.2f, 0.16f, 1, 1, 1, 0.095f, 0.29f, -0.15f, 0.30f, 0.09f, 0.07f, 0.165f, 0.335f, 0.262f,
       0.455f, 0.33f, 0.15f, 0.345f, 0.355f, 0.06f, 0.17f, 1.00f },
   };
   return K[std::clamp(k - Survival::A_DEER, 0, 4)];
@@ -665,7 +667,8 @@ bool Game::beastShot(Survival::Shot& o, Vec3 from, Vec3 tip) {
   int what;
   if (blocked(from, at, wall, what)) return false;
   const float fast = std::sqrt(o.v.x * o.v.x + o.v.y * o.v.y + o.v.z * o.v.z);
-  const float damage = o.item == Survival::ARROW ? 46 * std::clamp(fast / 48, 0.2f, 1.1f) : o.item == Survival::SPEAR ? 55.f : 70.f;
+  // an arrow by its speed (the crossbow throws the faster ones), a spear by what it does in the hand
+  const float damage = o.item == Survival::ARROW ? fast * 0.7f : Survival::tool(o.item).damage * 1.3f;
   // it stays in the body: the middle of its length so that the point is inside
   const float length = o.item == Survival::ARROW ? 0.22f : 0.62f;
   const Vec3 middle = add(at, way, -length);
@@ -694,7 +697,9 @@ bool Game::hitBeast(Vec3 from, Vec3 dir, float reach, float damage) {
         beasts::meets(a, from, to, 0.12f, s, z) && s < best)
       best = s, zone = z, hit = &a;
   }
-  if (!hit) return false;
+  Vec3 wall;
+  int what;
+  if (!hit || blocked(from, mix(from, to, best), wall, what)) return false;
   sound.thud = 0.6f * loud();
   jerk(0.06f);
   tell("Hit!", 1.2f);
