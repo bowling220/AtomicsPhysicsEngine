@@ -452,6 +452,9 @@ void main() {
       if (t.kind >= 19) t.size *= t.kind == 21 ? 0.62 : t.kind == 22 ? 0.85 : 1.25;
     } else if (t.h.x > 0.50) return;
   }
+  if (t.kind == 31)  // a bush is wide: it keeps off the walls too
+    for (int i = 0; i < PL.propN.z; i++)
+      if (distance(p, PL.floors[i].xz) < PL.floors[i].w + 0.3 + 0.9 * t.size) return;
   if (!low && !out_ && scorchAt(p).y > 0.5) return;  // burnt
   t.size *= (1.0 - smoothstep(reach * 0.82, reach, far)) * few;
   if (fineGrass(t.kind)) {

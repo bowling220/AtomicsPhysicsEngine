@@ -96,6 +96,10 @@ void Game::sleepAt() {
   s.food = std::max(0.05f, s.food - 0.08f);
   s.drink = std::max(0.05f, s.drink - 0.08f);
   s.lived += 300;
+  for (Sv::Thing& t : s.things) {
+    if (t.shape == Sv::H_HEARTH) t.t = std::max(0.f, t.t - 300);
+    if (t.shape == Sv::H_DRYLINE && t.a == 2) t.t = std::min(DRY_TIME, t.t + 300);
+  }
   for (Sv::Fire& f : s.fires) f.left -= 300;
   s.dark = 1;
   tell("Morning.", 3);
@@ -225,7 +229,7 @@ bool Game::forgeReach(bool doIt, std::string& words) {
     if (doIt) openPage(Settings::POWERPAGE);
   } else if (o.shape == Sv::B_CHEST) {
     words = "E  open the chest";
-    if (doIt) s.openChest = o.key, openPage(Settings::POWERPAGE);
+    if (doIt) s.openChest = o.key, storeName = "chest", openPage(Settings::POWERPAGE);
   } else if (o.shape == Sv::B_BED) {
     words = sunUp(sunAngle) > 0.12f ? "E  make this your bed (sleep when it is dark)" : "E  sleep until morning";
     if (doIt) sleepAt();
@@ -268,7 +272,9 @@ bool Game::forgeReach(bool doIt, std::string& words) {
   } else if (o.shape == Sv::B_FURNACE) {
     Sv::Furnace& f = s.furnaces[o.key];
     const int fuel = s.have[Sv::CHARCOAL] ? Sv::CHARCOAL : s.have[Sv::COAL] ? Sv::COAL : -1;
-    int ore = f.ores ? f.ore : s.have[Sv::IRON] >= 2 ? Sv::IRON : Sv::COPPER_ORE;
+    int ore = f.ores ? f.ore : s.have[Sv::IRON] >= 2 ? Sv::IRON
+                                : s.have[Sv::COPPER_ORE] < 2 && s.have[Sv::SAND] >= 2 ? Sv::SAND
+                                                                                     : Sv::COPPER_ORE;
     const int room = 6 - f.ores, can = std::min(s.have[ore], room) / 2 * 2;
     const bool cold = f.fuel == 0 && f.burn <= 0;
     auto feed = [&] {
@@ -317,14 +323,14 @@ bool Game::forgeReach(bool doIt, std::string& words) {
       if (doIt) feed();
     } else
       words = f.ores >= 2 ? (f.heat < 0.7f ? "The furnace is heating up" : "Smelting, " + pct(f.done))
-                          : "Furnace: two lumps of ore make a bar. It burns charcoal";
+                          : "Furnace: two lumps of ore make a bar, sand makes glass. It burns charcoal";
   }
   return true;
 }
 
 void Game::forgeTick(float dt) {
   Sv& s = *surv;
-  if (!menuOpen) s.openChest = 0;
+  if (!menuOpen) s.openChest = 0, mapOpen = false;
   s.clayIn = std::max(0.f, s.clayIn - dt);
   for (Sv::Fire& f : s.fires)
     if (f.logs && f.left > 0 && (f.cook += dt) >= CHAR_TIME) {
@@ -338,7 +344,7 @@ void Game::forgeTick(float dt) {
     if (f.burn <= 0 && f.fuel > 0 && wanted) f.fuel--, f.burn = 30;
     if (f.burn > 0) f.burn -= dt, f.heat = std::min(1.f, f.heat + dt / 8);
     else f.heat = std::max(0.f, f.heat - dt / 25);
-    const int bar = f.ore == Sv::IRON ? Sv::IRON_BAR : Sv::COPPER;
+    const int bar = Sv::smelted(f.ore);
     if (f.ores >= 2 && f.heat > 0.7f && f.burn > 0 && (!f.outs || f.out == bar) &&
         (f.done += dt / (f.ore == Sv::IRON ? 25.f : 18.f)) >= 1) {
       f.done = 0;
@@ -418,7 +424,8 @@ std::vector<Game::Thing> Game::forgeThings() {
       const Vec3 hearth = add(add(o.at, ahead, 0.42f), { 0, Sv::HEARTH, 0 });
       if (it != s.furnaces.end()) {
         const Sv::Furnace& f = it->second;
-        if (f.outs) out.push_back({ hearth, facing(o.turn), f.out == Sv::IRON_BAR ? Sv::M_IRON_BAR : Sv::M_COPPER_BAR, 0.6f, 3, 0, f.heat });
+        if (f.outs && f.out == Sv::GLASS) out.push_back({ add(hearth, { 0, 0.12f, 0 }), facing(o.turn), Sv::H_GLASS, 0.24f, 3, 0, 0 });
+        else if (f.outs) out.push_back({ hearth, facing(o.turn), f.out == Sv::IRON_BAR ? Sv::M_IRON_BAR : Sv::M_COPPER_BAR, 0.6f, 3, 0, f.heat });
         if (f.heat > 0.05f) out.push_back({ hearth, facing(o.turn), 0, 0, 0, 0, f.heat });  // kind 0: a light only
       }
       if (w.shape >= 0 && w.fire == o.key)
@@ -490,6 +497,7 @@ const char* Game::goalWords() const {
 
 void Game::journalPage() {
   Sv& s = *surv;
+  if (mapOpen) return mapPage();
   if (!s.pages) {
     ui.words("No pages yet. The Hollow Survey left them at their camps, in their ruins and by the ways into the caves.");
     return;

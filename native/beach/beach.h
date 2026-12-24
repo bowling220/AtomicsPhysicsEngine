@@ -89,10 +89,11 @@ struct Beach {
 
   // the survival game (survival.inc): what stands, lies and flies near you, handed over every frame; the cave you are in, copied
   // over when you go in and wherever you dig
-  static constexpr int THINGS = 384;
+  static constexpr int THINGS = 640;
   static constexpr int CAVEX = 192, CAVEY = 96, CAVEZ = 192;  // cells of 25 cm
   vk::Buffer GEAR[FRAMES], CAVE, caveStage[FRAMES];
   VkPipeline gearDraw[5] = {}, caveDraw = nullptr;  // gearDraw: one for every family of formulas (gear_family.glsl)
+  bool indoors = false;  // you are in a house: its walls are drawn before the plants, which they hide
   uint32_t things = 0, thingsHeld = 0, families = 0;  // in GEAR; the first ones are in your hands
   uint32_t only = ~0u;  // for tests: which of the groups of a picture are drawn, 1 trees, 2 things of the survival game
   bool inCave = false;  // then nothing outside it is worked out or drawn

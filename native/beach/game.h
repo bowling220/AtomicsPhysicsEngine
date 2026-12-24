@@ -675,6 +675,7 @@ struct Game {
     Quat q;
     int kind;
     float seed, pose, glow;
+    float size = 1;
   };
 
   std::vector<Shown> gallery;
@@ -728,6 +729,37 @@ struct Game {
   void buildHud(int w, int h);
   void spill(const Survival::Thing& t);  // what a station held comes back to you
   bool eWaits = false;                   // E was pressed and has not acted yet
+
+  // survival_home.inc: the furnishings
+  static constexpr float DRY_TIME = 150, STEW_TIME = 25, REST_TIME = 14;  // seconds
+
+  struct Lamp {
+    int shape;
+    float up, ahead, much;
+  };
+
+  int seat = -1;          // in things: what you sit on
+  bool homeWarm = false;  // a hearth burns near you
+  bool mapOpen = false;   // the journal's page shows the map on the table
+  std::string storeName;  // of the store that is open
+  double mapFor = 0;
+  std::vector<uint8_t> mapWet;
+  Survival::Thing homePlaced(const Survival::Home_& h, bool& fits, const char*& why);
+  float homePose(const Survival::Thing& t) const;
+  float homeGlow(const Survival::Thing& t) const;
+  static const Lamp* lampOf(int shape);
+  const Survival::Thing* hearthOf(const Survival::Thing& pot) const;
+  void homeShown(std::vector<Shown>& out) const;
+  static const char* nameOfPiece(int shape);
+  bool homeUse(bool doIt, std::string& words);
+  bool carveHome(float dt, bool down);
+  void getUp();
+  void sitKeys();
+  void sitDown(float dt);
+  void homeTick(float dt);
+  int homeKinds() const;
+  int openWindows() const;
+  void mapPage();
 
   // survival_beasts.inc: the animals of the land
   std::shared_ptr<Herds> herds;
@@ -797,6 +829,7 @@ struct Game {
 
   int pictureOf(int kind, float seed = 7, float pose = 0, float glow = 0);
   int pictureOfItem(int item);
+  int pictureOfPiece(int shape);
   int pictureOfRecipe(int i);
   void craftPictures();
   void drawPicture(int which, float x, float y, float size, float bright = 1, float alpha = 1, bool grey = false);

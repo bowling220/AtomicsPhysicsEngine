@@ -520,6 +520,7 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
 
   vk->passed(c);
   vk->passing(c, "drawing plants and props");
+  if (indoors) drawGear(c);
   if ((only & 1) && treesNear() && !under && treeCover && treeDraw)
     for (VkPipeline p : { treeCover, treeDraw }) {
       vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
@@ -530,7 +531,7 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, propDraw);
     vkCmdDraw(c, 36, pg.propN[0], 0, 0);
   }
-  drawGear(c);
+  if (!indoors) drawGear(c);
   stamp();
 
   vk->passed(c);

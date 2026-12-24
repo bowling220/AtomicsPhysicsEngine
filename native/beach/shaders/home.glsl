@@ -305,9 +305,9 @@ void hearth(vec3 p, float seed) {
   float up = max(p.y - 1.02, 0.0), half_ = 0.76 - 1.05 * up;
   float y = p.y - 0.10, hole = max(abs(p.x) - 0.42, max(y - 0.56 + 0.35 * p.x * p.x, -y));
   hole = max(hole, -0.20 - p.z);
-  float body = max(max(abs(p.x) - half_, p.y - 1.36), max(-0.33 - p.z, p.z - 0.32 + 0.35 * up));
+  float body = max(max(abs(p.x) - half_, p.y - 1.36), max(-0.33 - p.z, p.z - (p.y > 1.04 ? 0.17 : 0.32)));  // over the mantel it stands back
   if (max(body, -hole) < gearNear)
-    courses(vec3(p.xy, p.z), 0.33 - 0.3 * up, 0.155, 0.30, seed, max(body - 0.012, -hole));
+    courses(vec3(p.xy, p.z), p.y > 1.04 ? 0.18 : 0.33, 0.155, 0.30, seed, max(body - 0.012, -hole));
   // the ends show stones too
   if (abs(p.x) > 0.5 && p.y < 1.04)
     courses(vec3(p.z, p.y, abs(p.x) - 0.60), 0.17, 0.155, 0.27, seed + 3.0, max(abs(p.z) - 0.335, max(p.y - 1.03, -hole)));
@@ -431,10 +431,10 @@ void bunch(vec3 p, vec3 c, float size, float id) {
   vec3 q = (p - c) / size;
   float rr = length(q.xz), y = -q.y;
   if (max(rr - 0.20, max(y - 0.44, -y - 0.05)) * size > gearNear) return;
-  float R = 0.022 + 0.24 * smoothstep(0.05, 0.42, y) * smoothstep(0.50, 0.30, y);
+  float R = 0.022 + 0.115 * smoothstep(0.02, 0.40, y);
   float a = diamond(q.xz);
   float ruff = 0.045 * (n3(vec3(q.x * 26.0, q.y * 9.0, q.z * 26.0) + id * 7.0) - 0.5) + 0.012 * sin(a * 22.0 + id);
-  float d = max((rr - R - ruff * smoothstep(0.0, 0.2, y)) * 0.55, max(y - 0.40 - 0.6 * ruff, -y - 0.045));
+  float d = max((rr - R - ruff * smoothstep(0.0, 0.2, y)) * 0.55, max(y - 0.36 - 1.7 * ruff + 0.45 * rr, -y - 0.045));
   put(d * size * 0.8, MT_HERB, vec3(0.0, 1.0, 0.0), clamp(y / 0.4, 0.0, 1.0), id);
   lash(p, c - vec3(0.0, 0.035 * size, 0.0), vec3(0.0, 1.0, 0.0), 0.030 * size, 0.016 * size);
 }
@@ -707,9 +707,9 @@ void panel(vec3 p, float seed, float pose) {
     d += 0.004 * gearJoint(p.y + 0.29, 0.1933) + 0.002 * (n3(p * vec3(5.0, 34.0, 20.0)) - 0.5);
     // the knife goes over it from the left to the right: a cut is a groove with slanting sides
     float reach = p.x / 0.84 + 0.5 + 0.10 * (n3(vec3(p.xy * 9.0, seed)) - 0.5);
-    float g = pattern(p.xy, what), cut = max(0.0135 - g, 0.0) * step(max(abs(p.x) - 0.405, abs(p.y) - 0.275), 0.0);
+    float g = pattern(p.xy, what), cut = max(0.0175 - g, 0.0) * step(max(abs(p.x) - 0.405, abs(p.y) - 0.275), 0.0);
     float fresh = done >= 1.0 ? 1.0 : smoothstep(0.02, 0.0, reach - done);
-    d += 0.85 * cut * fresh * step(0.0, q.z);
+    d += 0.80 * cut * fresh * step(0.0, q.z);
     buildCut = max(buildCut, smoothstep(0.001, 0.007, cut) * fresh);
   }
   put(d * 0.7, MT_CARVED, vec3(1.0, 0.0, 0.0), 0.0, 0.2 + 0.31 * b);
@@ -753,16 +753,22 @@ void figure(vec3 p, float seed, float pose) {
     d = min(d, egg(p, vec3(0.0, 0.232, 0.074), vec3(0.008, 0.006, 0.006)));
     d = max(d, -egg(m, vec3(0.017, 0.250, 0.050), vec3(0.005, 0.005, 0.006)));
   } else if (what == 2) {  // a trout leaping from a wave
-    vec3 q = p - vec3(0.0, 0.165, 0.0);
-    float bend = 0.045 - 5.0 * q.y * q.y;
-    q.x -= bend;
-    float body = 0.030 * sqrt(max(1.0 - square((q.y - 0.010) / 0.115), 0.0));
-    d = (length(vec2(q.x, q.z * 1.55)) - body) * 0.60;
-    d = max(d, abs(q.y - 0.010) - 0.116);
-    d = min(d, max(max(abs(q.z) - 0.005, abs(q.x) - 0.012 - 0.55 * max(-q.y - 0.070, 0.0)), max(-q.y - 0.125, q.y + 0.070)) * 0.8);
-    d = min(d, max(max(abs(q.z) - 0.004, abs(q.x + 0.030) - 0.020 + 0.5 * abs(q.y)), abs(q.y) - 0.030) * 0.8);
-    d = max(d, -(length(vec3(q.x + 0.004, q.y - 0.098, abs(q.z) - 0.015)) - 0.005));
-    if (d < 0.01) d += 0.0014 * sin(q.y * 330.0) * sin(q.x * 330.0);
+    vec3 q = p - vec3(0.0, 0.185, 0.0);
+    q.x -= 0.035 - 4.2 * q.y * q.y;
+    // the head is up; a deep body, thinnest before the tail
+    float v = clamp((q.y + 0.110) / 0.220, 0.0, 1.0), wide = 0.012 + 0.030 * sqrt(max(1.0 - square((v - 0.60) / 0.47), 0.0)) * smoothstep(-0.10, 0.45, v);
+    d = max(length(vec2(q.x, q.z * 1.7)) - wide, abs(q.y) - 0.108) * 0.58;
+    d = melt(d, egg(q, vec3(0.002, 0.092, 0.0), vec3(0.022, 0.030, 0.016)), 0.014);
+    // the tail, a fin on the back, two below
+    d = min(d, max(max(abs(q.z) - 0.005, abs(q.x) - 0.010 - 0.75 * max(-q.y - 0.092, 0.0)), max(-q.y - 0.140 + 0.35 * abs(q.x), q.y + 0.090)) * 0.7);
+    d = min(d, max(max(abs(q.z) - 0.0045, -q.x - 0.066 + 0.7 * abs(q.y - 0.012)), max(q.x, abs(q.y - 0.012) - 0.034)) * 0.7);
+    d = min(d, max(max(abs(q.z) - 0.0045, q.x - 0.055 + 0.9 * abs(q.y + 0.036)), max(-q.x, abs(q.y + 0.036) - 0.020)) * 0.7);
+    vec3 e_ = vec3(q.x + 0.004, q.y - 0.096, abs(q.z) - 0.0145);
+    d = max(d, -(abs(length(e_) - 0.0065) - 0.0013));
+    if (d < 0.01) {  // the edge of the gill, fine scales
+      d += 0.0022 * smoothstep(0.0028, 0.0, abs(length(vec2(q.x, q.y - 0.094)) - 0.034)) * step(q.y, 0.090);
+      if (q.y < 0.056 && q.y > -0.085) d += 0.0007 * sin((q.y + q.x) * 560.0) * sin((q.y - q.x) * 560.0);
+    }
     float a = diamond(p.xz);
     float wave = p.y - 0.052 - 0.016 * sin(a * 6.2832 + length(p.xz) * 40.0) - 0.022 * smoothstep(0.085, 0.03, length(p.xz));
     d = min(d, max(wave * 0.6, length(p.xz) - 0.082));
@@ -1097,6 +1103,7 @@ bool homeLook(int kind, int made, vec3 p, vec3 w, vec3 n, float cloud, float blo
     vec3 old = mix(vec3(0.105, 0.066, 0.036), vec3(0.235, 0.155, 0.085), 0.6 * line + 0.4 * wide);
     vec3 pale = mix(vec3(0.33, 0.225, 0.125), vec3(0.48, 0.35, 0.205), 0.55 * line + 0.45 * wide);
     float cut = clamp(buildCut, 0.0, 1.0);
+    if (kind == HK_PANEL) old *= 0.62, pale *= 1.25;  // rubbed with oil before the knife, so that a cut stands out
     g.alb = mix(old, pale, cut) * (0.84 + 0.32 * cloud);
     g.alb *= 1.0 - 0.45 * smoothstep(0.72, 0.80, n3((w - axis * dot(w, axis) * 0.8) * 11.0));
     g.rough = mix(0.62, 0.74, cut);

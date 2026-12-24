@@ -13,6 +13,16 @@ void Game::control(float dt) {
   }
   // the survival game has its own use for most keys; the sandbox does not get to see them
   Input mine;
+
+  // the buttons are taken from it for this frame only: the window tells of a button when it goes down, not that it is held
+  struct Held {
+    bool on = false, left = false, right = false;
+
+    ~Held() {
+      if (on && !menuOpen && (in.look || testing)) in.left = left, in.right = right;
+    }
+  } keep;
+
   if (surv && !menuOpen) {
     mine = in;
     const bool bare = surv->hand < 0 && surv->building < 0 && surv->making < 0 && !surv->inCave;
@@ -23,6 +33,7 @@ void Game::control(float dt) {
       }
     in.hit[VK_DELETE] = in.hit[VK_MENU] = in.use = false;
     in.wheel = bare && clickHold ? in.wheel : 0;
+    keep = { !bare, in.left, in.right };
     if (!bare) in.left = in.right = false;
     else in.right = in.right && clickHold;  // bare hands: LMB takes up earth or water, RMB throws it
   }
@@ -241,9 +252,10 @@ void Game::control(float dt) {
     standingOn = on;
     float target = fly ? gr[0] + 0.15f : low ? ground + 0.60f : std::max(ground + 1.60f, gr[1] + 0.12f);
     if (fly) eye.y = std::max(eye.y, target);
-    else eye.y += (target - eye.y) * (1.0f - std::exp(-dt * (low ? 12.0f : 9.0f)));
+    else if (seat < 0) eye.y += (target - eye.y) * (1.0f - std::exp(-dt * (low ? 12.0f : 9.0f)));
   }
-  stride += fly || airborne ? 0 : std::min(n, 1.0f) * sp * dt;
+  if (surv) sitDown(dt);
+  stride += fly || airborne || seat >= 0 ? 0 : std::min(n, 1.0f) * sp * dt;
   stamp = false;
   if (stride > (low ? 0.47f : 0.72f)) {
     stride = 0;

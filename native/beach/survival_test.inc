@@ -510,12 +510,9 @@ std::string testSurvival(void (*pump)()) {
     s.birdIn = 100;
     s.hand = Sv::BOW;
     G.lookAt(G.eye, { b_.p.x, b_.p.y + 0.25f, b_.p.z });
-    in.left = true;
-    for (int i = 0; i < 70; i++) {
-      in.left = true;
-      run(1);
-    }
-    in.left = true;
+    in.left = true;  // once, as the window tells it: a button that is held stays held
+    run(70);
+    say("a held button draws the bow", s.draw > 0.95f);
     pic(L"p3_bow");
     note("  the bird: %.1f m away, does %d, %d solids, %d trunks\n",
          std::hypot(s.birds[0].p.x - G.eye.x, s.birds[0].p.z - G.eye.z), (int)s.birds[0].does, (int)G.solids.size(),
@@ -2129,6 +2126,414 @@ std::string testSurvival(void (*pump)()) {
     return log;
   }
 
+  if (wcsstr(GetCommandLineW(), L" home")) {
+    // a room of 9 x 6 m, furnished with one of everything through the keys and the mouse, then used, saved and taken apart
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    using P = Sv::Piece;
+    run(60);
+    auto stock = [&] {
+      for (int i = 0; i < Sv::ITEMS; i++)
+        if (!Sv::held(i)) s.have[i] = 300;
+    };
+    stock();
+    auto tap = [&](int k) {
+      in.hit[k] = true;
+      run(1);
+      run(1);
+    };
+    auto recipe = [](int makes) {
+      for (int i = 0; i < Sv::RECIPES; i++)
+        if (Sv::BOOK[i].makes == makes) return i;
+      return -1;
+    };
+    // flat open ground
+    const D3 h0 = G.home[1], e = std::fabs(h0.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 }, x0 = planet::unit(e - h0 * planet::dot(e, h0)),
+             z0 = planet::cross(x0, h0);
+    auto off = [&](D3 n, double a, double b) { return planet::unit(n + x0 * (a / planet::R) + z0 * (b / planet::R)); };
+    D3 site = h0;
+    double best = 1e9;
+    for (double r = 20; r < 500; r += 8)
+      for (int k = 0; k < 24; k++) {
+        const D3 n = off(h0, r * std::cos(k * 0.2618), r * std::sin(k * 0.2618));
+        const double y = planet::height(n, true);
+        if (y < 2 || y > 40 || planet::swamp(n, 99) > 0.2) continue;
+        double rough = 0;
+        for (int a = -2; a <= 2; a++)
+          for (int b = -2; b <= 2; b++) rough = std::max(rough, std::fabs(planet::height(off(n, 3 * a, 3 * b), true) - y));
+        const double v = rough + planet::Wood::density(n, y);
+        if (v < best) best = v, site = n;
+      }
+    G.placeOn(site, x0, 1.7);
+    G.sunAngle = 0.62f;
+    set_.v[Settings::WEATHER] = 1;
+    run(50);
+    Sv::House h;
+    h.n = site;
+    h.y = (float)planet::height(site) + 0.35f;
+    s.houses.push_back(h);
+    const int house = (int)s.houses.size() - 1;
+    auto raise = [&](int shape, int i, int j, int k, int side) { s.pieces.push_back({ house, shape, i, j, k, side }); };
+    for (int i = 0; i < 3; i++)
+      for (int j = 0; j < 2; j++) raise(Sv::B_FOUNDATION, i, j, 0, 0), raise(Sv::B_PLANKFLOOR, i, j, 1, 0);
+    raise(Sv::B_PLANKWINDOW, 0, -1, 0, 0);
+    raise(Sv::B_PLANKDOOR, 1, -1, 0, 0);
+    raise(Sv::B_PLANKWINDOW, 2, -1, 0, 0);
+    for (int i = 0; i < 3; i++) raise(i == 2 ? Sv::B_STONEWALL : Sv::B_PLANKWALL, i, 1, 0, 0);
+    raise(Sv::B_PLANKWALL, -1, 0, 0, 1);
+    raise(Sv::B_PLANKWALL, -1, 1, 0, 1);
+    raise(Sv::B_PLANKWINDOW, 2, 0, 0, 1);
+    raise(Sv::B_STONEWALL, 2, 1, 0, 1);
+    run(5);
+    const P first = s.pieces[s.pieces.size() - 22];
+    auto W_ = [&](float u, float y, float v) {
+      Vec3 o;
+      float turn;
+      G.pieceAt(s.houses[house], first, o, turn);
+      return fromAxes(o, turn, u, y, v);
+    };
+    auto stand = [&](float u, float v) {
+      if (G.seat >= 0) G.getUp();
+      const Vec3 p = W_(u, 0.2f, v);
+      G.eye = { p.x, p.y + 1.6f, p.z };
+      G.vel = {};
+      G.airborne = false;
+      run(3);
+    };
+    auto look = [&](float u, float v, Vec3 to) {
+      stand(u, v);
+      G.lookAt(G.eye, to);
+      run(3);
+    };
+    auto count = [&](int shape) {
+      int n = 0;
+      for (auto& t : s.things) n += t.shape == shape;
+      for (auto& p : s.pieces) n += p.shape == shape;
+      return n;
+    };
+    int missed = 0;
+    // choose it in the crafting list, stand, look, press
+    auto put = [&](int shape, float u, float v, Vec3 to, int turns = 0) {
+      stand(u, v);
+      G.setMenu(false);
+      s.hand = -1;
+      if (const int r = recipe(Sv::PIECE + shape); r >= 0) G.craft(r);
+      else G.buildPick(shape);
+      const bool chosen = s.building >= 0 && PIECES[s.building].shape == shape;
+      G.lookAt(G.eye, to);
+      run(2);
+      for (int i = 0; i < turns; i++) tap('R');
+      run(1);
+      const int n = count(shape);
+      in.left = true;
+      run(1);
+      in.left = false;
+      run(2);
+      const bool ok = count(shape) == n + 1;
+      if (!ok) note("  not built (%s, chosen %d): %s / %s\n", Game::nameOfPiece(shape), chosen, G.ghostWhy.c_str(), G.told), missed++;
+      if (s.building >= 0) tap('B');
+      return ok;
+    };
+    auto thing = [&](int shape) -> Sv::Thing* {
+      for (auto& t : s.things)
+        if (t.shape == shape) return &t;
+      return nullptr;
+    };
+    auto at = [&](int shape, float up) {
+      Vec3 c{};
+      float turn = 0;
+      if (Sv::Thing* t = thing(shape)) G.thingAt(*t, c, turn);
+      c.y += up;
+      return c;
+    };
+    say("every furnishing has a recipe", [&] {
+      for (const Sv::Home_& k : Sv::HOMES)
+        if (recipe(Sv::PIECE + k.shape) < 0) return false;
+      return true;
+    }());
+
+    look(2.0f, -0.6f, W_(6.4f, 1.1f, 3.6f));
+    run(30);
+    speed("the empty room");
+    note("  shelter %.2f\n", G.shelterHere());
+    passes();
+    // the floor first
+    put(Sv::H_MAT, 3, 0.6f, W_(3, 0.2f, 2.5f));
+    put(Sv::H_HIDERUG, 5.2f, 0.4f, W_(5.6f, 0.2f, 1.9f));
+    put(Sv::H_HEARTH, 4.7f, 3, W_(6.98f, 0.2f, 3));
+    put(Sv::H_CHIMNEY, 5, 2.6f, W_(6.8f, 0.2f, 3));
+    put(Sv::H_CHIMNEY, 5, 2.6f, W_(6.8f, 0.2f, 3));
+    put(Sv::H_COOKPOT, 5, 3, W_(6.8f, 0.3f, 3));
+    put(Sv::B_TABLE, 3, 0.8f, W_(3, 0.2f, 2.9f));
+    put(Sv::H_CHAIR, 4.4f, 1.2f, W_(3.2f, 0.2f, 2.0f));
+    put(Sv::H_BENCH, 4.5f, 3.75f, W_(3, 0.2f, 3.75f), 6);
+    put(Sv::H_PLANKBED, -0.4f, 0.8f, W_(-0.7f, 0.2f, 3.3f));
+    put(Sv::H_DESK, 0.6f, 0.4f, W_(-1.05f, 0.2f, 0.4f));
+    put(Sv::H_MAPTABLE, 5.0f, 1.5f, W_(5.6f, 0.2f, -0.6f));
+    put(Sv::H_BARREL, 5.8f, 4.1f, W_(6.95f, 0.2f, 4.1f));
+    put(Sv::H_CRATE, 5, 2.2f, W_(4.9f, 0.2f, 4.1f));
+    put(Sv::H_SACK, 5.6f, 2.4f, W_(5.55f, 0.2f, 4.1f));
+    put(Sv::H_BASKET, 5.4f, 1.5f, W_(6.95f, 0.2f, 1.75f));
+    put(Sv::S_DRUM, 6.8f, 0.6f, W_(7.05f, 0.2f, -1.05f));
+    put(Sv::S_CRATE, 0.4f, 1.0f, W_(0.6f, 0.2f, -0.95f));
+    put(Sv::H_POT, 0.4f, 1.0f, W_(-1.1f, 0.2f, -1.05f));
+    put(Sv::H_SURVEYLAMP, 5.2f, 1.2f, W_(7.0f, 0.2f, 0.6f));
+    say("what stands on the floor", missed == 0);
+    missed = 0;
+    put(Sv::H_SHELF, 3.3f, 2.2f, W_(3.0f, 1.75f, 4.4f));
+    put(Sv::H_TOOLRACK, 4.6f, 2.2f, W_(5.2f, 1.75f, 4.3f));
+    put(Sv::H_PANEL, 0.6f, 2.0f, W_(-1.4f, 1.75f, 2.3f));
+    put(Sv::H_CANVAS, 0.8f, 2.6f, W_(0.4f, 1.85f, 4.4f));
+    put(Sv::H_BUNDLE, 5.4f, 2.4f, W_(6.6f, 1.95f, 4.3f));
+    put(Sv::H_DRYLINE, 1.0f, 0.4f, W_(-1.4f, 2.2f, 0.4f));
+    say("what hangs on a wall", missed == 0);
+    missed = 0;
+    put(Sv::H_SHUTTERS, 0, 0.6f, W_(0, 1.5f, -1.5f));
+    put(Sv::H_GLASS, 6, 0.8f, W_(6, 1.5f, -1.5f));
+    put(Sv::H_GLASS, 6, 0.4f, W_(7.5f, 1.5f, 0));
+    say("glass and shutters in the windows", missed == 0);
+    missed = 0;
+    put(Sv::H_JUG, 3, 1.9f, W_(3.0f, 0.97f, 2.95f));
+    put(Sv::H_BOWL, 3, 1.9f, W_(2.6f, 0.97f, 2.8f));
+    put(Sv::H_CUPS, 3, 1.9f, W_(3.4f, 0.97f, 2.75f));
+    put(Sv::H_CANDLE, 3, 1.9f, W_(3.45f, 0.97f, 3.1f));
+    put(Sv::H_FLOWERS, 5.6f, 0.9f, W_(5.1f, 1.0f, -0.5f));
+    put(Sv::H_FIGURE, 5.4f, 3, W_(6.72f, 1.27f, 3.3f));
+    say("small things on the tables and the mantel", missed == 0);
+    missed = 0;
+    put(Sv::H_BEAM, 3, 1.6f, W_(3, 2.0f, 4.4f));
+    put(Sv::H_BEAM, 6, 1.6f, W_(6, 2.0f, 4.4f));
+    put(Sv::H_HANGLAMP, 3, 2.0f, W_(3, 2.55f, 2.9f));
+    put(Sv::H_HANGLAMP, 0.6f, 0.6f, W_(0, 2.7f, 0.2f));
+    put(Sv::H_CURTAIN, 2.4f, 2.6f, W_(1.5f, 1.2f, 3));
+    say("beams, lanterns and the curtain", missed == 0);
+    if (wcsstr(GetCommandLineW(), L" quick")) {  // only what a furnished room costs
+      look(2.0f, -0.6f, W_(6.4f, 1.1f, 3.6f));
+      run(30);
+      speed("furnished, by day");
+      passes();
+      return log;
+    }
+    say("no two in one place", [&] {
+      put(Sv::H_JUG, 3, 1.9f, W_(3.0f, 0.97f, 2.95f));
+      put(Sv::H_SHELF, 3.3f, 2.2f, W_(3.0f, 1.75f, 4.4f));
+      put(Sv::H_GLASS, 6, 0.8f, W_(6, 1.5f, -1.5f));
+      put(Sv::H_CHAIR, 3, 0.8f, W_(3, 0.2f, 2.9f));
+      return missed == 4;
+    }());
+
+    // used, each with E
+    auto use = [&](int shape, float up, float u, float v) {
+      look(u, v, at(shape, up));
+      const std::string was = G.prompt;
+      tap('E');
+      return was;
+    };
+    note("  chair: %s\n", use(Sv::H_CHAIR, 0.45f, 4.5f, 1.2f).c_str());
+    run(40);
+    note("  seat %d, eye %.2f over it\n", G.seat, G.eye.y - at(Sv::H_CHAIR, 0).y);
+    say("you sit down", G.seat >= 0 && std::fabs(G.eye.y - at(Sv::H_CHAIR, 0).y - 1.18f) < 0.1f);
+    in.key['W'] = true;
+    run(3);
+    in.key['W'] = false;
+    run(30);
+    say("and a step gets you up", G.seat < 0 && std::fabs(G.eye.y - W_(0, 1.8f, 0).y) < 0.15f);
+    s.have[Sv::MEAT] = 9;
+    note("  hearth: %s\n", use(Sv::H_HEARTH, 0.25f, 5.4f, 3).c_str());
+    for (int i = 0; i < 3; i++) tap('E');
+    Sv::Thing* hearth = thing(Sv::H_HEARTH);
+    say("the hearth burns", hearth && hearth->t > 200);
+    note("  pot: %s\n", use(Sv::H_COOKPOT, 0.2f, 5.4f, 3).c_str());
+    Sv::Thing* pot = thing(Sv::H_COOKPOT);
+    say("meat and herbs go into the pot", pot && pot->a == 2 && s.have[Sv::MEAT] <= 7);
+    s.have[Sv::MEAT] = 6;
+    if (pot) pot->t = Game::STEW_TIME - 1;
+    run(90);
+    s.food = 0.3f;
+    note("  pot: %s\n", use(Sv::H_COOKPOT, 0.2f, 5.4f, 3).c_str());
+    say("and stew comes out", pot && pot->b == 4 && s.food > 0.65f);
+    note("  line: %s\n", use(Sv::H_DRYLINE, -0.2f, 0.6f, 0.4f).c_str());
+    Sv::Thing* line = thing(Sv::H_DRYLINE);
+    const bool hung = line && line->a == 2 && line->b == 6;
+    if (line) line->t = Game::DRY_TIME - 0.5f;
+    run(50);
+    const int jerky = s.have[Sv::JERKY];
+    note("  line: %s\n", use(Sv::H_DRYLINE, -0.2f, 0.6f, 0.4f).c_str());
+    say("meat dries on the line", hung && s.have[Sv::JERKY] == jerky + 6);
+    if (line) line->a = 1, line->b = 5;
+    s.have[Sv::HAMMER] = s.have[Sv::KNIFE] = s.have[Sv::IRON_AXE] = s.have[Sv::IRON_PICK] = 1;
+    for (int tool : { Sv::HAMMER, Sv::IRON_AXE, Sv::IRON_PICK }) {
+      look(4.9f, 2.6f, at(Sv::H_TOOLRACK, 0));
+      s.hand = tool;
+      run(2);
+      note("  rack: %s\n", G.prompt.c_str());
+      tap('E');
+    }
+    Sv::Thing* rack = thing(Sv::H_TOOLRACK);
+    say("tools hang on the rack", rack && !s.have[Sv::HAMMER] && !s.have[Sv::IRON_AXE] && !s.have[Sv::IRON_PICK]);
+    // stores: opened with E; something of each into them
+    int opened = 0;
+    auto fill = [&](int shape, float up, float u, float v, std::initializer_list<int> what) {
+      const std::string w = use(shape, up, u, v);
+      if (!s.openChest || !menuOpen) note("  %s does not open: %s\n", Game::nameOfPiece(shape), w.c_str());
+      else {
+        opened++;
+        for (int i : what) s.chests[s.openChest][i] += 12;
+        run(3);
+        if (shape == Sv::H_CRATE) pic(L"h1_store");
+      }
+      G.setMenu(false);
+      run(2);
+    };
+    fill(Sv::H_SHELF, 0.05f, 3.2f, 2.2f, { Sv::LOG, Sv::COPPER, Sv::CRYSTAL, Sv::HERBS });
+    fill(Sv::H_CRATE, 0.3f, 4.9f, 2.6f, { Sv::STONE, Sv::STICK });
+    fill(Sv::H_BARREL, 0.7f, 5.9f, 4.0f, { Sv::COAL });
+    fill(Sv::H_SACK, 0.35f, 5.5f, 2.7f, { Sv::CLAY });
+    fill(Sv::H_BASKET, 0.2f, 5.7f, 1.6f, { Sv::FIBRE });
+    fill(Sv::S_DRUM, 0.6f, 6.6f, 0.4f, { Sv::SCRAP });
+    fill(Sv::S_CRATE, 0.5f, 0.6f, 0.6f, { Sv::PLANK });
+    say("seven stores open", opened == 7);
+    // carving
+    s.hand = -1;
+    look(0.2f, 2.3f, at(Sv::H_PANEL, 0));
+    tap('E');
+    tap('E');
+    Sv::Thing* panel = thing(Sv::H_PANEL);
+    say("E changes the pattern of a panel", panel && panel->a == 2);
+    if (panel) panel->a = 0;
+    s.hand = Sv::KNIFE;
+    s.have[Sv::KNIFE] = 1;
+    run(3);
+    in.left = true;
+    run(420);
+    note("  panel after 7 s: %.2f; %s; %d chips\n", panel ? panel->how : -1, G.prompt.c_str(), (int)s.chips.size());
+    pic(L"h2_carving");
+    run(480);
+    in.left = false;
+    run(5);
+    say("the knife carves it", panel && panel->how >= 0.99f);
+    if (Sv::Thing* f = thing(Sv::H_FIGURE)) f->a = 1, f->how = 0.99f;
+    s.hand = -1;
+    // shutters, lamps, the curtain
+    note("  shutters: %s\n", use(Sv::H_SHUTTERS, 0, 0, 0.4f).c_str());
+    run(60);
+    Sv::Thing* sh = thing(Sv::H_SHUTTERS);
+    say("the shutters move", sh && sh->how == 1 && sh->eased > 0.95f);
+    note("  lamp: %s\n", use(Sv::H_HANGLAMP, -0.45f, 3, 1.9f).c_str());
+    const bool out_ = thing(Sv::H_HANGLAMP) && thing(Sv::H_HANGLAMP)->how == 0;
+    tap('E');
+    say("a lantern goes out and is lit again", out_ && thing(Sv::H_HANGLAMP)->how == 1);
+    look(2.6f, 2.6f, W_(1.5f, 1.2f, 2.6f));
+    note("  curtain: %s\n", G.prompt.c_str());
+    tap('E');
+    say("the curtain is drawn", [&] {
+      for (auto& p : s.pieces)
+        if (p.shape == Sv::H_CURTAIN) return p.open;
+      return false;
+    }());
+
+    // pictures by day, then by night
+    auto view = [&](float u, float v, Vec3 to, const wchar_t* name) {
+      look(u, v, to);
+      run(14);
+      pic(name);
+    };
+    view(2.0f, -0.6f, W_(6.4f, 1.1f, 3.6f), L"h3_room");
+    view(6.6f, 3.6f, W_(0, 1.0f, 0.4f), L"h4_room");
+    view(4.6f, 1.0f, W_(4.4f, 1.3f, 4.5f), L"h5_wall");
+    speed("furnished, by day");
+    passes();
+    G.sunAngle = -0.7f;
+    run(40);
+    view(2.0f, -0.6f, W_(6.4f, 1.1f, 3.6f), L"h6_night");
+    view(5.6f, 2.0f, W_(7.0f, 0.9f, 3.1f), L"h7_hearth");
+    view(2.4f, 0.4f, W_(-1.0f, 1.1f, 2.6f), L"h8_bed");
+    speed("in the furnished room at night");
+    // rest
+    use(Sv::H_CHAIR, 0.45f, 4.5f, 1.2f);
+    run(60 * 16);
+    note("  after 16 s by the fire: rested %.0f, kinds %d, shelter %.2f, warm %d; %s\n", s.rested, G.homeKinds(), G.shelterHere(), G.homeWarm, G.told);
+    say("rested by your own fire", s.rested > 600);
+    pic(L"h9_rest");
+    G.sunAngle = 0.62f;
+    note("  desk: %s\n", use(Sv::H_DESK, 0.75f, 0.5f, 0.4f).c_str());
+    say("the desk opens the journal", menuOpen && !G.mapOpen);
+    G.setMenu(false);
+    run(2);
+    note("  map: %s\n", use(Sv::H_MAPTABLE, 0.8f, 5.8f, 1.0f).c_str());
+    run(4);
+    say("the table shows the map", menuOpen && G.mapOpen);
+    pic(L"hm_map");
+    G.setMenu(false);
+    run(2);
+    {
+      const Vec3 p = W_(-4.5f, 0, -8);
+      G.eye = { p.x, G.groundAt(p.x, p.z) + 1.9f, p.z };
+      run(8);
+      G.lookAt(G.eye, W_(3.5f, 1.9f, 1));
+      run(40);
+      pic(L"hs_outside");
+    }
+
+    // saved and read again
+    const std::wstring file = docs + L"\\survival_test.txt";
+    s.save(file);
+    Survival again;
+    bool same = again.load(file) && again.things.size() == s.things.size() && again.pieces.size() == s.pieces.size() &&
+                std::fabs(again.rested - s.rested) < 1 && again.chests == s.chests;
+    for (size_t i = 0; same && i < s.things.size(); i++) {
+      const Sv::Thing &a = s.things[i], &b = again.things[i];
+      same = a.shape == b.shape && a.a == b.a && a.b == b.b && std::fabs(a.how - b.how) < 0.01f && std::fabs(a.t - b.t) < 0.6f &&
+             std::equal(a.hold, a.hold + 4, b.hold);
+      if (!same) note("  differs: %s\n", Game::nameOfPiece(a.shape));
+    }
+    say("the house is saved and read", same);
+    DeleteFileW(file.c_str());
+
+    // the hammer: what stood on a table comes along, what hung on a wall falls with it
+    auto down = [&](Vec3 to, float u, float v) {
+      s.have[Sv::HAMMER] = 1;
+      look(u, v, to);
+      s.hand = Sv::HAMMER;
+      run(2);
+      in.key['E'] = true;
+      in.left = true;
+      run(1);
+      in.left = false;
+      in.key['E'] = false;
+      run(150);
+    };
+    down(W_(2.42f, 0.95f, 3.0f), 1.9f, 1.2f);
+    note("  left: tables %d, jugs %d, cups %d, candles %d\n", count(Sv::B_TABLE), count(Sv::H_JUG), count(Sv::H_CUPS), count(Sv::H_CANDLE));
+    say("what stood on the table comes down with it", !count(Sv::B_TABLE) && !count(Sv::H_JUG) && !count(Sv::H_CUPS));
+    const int axes = s.have[Sv::IRON_AXE];
+    down(W_(5.9f, 2.3f, 4.4f), 5.9f, 2.2f);
+    note("  left: racks %d, bundles %d, axes %+d\n", count(Sv::H_TOOLRACK), count(Sv::H_BUNDLE), s.have[Sv::IRON_AXE] - axes);
+    say("what hung on the wall falls with it, and the tools are yours again",
+        !count(Sv::H_TOOLRACK) && !count(Sv::H_BUNDLE) && s.have[Sv::IRON_AXE] == axes + 1);
+    say("the rest still stands", count(Sv::H_HEARTH) == 1 && count(Sv::H_CHIMNEY) == 2 && count(Sv::H_SHELF) == 1 && count(Sv::H_PANEL) == 1);
+
+    // sand by the sea
+    s.hand = -1;
+    bool dug = false;
+    for (double r = 20; r < 1500 && !dug; r += 25)
+      for (int k = 0; k < 24 && !dug; k++) {
+        const D3 n = off(h0, r * std::cos(k * 0.2618), r * std::sin(k * 0.2618));
+        const double y = planet::height(n, true);
+        if (y < 0.5 || y > 1.6) continue;
+        G.placeOn(n, x0, 1.7);
+        G.pitch = -1.3f;
+        run(12);
+        if (G.footing() != synth::Steps::SAND) continue;
+        const int had = s.have[Sv::SAND];
+        note("  on sand: %s\n", G.prompt.c_str());
+        tap('E');
+        dug = s.have[Sv::SAND] == had + 1;
+        break;
+      }
+    say("sand is dug by the water", dug);
+    return log;
+  }
   if (wcsstr(GetCommandLineW(), L" build")) {
     // shelters, a house on a slope, the hammer and what falls without its support: all through the keys and the mouse
     Survival& s = *G.surv;

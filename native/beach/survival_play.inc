@@ -3,7 +3,6 @@
 
 using Sv = Survival;
 
-static float leng(Vec3 a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
 
 static float dot3(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
@@ -89,7 +88,7 @@ void Game::lookRound() {
     const Sv::Site& q = s.siteAt(f, i, j);
     for (const Sv::Find& p : q.parts) {
       auto t = s.taken.find(p.id);
-      if (t != s.taken.end() && p.shape != Sv::S_CRATE) continue;
+      if (t != s.taken.end() && (p.shape != Sv::S_CRATE || t->second > 1.5e15)) continue;
       put_(p, t != s.taken.end());
     }
   });
@@ -548,6 +547,12 @@ bool Game::reachFor(bool doIt, std::string& words) {
       return true;
     }
   if (!s.inCave && buildUse(doIt, words)) return true;  // doors
+  if (seat >= 0) {
+    words = "Resting. Any step gets you up";
+    if (doIt) getUp();
+    return true;
+  }
+  if (homeUse(doIt, words)) return true;
   if (s.inCave) {
     const float foot = e.y - 1.7f;
     if (s.cave_.water > -1e8f && pitch < -0.25f && foot < s.cave_.water + 0.5f) {
@@ -614,16 +619,16 @@ bool Game::reachFor(bool doIt, std::string& words) {
   for (const Near& o : near_) {
     if (o.far_ > 3.2f) continue;
     const int k = o.f->shape;
-    if (k == Sv::S_WALL || k == Sv::S_RUBBLE || k == Sv::S_DRUM || k == Sv::S_TENT || k == Sv::S_MOUTH || k == Sv::S_FIRE ||
+    if (k == Sv::S_WALL || k == Sv::S_RUBBLE || k == Sv::S_MOUTH || k == Sv::S_FIRE ||
         k == Sv::S_LOG || k == Sv::S_STUMP) {
       if ((k == Sv::S_LOG || k == Sv::S_STUMP) && looksTo(add(o.p, { 0, 0.2f, 0 }), 0.8f))
         words = s.anyAxe() ? "Chop it with the axe" : "An axe would split this";
       continue;
     }
-    const float up = k == Sv::S_REEDS ? 0.7f : k == Sv::S_FERN ? 0.25f : k == Sv::S_CRATE ? 0.45f : 0.08f;
+    const float up = k == Sv::S_REEDS ? 0.7f : k == Sv::S_FERN ? 0.25f : k == Sv::S_CRATE || k == Sv::S_DRUM ? 0.45f : k == Sv::S_TENT ? 0.7f : 0.08f;
     const Vec3 p = add(o.p, { 0, up, 0 });
     if (leng(add(p, e, -1)) > 2.9f) continue;
-    const float l = toLine(p, e, add(e, d, 3.2f));
+    const float l = toLine(p, e, add(e, d, 3.2f)) - (k == Sv::S_TENT ? 0.5f : 0.f);
     if (l < most) {
       most = l;
       best = &o;
@@ -647,10 +652,29 @@ bool Game::reachFor(bool doIt, std::string& words) {
         if (doIt && !(f.shape == Sv::S_ROCK && f.size > 1.5f)) {
           gain(y.item, f.shape == Sv::S_REEDS && s.have[Sv::KNIFE] ? 4 : y.n);
           s.taken[f.id] = s.lived;
+          if (f.shape == Sv::S_FERN && Sv::rnd(f.id, 77) < 0.4) gain(Sv::HERBS, 1);  // they grow in the same shade
           (y.item == Sv::FIBRE ? sound.creak : sound.thud) = 0.25f * loud();
         }
         return true;
       }
+    // what the Survey left is good for the house
+    if (f.shape == Sv::S_DRUM || f.shape == Sv::S_TENT || f.shape == Sv::S_CRATE && best->gone) {
+      const bool tent = f.shape == Sv::S_TENT;
+      words = f.shape == Sv::S_DRUM ? "E  take the drum apart for scrap metal"
+              : !tent               ? "E  break up the empty crate"
+              : s.knife()           ? "E  cut the canvas loose"
+                                    : "A knife would cut this canvas loose";
+      if (doIt && (!tent || s.knife())) {
+        s.taken[f.id] = 2e15;
+        if (tent) gain(Sv::CANVAS, 2);
+        else {
+          if (f.shape == Sv::S_CRATE) gain(Sv::PLANK, 3);
+          gain(Sv::SCRAP, f.shape == Sv::S_DRUM ? 2 : 1);
+        }
+        (tent ? sound.creak : sound.thud) = 0.6f * loud();
+      }
+      return true;
+    }
     if (f.shape == Sv::S_CRATE || f.shape == Sv::S_PACK) {
       words = best->gone ? "Empty" : f.shape == Sv::S_CRATE ? "E  open the crate" : "E  search the pack";
       if (doIt && !best->gone) {
@@ -689,6 +713,15 @@ bool Game::reachFor(bool doIt, std::string& words) {
         }
         return true;
       }
+      if (h > -0.3 && h < 4 && footing() == synth::Steps::SAND) {
+        words = "E  dig sand";
+        if (doIt && s.clayIn <= 0) {
+          s.clayIn = 0.6f;
+          gain(Sv::SAND, 1);
+          sound.thud = 0.2f * loud();
+        }
+        return true;
+      }
       break;
     }
   }
@@ -720,6 +753,7 @@ void Game::craft(int i) {
          2.5f);
     return;
   }
+  if (r.makes >= Sv::PIECE) return buildPick(r.makes - Sv::PIECE);
   if (r.makes >= Sv::FIREPLACE) {
     static constexpr int SHAPES[5] = { Sv::S_FIRE, Sv::S_FLOOR, Sv::S_LOGWALL, Sv::S_DOOR, Sv::S_ROOF };
     buildPick(SHAPES[r.makes - Sv::FIREPLACE]);
@@ -777,8 +811,9 @@ void Game::survive(float dt, const Input& mine) {
   s.dark = std::max(0.f, s.dark - 1.6f * dt);
   // needs: food lasts 25 minutes, water 15
   const bool runs = in.key[VK_SHIFT] && std::hypot(vel.x, vel.z) > 3;
-  s.food = std::max(0.f, s.food - dt / 1500 * (runs ? 1.8f : 1));
-  s.drink = std::max(0.f, s.drink - dt / 900 * (runs ? 1.8f : 1));
+  const float slow = s.rested > 0 ? 0.6f : 1.f;  // rested by your own fire
+  s.food = std::max(0.f, s.food - dt / 1500 * (runs ? 1.8f : 1) * slow);
+  s.drink = std::max(0.f, s.drink - dt / 900 * (runs ? 1.8f : 1) * slow);
   if (s.food <= 0 || s.drink <= 0) {
     if ((s.health -= dt / 120) <= 0) hurt(0.01f, s.food <= 0 ? "You starved" : "You died of thirst");
   } else if (s.food > 0.3f && s.drink > 0.3f) s.health = std::min(1.f, s.health + dt / 150);
@@ -830,6 +865,7 @@ void Game::survive(float dt, const Input& mine) {
     gain(Sv::ROAST, 1);
   }
   s.swing = std::max(0.f, s.swing - dt / Sv::tool(s.hand).time);
+  homeTick(dt);
   buildTick(dt);
   craftTick(dt);
   if (menuOpen || editing) return;
@@ -870,6 +906,10 @@ void Game::survive(float dt, const Input& mine) {
       s.have[Sv::ROAST]--;
       s.food = std::min(1.f, s.food + 0.35f);
       tell("That was good.", 1.5f);
+    } else if (s.have[Sv::JERKY]) {
+      s.have[Sv::JERKY]--;
+      s.food = std::min(1.f, s.food + 0.28f);
+      tell("Tough and salty.", 1.5f);
     } else if (s.have[Sv::MEAT]) {
       s.have[Sv::MEAT]--;
       s.food = std::min(1.f, s.food + 0.12f);
@@ -927,7 +967,8 @@ void Game::survive(float dt, const Input& mine) {
 
   // ---- the tool in your hand
   const bool cross_ = s.hand == Sv::CROSSBOW;
-  if (s.hand == Sv::HAMMER && hammerWork(mine, press)) {
+  if (carveHome(dt, L)) {
+  } else if (s.hand == Sv::HAMMER && hammerWork(mine, press)) {
   } else if (s.hand == Sv::BOW || cross_) {
     if (L && s.have[Sv::ARROW] > 0) {
       if (s.draw <= 0) sound.creak = (cross_ ? 0.5f : 0.25f) * loud();
@@ -1089,16 +1130,31 @@ void Game::stage(Globals& g) {
         put_(f.p, upright(f.dead ? Vec3{ 1, 0.1f, 0 } : Vec3{ 0, 1, 0 }, { std::sin(f.yaw), 0, std::cos(f.yaw) }), f.shape, 1,
              f.seed, f.dead ? 0.f : 0.6f * std::sin(f.beat));
     if (s.cast) put_(s.bob, upright({ 0, 0, 1 }, { 0, 1, 0 }), Sv::S_FEATHER, 1.2f, 3);
-    for (const Shown& o : buildShown())
+    const std::vector<Shown> built = buildShown();
+    for (const Shown& o : built)
       if (leng(add(o.p, e, -1)) < 160 && seen(add(o.p, { 0, 1, 0 }), 2.4f)) {
-        put_(o.p, o.q, o.kind, 1, o.seed, o.pose, o.glow);
-        if (o.kind == Sv::B_WALLTORCH && o.glow > 0 && leng(add(o.p, e, -1)) < 40)
-          light(add(add(o.p, { 0, 1.95f, 0 }), o.q.turn({ 0, 0, 1 }), 0.3f), 1);
+        put_(o.p, o.q, o.kind, o.size, o.seed, o.pose, o.glow);
       }
-    for (const Sv::Fire& f : s.fires) {
-      const Vec3 p = localOf(f.n, f.y);
-      if (leng(add(p, e, -1)) < 60 && f.left > 0) light(add(p, { 0, 0.5f, 0 }), 1.6f);
+    // the nearest eight lights, whether their flame is in the picture or behind you
+    struct Burns {
+      Vec3 p;
+      float much, far_;
+    };
+
+    std::vector<Burns> all;
+    auto burns = [&](Vec3 p, float much, float till) {
+      if (const float l = leng(add(p, e, -1)); l < till) all.push_back({ p, much, l });
+    };
+    for (const Shown& o : built) {
+      if (o.glow <= 0) continue;
+      const Vec3 z = o.q.turn({ 0, 0, 1 });
+      if (const Lamp* l = lampOf(o.kind)) burns(add(add(o.p, { 0, l->up, 0 }), z, l->ahead), l->much, 40);
+      if (o.kind == Sv::H_HEARTH) burns(add(add(o.p, { 0, 0.40f, 0 }), z, 0.48f), 1.9f * o.glow, 50);
     }
+    for (const Sv::Fire& f : s.fires)
+      if (f.left > 0) burns(add(localOf(f.n, f.y), { 0, 0.5f, 0 }), 1.6f, 60);
+    std::sort(all.begin(), all.end(), [](const Burns& a, const Burns& b) { return a.far_ < b.far_; });
+    for (const Burns& b : all) light(b.p, b.much);
     // small things only near you: farther off they are less than a dot
     for (const Near& o : near_) {
       static constexpr float TILL[] = { 170, 90, 90, 90, 130, 40, 30, 22, 0, 0, 0, 0 };

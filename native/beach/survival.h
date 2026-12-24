@@ -51,10 +51,17 @@ struct Survival {
     IRON_SPEAR,
     CROSSBOW,
     LANTERN,
+    // for the house, and what is dried in it
+    SAND,
+    GLASS,
+    CANVAS,
+    SCRAP,
+    JERKY,
+    HERBS,
     ITEMS
   };
 
-  static bool held(int item) { return item >= KNIFE && item <= ROD || item >= CLUB && item < ITEMS; }
+  static bool held(int item) { return item >= KNIFE && item <= ROD || item >= CLUB && item <= LANTERN; }
 
   static constexpr const char* NAME[ITEMS] = { "Stick",      "Stone",         "Flint",       "Fibre",        "Log",
                                                "Feather",    "Coal",          "Iron ore",      "Crystal",      "Raw meat",
@@ -64,7 +71,8 @@ struct Survival {
                                                "Hide",       "Leather",       "Bone",        "Plank",        "Rope",
                                                "Nails",      "Club",          "Hammer",      "Copper axe",   "Copper pickaxe",
                                                "Iron knife", "Iron axe",      "Iron pickaxe", "Iron sword",  "Iron spear",
-                                               "Crossbow",   "Lantern" };
+                                               "Crossbow",   "Lantern",       "Sand",        "Glass",       "Canvas",
+                                               "Scrap metal", "Dried meat",   "Herbs" };
 
   // the numbers of shaders/gear.glsl and life.glsl
   enum Shape {
@@ -143,6 +151,43 @@ struct Survival {
     B_STOOL
   };
 
+  // what makes a house a home (shaders/home.glsl)
+  enum Home {
+    H_CHAIR = 400,
+    H_BENCH,
+    H_SHELF,
+    H_TOOLRACK,
+    H_CRATE,
+    H_BARREL,
+    H_SACK,
+    H_BASKET,
+    H_PLANKBED,
+    H_HEARTH,
+    H_CHIMNEY,
+    H_HANGLAMP,
+    H_CANDLE,
+    H_COOKPOT,
+    H_DRYLINE,
+    H_SHUTTERS,
+    H_GLASS,
+    H_BEAM,
+    H_MAT,
+    H_HIDERUG,
+    H_JUG,
+    H_BOWL,
+    H_CUPS,
+    H_POT,
+    H_CURTAIN,
+    H_PANEL,
+    H_FIGURE,
+    H_FLOWERS,
+    H_BUNDLE,
+    H_DESK,
+    H_MAPTABLE,
+    H_SURVEYLAMP,
+    H_CANVAS
+  };
+
   // the forge and what comes out of it (shaders/metal.glsl)
   enum Metal {
     M_CLUB = 200,
@@ -197,9 +242,87 @@ struct Survival {
     int where = HANDS;
   };
 
-  static constexpr int FIREPLACE = 100, FLOOR = 101, WALL = 102, DOOR = 103, ROOF = 104, HANDLE = 300, NOTCH = 301;
-  static constexpr int RECIPES = 33;
-  static constexpr Recipe BOOK[RECIPES] = {
+  // makes from PIECE on: a piece to be placed, PIECE and its shape
+  static constexpr int FIREPLACE = 100, FLOOR = 101, WALL = 102, DOOR = 103, ROOF = 104, HANDLE = 300, NOTCH = 301, PIECE = 1000;
+
+  // ---- the furnishings: one line for each, for the strip, the book, and where it may stand
+  enum Where_ {
+    ON_FLOOR,
+    ON_WALL,
+    ON_TOP,     // of a table or a shelf, or on the floor
+    ON_CEILING,
+    IN_WINDOW,
+    AS_BEAM,    // under the ceiling, from wall to wall
+    ON_HEARTH,  // a chimney goes on over the hearth
+    IN_HEARTH,
+    ON_EDGE     // a piece of the grid like a wall
+  };
+
+  struct Home_ {
+    int shape, tab, where;  // tab: of the strip (survival_build.inc)
+    float mid, hx, hy, hz;  // its box: the middle over its origin and half the sizes
+    const char* name;
+    Need of[3];
+    const char* what;
+  };
+
+  static constexpr Home_ HOMES[] = {
+    { H_CHAIR, 5, ON_FLOOR, 0.52f, 0.27f, 0.52f, 0.28f, "Chair", { { PLANK, 3 }, { STICK, 4 } }, "E: sit down and rest" },
+    { H_BENCH, 5, ON_FLOOR, 0.23f, 0.74f, 0.23f, 0.22f, "Bench", { { LOG, 1 }, { STICK, 4 } }, "Half a trunk to sit on" },
+    { H_PLANKBED, 5, ON_FLOOR, 0.35f, 0.64f, 0.35f, 1.08f, "Plank bed", { { PLANK, 6 }, { FIBRE, 10 }, { HIDE, 1 } },
+      "With a blanket. You sleep and heal better" },
+    { H_DESK, 5, ON_FLOOR, 0.50f, 0.66f, 0.50f, 0.34f, "Journal desk", { { PLANK, 6 }, { STICK, 4 } }, "Read the pages you found" },
+    { H_MAPTABLE, 5, ON_FLOOR, 0.42f, 0.82f, 0.42f, 0.56f, "Map table", { { PLANK, 5 }, { LOG, 1 }, { FIBRE, 4 } },
+      "The Survey's map: caves, camps and ruins near you" },
+    { H_SHELF, 6, ON_WALL, -0.10f, 0.60f, 0.18f, 0.30f, "Shelf", { { PLANK, 2 }, { STICK, 4 } }, "On a wall. Shows what lies on it" },
+    { H_TOOLRACK, 6, ON_WALL, 0, 0.70f, 0.32f, 0.16f, "Tool rack", { { PLANK, 2 }, { STICK, 4 } }, "Hang up to four tools" },
+    { H_CRATE, 6, ON_FLOOR, 0.28f, 0.36f, 0.28f, 0.28f, "Open crate", { { PLANK, 4 } }, "A store you can see into" },
+    { H_BARREL, 6, ON_FLOOR, 0.44f, 0.34f, 0.44f, 0.34f, "Barrel", { { PLANK, 5 }, { ROPE, 2 } }, "A store you can see into" },
+    { H_SACK, 6, ON_FLOOR, 0.34f, 0.27f, 0.34f, 0.27f, "Sack", { { FIBRE, 8 } }, "A small store of woven fibre" },
+    { H_BASKET, 6, ON_FLOOR, 0.27f, 0.27f, 0.27f, 0.27f, "Basket", { { FIBRE, 6 }, { STICK, 2 } }, "A small store you can see into" },
+    { S_DRUM, 6, ON_FLOOR, 0.45f, 0.27f, 0.45f, 0.27f, "Survey drum", { { SCRAP, 2 } }, "Brought home from a ruin. A store" },
+    { S_CRATE, 6, ON_FLOOR, 0.42f, 0.41f, 0.42f, 0.41f, "Survey crate", { { PLANK, 3 }, { SCRAP, 1 } }, "Brought home from a camp. A store" },
+    { H_HEARTH, 7, ON_FLOOR, 0.70f, 0.78f, 0.70f, 0.36f, "Hearth", { { STONE, 16 }, { CLAY, 6 }, { LOG, 1 } },
+      "A fire indoors. E lays logs on. Cooks and warms" },
+    { H_CHIMNEY, 7, ON_HEARTH, 0.75f, 0.37f, 0.75f, 0.29f, "Chimney", { { STONE, 6 }, { CLAY, 2 } }, "On the hearth, length on length, out of the roof" },
+    { H_COOKPOT, 7, IN_HEARTH, 0.20f, 0.17f, 0.20f, 0.17f, "Cooking pot", { { IRON_BAR, 2 } }, "Hangs in the hearth. Stew feeds more than roast meat" },
+    { H_DRYLINE, 7, ON_WALL, -0.20f, 1.00f, 0.28f, 0.32f, "Drying line", { { STICK, 2 }, { ROPE, 1 } }, "On a wall. Meat and herbs dry on it" },
+    { H_HANGLAMP, 7, ON_CEILING, -0.40f, 0.14f, 0.40f, 0.14f, "Hanging lantern", { { IRON_BAR, 1 }, { ROPE, 1 } }, "From a beam or an upper floor" },
+    { H_CANDLE, 7, ON_TOP, 0.13f, 0.11f, 0.13f, 0.11f, "Candle", { { CLAY, 1 }, { FIBRE, 1 } }, "For a table, a shelf or the mantel" },
+    { H_SURVEYLAMP, 7, ON_FLOOR, 0.80f, 0.30f, 0.80f, 0.30f, "Survey lamp", { { SCRAP, 3 }, { COPPER, 2 }, { GLASS, 1 } },
+      "Their old lamp, mended with copper. The best light" },
+    { H_SHUTTERS, 4, IN_WINDOW, 0, 0.60f, 0.50f, 0.14f, "Shutters", { { PLANK, 4 }, { NAILS, 2 } }, "On a window. E shuts them, the warmth stays in" },
+    { H_GLASS, 4, IN_WINDOW, 0, 0.52f, 0.48f, 0.05f, "Glass window", { { GLASS, 4 }, { PLANK, 1 } }, "In a window. Glass is sand from the furnace" },
+    { H_BEAM, 4, AS_BEAM, -0.12f, 1.50f, 0.12f, 0.12f, "Ceiling beam", { { LOG, 1 } }, "From wall to wall. Lanterns hang from it. R turns it" },
+    { H_CURTAIN, 4, ON_EDGE, 1.15f, 1.50f, 1.15f, 0.14f, "Curtain", { { FIBRE, 14 }, { STICK, 3 } }, "Divides a room. E draws it" },
+    { H_MAT, 8, ON_FLOOR, 0.02f, 0.90f, 0.04f, 0.60f, "Woven mat", { { FIBRE, 10 } }, "For the floor" },
+    { H_HIDERUG, 8, ON_FLOOR, 0.02f, 0.62f, 0.05f, 0.80f, "Hide rug", { { HIDE, 2 } }, "Soft underfoot" },
+    { H_JUG, 8, ON_TOP, 0.17f, 0.13f, 0.17f, 0.13f, "Jug", { { CLAY, 2 }, { CHARCOAL, 1 } }, "Clay, fired with charcoal" },
+    { H_BOWL, 8, ON_TOP, 0.06f, 0.15f, 0.06f, 0.15f, "Bowl", { { CLAY, 1 }, { CHARCOAL, 1 } }, "Clay, fired with charcoal" },
+    { H_CUPS, 8, ON_TOP, 0.07f, 0.16f, 0.07f, 0.12f, "Cups", { { CLAY, 1 }, { CHARCOAL, 1 } }, "Two of them" },
+    { H_POT, 8, ON_FLOOR, 0.30f, 0.27f, 0.30f, 0.27f, "Big pot", { { CLAY, 4 }, { CHARCOAL, 1 } }, "Stands in a corner" },
+    { H_PANEL, 8, ON_WALL, 0, 0.48f, 0.35f, 0.09f, "Carved panel", { { PLANK, 3 } }, "Hang it, take a knife, hold LMB and carve it" },
+    { H_FIGURE, 8, ON_TOP, 0.17f, 0.10f, 0.17f, 0.10f, "Carved figure", { { LOG, 1 } }, "Set it down, take a knife, hold LMB and carve it" },
+    { H_FLOWERS, 8, ON_TOP, 0.22f, 0.11f, 0.22f, 0.11f, "Dried flowers", { { CLAY, 1 }, { HERBS, 2 } }, "In a jar. Herbs grow among the ferns" },
+    { H_BUNDLE, 8, ON_WALL, -0.18f, 0.17f, 0.26f, 0.16f, "Herb bundle", { { HERBS, 3 }, { FIBRE, 1 } }, "Hung up on a wall" },
+    { H_CANVAS, 8, ON_WALL, 0, 0.68f, 0.50f, 0.07f, "Survey canvas", { { CANVAS, 1 }, { STICK, 4 } }, "Tent cloth with their sign, framed" }
+  };
+
+  static constexpr int HOME_KINDS = sizeof(HOMES) / sizeof(HOMES[0]);
+
+  static const Home_* homeOf(int shape) {
+    for (const Home_& h : HOMES)
+      if (h.shape == shape) return &h;
+    return nullptr;
+  }
+
+  // things with a shelf or a lid that are opened with E
+  static bool stores(int shape) {
+    return shape == B_CHEST || shape == H_SHELF || shape >= H_CRATE && shape <= H_BASKET || shape == S_DRUM || shape == S_CRATE;
+  }
+
+  static constexpr int OWN = 34, RECIPES = OWN + HOME_KINDS;
+  static constexpr Recipe OWN_BOOK[OWN] = {
     { KNIFE, 1, { { FLINT, 1 }, { STICK, 1 }, { FIBRE, 1 } }, false, 3, "Cuts reeds and game, carves wood" },
     { SPEAR, 1, { { STICK, 2 } }, true, 5, "Carved from a stick. LMB thrust, RMB throw" },
     { AXE, 1, { { STICK, 1 }, { STONE, 2 }, { FIBRE, 2 } }, false, 4, "Fells trees and splits logs" },
@@ -227,6 +350,7 @@ struct Survival {
     // the furnace: these are not made here, you feed it by hand
     { COPPER, 1, { { COPPER_ORE, 2 }, { CHARCOAL, 1 } }, false, 18, "Green ore of the first chambers", FURNACE },
     { IRON_BAR, 1, { { IRON, 2 }, { CHARCOAL, 2 } }, false, 25, "Ore of the deep", FURNACE },
+    { GLASS, 1, { { SAND, 2 }, { CHARCOAL, 1 } }, false, 18, "Sand of the shore, melted. For windows", FURNACE },
     // the anvil: the order is that of FORGE
     { IRON_KNIFE, 1, { { IRON_BAR, 1 } }, false, 0, "A quick blade that carves and cuts", ANVIL },
     { IRON_AXE, 1, { { IRON_BAR, 2 } }, false, 0, "The best for wood", ANVIL },
@@ -239,6 +363,19 @@ struct Survival {
     { HANDLE, 1, {}, true, 0, "A handle for what you forged", JOB },
     { NOTCH, 1, {}, true, 0, "Notches in the grip", JOB }
   };
+
+  // all of them, the furnishings last
+  struct Book {
+    Recipe r[RECIPES];
+    constexpr const Recipe& operator[](int i) const { return r[i]; }
+    const Recipe* begin() const { return r; }
+    const Recipe* end() const { return r + RECIPES; }
+  };
+
+  static const Book BOOK;
+
+  // what the furnace makes of it
+  static int smelted(int ore) { return ore == IRON ? IRON_BAR : ore == SAND ? GLASS : COPPER; }
 
   // what the anvil shapes: the bar that lies on it is M_HOTBAR, shape its number here. fit: what the handle wants
   struct Forged {
@@ -282,7 +419,13 @@ struct Survival {
     return { item, 4, 2.0f, 0.55f, 0, 0 };  // a bare fist, a torch, a bow held near
   }
 
-  static const char* nameOf(int item) { return item == HANDLE ? "handle" : item == NOTCH ? "notches" : NAME[item]; }
+  static const char* nameOf(int item) {
+    if (item >= PIECE) {
+      const Home_* h = homeOf(item - PIECE);
+      return h ? h->name : "";
+    }
+    return item == HANDLE ? "handle" : item == NOTCH ? "notches" : NAME[item];
+  }
 
   // the thing that shows an item in the hands or on the ground
   static int shapeOf(int item) {
@@ -290,6 +433,10 @@ struct Survival {
                                             S_MEAT,  S_MEAT, S_ARROW, M_KNIFE, S_SPEAR, S_BOW,   M_AXE,  M_PICK,     S_TORCH,
                                             S_ROD };
     if (item <= ROD) return FIRST[item];
+    if (item >= SAND) {
+      static constexpr int LAST[ITEMS - SAND] = { H_SACK, H_GLASS, H_CANVAS, S_DRUM, H_DRYLINE, H_BUNDLE };
+      return LAST[item - SAND];
+    }
     if (item >= CLUB) return M_CLUB + item - CLUB;
     static constexpr int THEN[CLUB - ROD - 1] = { M_CLAY,       M_COPPER_ORE, M_CHARCOAL, M_COPPER_BAR, M_IRON_BAR, A_HIDE,
                                                   M_LEATHER,    M_BONE,       M_PLANK,    M_ROPE,       M_NAILS };
@@ -574,8 +721,11 @@ struct Survival {
 
     int group() const { return groupOf(shape); }
 
+    // it carries nothing
+    static bool weak(int shape) { return shape == B_FENCE || shape == B_HALFWALL || shape == H_CURTAIN; }
+
     static bool door(int shape) {
-      return shape == S_DOOR || shape == B_WATTLEDOOR || shape == B_PLANKDOOR || shape == B_STONEDOOR;
+      return shape == S_DOOR || shape == B_WATTLEDOOR || shape == B_PLANKDOOR || shape == B_STONEDOOR || shape == H_CURTAIN;
     }
   };
 
@@ -584,6 +734,15 @@ struct Survival {
     int shape = 0;
     planet::D3 n;
     float y = 0, turn = 0;
+    // of furnishings. how: shutters open, a lamp lit, how far the knife has come. a, b, t: pattern; logs; what hangs or cooks
+    // there, how much of it, for how long. hold: the tools on a rack
+    float how = 0;
+    int a = 0, b = 0;
+    float t = 0;
+    int hold[4] = { -1, -1, -1, -1 };
+    float eased = -1;  // how, as it is drawn: it swings there
+
+    bool marked() const { return how != 0 || a || b || t != 0 || hold[0] >= 0 || hold[1] >= 0 || hold[2] >= 0 || hold[3] >= 0; }
   };
 
   // what has lost its hold comes down a little later
@@ -601,6 +760,8 @@ struct Survival {
   std::vector<Fall> falls;
   int building = -1;  // index in PIECES (survival_build.inc), -1: not building
   int ghostTurn = 0, lastPiece = 1;
+  float rested = 0;  // seconds the good of an evening by your own hearth still lasts
+  float restT = 0;   // how long you have been sitting there
   float warmth = 1;  // night and rain outside take it, fire, torch and a roof give it back
 
   // ---- fires you made: where, and for how long they burn
@@ -806,6 +967,10 @@ struct Survival {
       if (pieces[i].half || pieces[i].open) fprintf(h, "state %d %d %d\n", (int)i, pieces[i].half, (int)pieces[i].open);
     fprintf(h, "warm %g\n", warmth);
     fprintf(h, "caves %d\n", CAVES);
+    for (size_t i = 0; i < things.size(); i++)
+      if (const Thing& o = things[i]; o.marked())
+        fprintf(h, "home %d %g %d %d %g %d %d %d %d\n", (int)i, o.how, o.a, o.b, o.t, o.hold[0], o.hold[1], o.hold[2], o.hold[3]);
+    if (rested > 0) fprintf(h, "rested %g\n", rested);
     if (fclose(h) == 0) MoveFileExW(t.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
   }
 
@@ -885,7 +1050,17 @@ struct Survival {
         int half, open;
         good = fscanf(h, "%d %d %d", &n, &half, &open) == 3;
         if (good && n >= 0 && n < (int)pieces.size()) pieces[n].half = half, pieces[n].open = open != 0;
-      } else if (!strcmp(k, "warm")) good = fscanf(h, "%f", &warmth) == 1;
+      } else if (!strcmp(k, "home")) {
+        Thing o;
+        good = fscanf(h, "%d %f %d %d %f %d %d %d %d", &n, &o.how, &o.a, &o.b, &o.t, &o.hold[0], &o.hold[1], &o.hold[2],
+                      &o.hold[3]) == 9;
+        if (good && n >= 0 && n < (int)things.size()) {
+          Thing& t = things[n];
+          t.how = std::clamp(o.how, 0.f, 1.f), t.a = std::clamp(o.a, 0, 99), t.b = std::clamp(o.b, 0, 99), t.t = o.t;
+          for (int i = 0; i < 4; i++) t.hold[i] = o.hold[i] >= 0 && held(o.hold[i]) ? o.hold[i] : -1;
+        }
+      } else if (!strcmp(k, "rested")) good = fscanf(h, "%f", &rested) == 1;
+      else if (!strcmp(k, "warm")) good = fscanf(h, "%f", &warmth) == 1;
       else break;
     }
     fclose(h);
@@ -898,3 +1073,16 @@ struct Survival {
     return good;
   }
 };
+
+constexpr Survival::Book bookOf() {
+  Survival::Book b{};
+  for (int i = 0; i < Survival::OWN; i++) b.r[i] = Survival::OWN_BOOK[i];
+  for (int i = 0; i < Survival::HOME_KINDS; i++) {
+    const Survival::Home_& h = Survival::HOMES[i];
+    Survival::Recipe& r = b.r[Survival::OWN + i];
+    r = { Survival::PIECE + h.shape, 1, { h.of[0], h.of[1], h.of[2], {} }, false, 0, h.what, Survival::HANDS };
+  }
+  return b;
+}
+
+inline constexpr Survival::Book Survival::BOOK = bookOf();

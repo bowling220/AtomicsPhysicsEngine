@@ -94,6 +94,7 @@ namespace beachgame {
 #include "space.inc"
 #include "survival.inc"
 #include "survival_build.inc"
+#include "survival_home.inc"
 #include "survival_play.inc"
 #include "survival_hands.inc"
 #include "survival_cave.inc"

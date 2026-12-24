@@ -15,9 +15,9 @@ static constexpr struct {
                      { "Building", Survival::S_LOGWALL + 1000 },
                      { "Light and warmth", Survival::TORCH },
                      { "Food and camp", Survival::ROAST },
-                     { "Furniture", Survival::B_STOOL },
+                     { "Furniture", Survival::H_CHAIR + 1000 },
                      { "Storage", Survival::B_CHEST },
-                     { "Decor", Survival::FEATHER } };
+                     { "Decor", Survival::H_JUG + 1000 } };
 
 static constexpr struct {
   int makes, shelf;
@@ -33,6 +33,12 @@ static constexpr struct {
 };
 
 static int shelfOf(int makes) {
+  if (makes >= Survival::PIECE) {  // the furnishings: their group in the strip says it
+    const int shape = makes - Survival::PIECE, i = planOf(shape);
+    if (shape == Survival::H_COOKPOT || shape == Survival::H_DRYLINE) return CAMP;
+    static constexpr int ON[BUILD_TABS] = { CAMP, BUILDING, BUILDING, BUILDING, BUILDING, FURNITURE, STORAGE, LIGHT, DECOR };
+    return i < 0 ? DECOR : ON[PIECES[i].tab];
+  }
   for (const auto& s : SHELVED)
     if (s.makes == makes) return s.shelf;
   return MATERIALS;
@@ -85,21 +91,36 @@ int Game::pictureOf(int kind, float seed, float pose, float glow) {
 }
 
 int Game::pictureOfItem(int item) {
+  if (item == Sv::JERKY) return pictureOf(Sv::H_DRYLINE, 7, 36);
   if (item == Sv::CRYSTAL) return pictureOf(Sv::S_ROCK, 7, 5);
   if (item == Sv::MEAT || item == Sv::ROAST) return pictureOf(Sv::S_MEAT, 3, item == Sv::ROAST ? 1.f : 0.f);
   const int shape = Sv::shapeOf(item);
   return pictureOf(shape, 7, 0, shape == Sv::S_TORCH || shape == Sv::M_LANTERN ? 1.f : 0.f);
 }
 
+// a furnishing as it looks when it is in use
+int Game::pictureOfPiece(int shape) {
+  using S = Survival;
+  const float pose = shape == S::H_PANEL || shape == S::H_FIGURE ? 0.99f
+                     : shape == S::H_CRATE                       ? 1.7f
+                     : shape == S::H_BASKET                      ? 5.6f
+                     : shape == S::H_CHIMNEY                     ? 1.f
+                     : shape == S::H_COOKPOT                     ? 0.7f
+                     : shape == S::H_DRYLINE                     ? 14.f
+                                                                 : 0.f;
+  return pictureOf(shape, 7, pose, lampOf(shape) || shape == S::H_HEARTH ? 1.f : 0.f);
+}
+
 int Game::pictureOfRecipe(int i) {
   static constexpr int SHAPES[5] = { Sv::S_FIRE, Sv::S_FLOOR, Sv::S_LOGWALL, Sv::S_DOOR, Sv::S_ROOF };
   const int m = Sv::BOOK[i].makes;
+  if (m >= Sv::PIECE) return pictureOfPiece(m - Sv::PIECE);
   if (m >= Sv::HANDLE) return 0;
   return m >= Sv::FIREPLACE ? pictureOf(SHAPES[m - Sv::FIREPLACE], 7, 0, 1) : pictureOfItem(m);
 }
 
 static int signOf(Game& g, int sign) {
-  return sign >= 1000 ? g.pictureOf(sign - 1000, 7, 0, 1) : sign >= 100 ? g.pictureOf(sign) : g.pictureOfItem(sign);
+  return sign >= 1000 + Survival::H_CHAIR ? g.pictureOfPiece(sign - 1000) : sign >= 1000 ? g.pictureOf(sign - 1000, 7, 0, 1) : sign >= 100 ? g.pictureOf(sign) : g.pictureOfItem(sign);
 }
 
 // all of them are asked for when the game begins, and made one after the other while you play
@@ -809,19 +830,19 @@ void Game::chestScreen(int W, int H) {
   });
   CraftDraw d{ *this, ui, ox, oy };
   drawPicture(pictureOf(Sv::B_CHEST), ix + 24, iy + 6, headH - 12, 1.15f);
-  d.words(ix + 74, iy + 5, "The chest", PALE, 1.1f);
+  d.words(ix + 74, iy + 5, ("The " + storeName).c_str(), PALE, 1.1f);
   d.words(ix + 74, iy + 27, "Click: to the other side. With Shift: everything", PALE);
   for (int side = 0; side < 2; side++) {
     std::vector<std::pair<int, int>> all;
     for (int i = 0; i < Sv::ITEMS; i++)
       if (const int n = side ? box[i] : s.have[i]) all.push_back({ i, n });
     const float x = gx(side);
-    const char* name = side ? all.empty() ? "The chest is empty" : "In the chest" : all.empty() ? "You carry nothing" : "You carry";
+    const char* name = side ? all.empty() ? "Nothing in it" : "In it" : all.empty() ? "You carry nothing" : "You carry";
     if (side) d.words(x + 2, ry + 11, name, { 0.07f, 0.04f, 0.02f }, 1.1f, 0);
     else d.words(x + 2, ry + 11, name, INK, 1.1f, 0);
     int over = -1;
     const int hit = craftGrid(d, side ? 'c' : 'i', x, gy, cell, cols, rows, all, o.bagFrom[side], side ? -1 : s.hand, over, s.creative && !side);
-    if (over >= 0) d.hint(Sv::NAME[all[over].first], side ? "Click: take it" : "Click: put it into the chest", "", DIM);
+    if (over >= 0) d.hint(Sv::NAME[all[over].first], side ? "Click: take it" : "Click: put it in", "", DIM);
     if (hit < 0) continue;
     for (int k = 0; k < (int)all.size(); k++) {
       if (!shift && k != hit) continue;

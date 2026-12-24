@@ -48,6 +48,12 @@ void main() {
   vec3 w = vP - pc.g.cam;
   // every face says it is as near as the nearest of the thing can be: gear.frag only ever goes farther (depth_less), so the
   // card may drop what is hidden before asking it
-  float along = dot(w, pc.g.fwd), nearest = max(z - r, 0.016);
+  float deep_ = r;
+#if FAMILY != 0
+  // how far the box itself reaches towards you, not the ball round it: a wall you face is thin
+  deep_ = dot(abs(vec3(dot(turnedBy(q, vec3(1.0, 0.0, 0.0)), pc.g.fwd), dot(turnedBy(q, vec3(0.0, 1.0, 0.0)), pc.g.fwd),
+                       dot(turnedBy(q, vec3(0.0, 0.0, 1.0)), pc.g.fwd))), h) * o.size + 0.004;
+#endif
+  float along = dot(w, pc.g.fwd), nearest = max(z - deep_, 0.016);
   gl_Position = shifted(vec4(dot(w, pc.g.right) * pc.g.fx, -dot(w, pc.g.up) * pc.g.fy, along * 0.015 / nearest, along));
 }

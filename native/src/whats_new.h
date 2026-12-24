@@ -7,6 +7,17 @@ struct News {
 };
 
 static constexpr News NEWS[] = {
+  { "Version 1.10: the Construction Update", nullptr },
+  { "Furnish your house",
+    "33 new things to build in Survival: chairs and beds, shelves and tool racks that show what is on them, rugs, jugs, lanterns, "
+    "ceiling beams, curtains, shutters and glass windows. Small things stand on tables, shelves and the mantel." },
+  { "A hearth of your own",
+    "Stone, with a chimney that smokes over the roof. It warms the room, roasts meat and heats a pot of stew. Sit by it for a "
+    "while in a furnished room and you are rested: hunger, thirst and cold come slower." },
+  { "Carve your walls", "Hang up a panel or set down a figure, take the knife and carve it, eight patterns in all." },
+  { "A new crafting screen", "Planks, sticks and scrap, with a picture of everything you can make. Press Tab." },
+  { "Bring the Survey home", "Take their drums, crates and tents apart for the house. Their map table shows caves, camps and ruins near you." },
+  { "Crash repaired", "Changing the interface size or the size of the window could end the game." },
   { "Version 1.9.2", nullptr },
   { "The Sandbox planet is back to its old size",
     "120 km in radius, as before 1.9, with everything nearer. The world you had before 1.9 is there again." },

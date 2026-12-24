@@ -185,6 +185,14 @@ void main() {
     discard;
     return;
   }
+#if FAMILY == 4
+  // a pane is mostly not there: a little dirt, and what it mirrors where you look along it
+  if (made == MT_GLASS && !ghost &&
+      hash3(speckle(gl_FragCoord.xy), 13).x > 0.16 + 0.84 * raised(1.0 - min(abs(dot(n, V)), 1.0), 3.0)) {
+    discard;
+    return;
+  }
+#endif
   vec3 P = base + R * (x * is.size);
   if (hit) shown = min(shown, t);
   gl_FragDepth = clamp(0.015 / max(shown * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
