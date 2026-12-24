@@ -147,6 +147,8 @@ Packs are not part of this project and keep their authors' terms.
 | M | Main menu |
 | Delete | Editor |
 
+Only in the Sandbox: F2 turns digging and carrying on and off. The left mouse button digs, the right one places, F3 picks what you place, F4 crafts.
+
 Only in Survival: 1 to 9 or the mouse wheel take a tool, Q empties your hands, E takes or uses what you look at, F eats, B builds (R and the mouse wheel turn a piece). With the hammer in hand, the left mouse button raises a wall to a better one; hold E with it to take a piece down.
 
 Creative mode, under Settings, Cheats, makes everything in Survival free, keeps you from harm and lets you fly: Space twice, F to land. Your own things come back when you turn it off.

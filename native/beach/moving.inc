@@ -34,7 +34,7 @@ void Game::control(float dt) {
   stretchOrb(dt);
   jolt *= std::exp(-4.5f * dt);
   play();
-  sandboxControl(dt);
+  if (!surv) sandboxControl(dt);  // the survival game has its own ways to dig and to carry
   if (menuOpen) {
     ui.wheel += (int)std::lround(in.wheel);
     in.wheel = in.dx = in.dy = 0;

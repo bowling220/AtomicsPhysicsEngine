@@ -19,6 +19,10 @@ static constexpr News NEWS[] = {
   { "Your mark", "Cut notches into a handle you carved. Every tool is held and swung in its own way." },
   { "Creative mode", "Under Settings, Cheats: everything in Survival is free, nothing hurts, and you can fly." },
   { "A lost survey crew", "Pages of their journal lie in camps and caves, and tell what happened and how things are made." },
+  { "Sandbox: a larger planet",
+    "The planet is 600 km in radius now, five times as large. It is a new world: what you changed on the old one is not in it." },
+  { "Sandbox: dig and carry",
+    "Press F2 to dig with the left mouse button and place with the right one. F3 picks what you place, F4 crafts. By favasur." },
   { "Version 1.8.1", nullptr },
   { "Real sounds",
     "Recordings of wind, trees, breaking ice, fire, axes, falling rock, thunder, birds, crickets and frogs. In the cold you may "
