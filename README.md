@@ -33,7 +33,7 @@ No game engine and no physics library: the renderer, the water, sand and rigid b
   ![Round the mountain](docs/images/mountain.jpg)
   ![Evening over the clouds](docs/images/evening.jpg)
 
-- **Weather out of formulas.** One wind moves the clouds, waves, grass, trees, dust, spray and loose things. Clear, cloudy, rain and storm, with snow high up, wet ground, lightning, and thunder that arrives as late as it should. No picture or sound files are used for any of it.
+- **Weather out of formulas.** One wind moves the clouds, waves, grass, trees, dust, spray and loose things. Clear, cloudy, rain and storm, with snow high up, wet ground, lightning, and thunder that arrives as late as it should. No picture files are used for any of it.
 
   ![Lightning over the sea](docs/images/lightning.jpg)
   ![Snow in the mountains](docs/images/snow.jpg)
