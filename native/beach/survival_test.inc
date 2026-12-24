@@ -443,6 +443,327 @@ std::string testSurvival(void (*pump)()) {
                                         again.pieces.size() == s.pieces.size() && again.taken.size() == s.taken.size());
     DeleteFileW(file.c_str());
   }
+  if (wcsstr(GetCommandLineW(), L" forge")) {
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    auto press = [&](int k) {
+      in.hit[k] = true;
+      run(1);
+      run(1);
+    };
+    run(60);
+    say("a first goal is shown", G.goalWords() != nullptr && s.goal == 0);
+    pic(L"f0_start");
+    for (int i = 0; i < Sv::ITEMS; i++)
+      if (!Sv::held(i)) s.have[i] = 12;
+    s.have[Sv::KNIFE] = s.have[Sv::HAMMER] = 1;
+    // the stations, put up in a row in front of you
+    const Vec3 f0 = G.fwd();
+    const float hx = G.eye.x + 6 * f0.x, hz = G.eye.z + 6 * f0.z;
+    Sv::House h;
+    h.n = G.W.chart.dir(hx, hz);
+    h.y = (float)planet::height(h.n);
+    s.houses.push_back(h);
+    const int shapes[6][3] = { { Sv::B_FURNACE, 0, 0 },  { Sv::B_ANVIL, 1, 0 }, { Sv::B_WORKBENCH, -1, 0 },
+                               { Sv::B_CHEST, 1, -1 },   { Sv::B_BED, -1, -1 }, { Sv::B_RACK, 0, -1 } };
+    for (auto& k : shapes) s.pieces.push_back({ 0, k[0], k[1], k[2], 0, 0 });
+    run(5);
+    say("six stations, six keys", [&] {
+      std::set<uint64_t> keys;
+      for (auto& o : G.stations()) keys.insert(o.key);
+      return keys.size() == 6;
+    }());
+    auto at = [&](int shape) {
+      for (auto& o : G.stations())
+        if (o.shape == shape) return o;
+      return Game::Station{};
+    };
+    auto look = [&](Vec3 p, float back = 1.5f, float up = 0.55f) {
+      G.eye.x = p.x;
+      G.eye.z = p.z - back;
+      G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+      run(8);
+      G.lookAt(G.eye, { p.x, p.y + up, p.z });
+      run(6);
+    };
+    auto go = [&](int shape) { look(at(shape).at); };
+    auto wait = [&](float seconds, auto done) {
+      int i = 0;
+      for (; i < int(60 * seconds) && !done(); i++) run(1);
+      return done();
+    };
+
+    // charcoal
+    s.have[Sv::CHARCOAL] = 0;
+    s.have[Sv::MEAT] = 0;
+    {
+      const float fx = G.eye.x + 1.5f, fz = G.eye.z + 1.5f;
+      s.fires.push_back({ G.W.chart.dir(fx, fz), float(G.groundAt(fx, fz) + G.W.datum), 600 });
+      look({ fx, G.groundAt(fx, fz), fz }, 1.6f, 0.2f);
+      note("  at the fire: %s\n", G.prompt.c_str());
+      press('E');
+      say("a log goes into the fire", s.fires.back().logs == 1 && s.have[Sv::LOG] == 11);
+      s.fires.back().cook = Game::CHAR_TIME - 0.5f;
+      run(60);
+      press('E');
+      say("and comes out as charcoal", s.have[Sv::CHARCOAL] == 2);
+    }
+
+    // smelting
+    s.have[Sv::CHARCOAL] = 12;
+    s.have[Sv::COPPER] = s.have[Sv::IRON_BAR] = 0;
+    s.have[Sv::IRON] = 0;
+    s.have[Sv::COPPER_ORE] = 4;
+    go(Sv::B_FURNACE);
+    note("  at the furnace: %s\n", G.prompt.c_str());
+    press('E');
+    note("  at the furnace: %s\n", G.prompt.c_str());
+    press('E');
+    Sv::Furnace& fu = s.furnaces[at(Sv::B_FURNACE).key];
+    say("ore and charcoal are in", fu.ores == 4 && s.have[Sv::COPPER_ORE] == 0 && fu.fuel + (fu.burn > 0) > 0);
+    run(60 * 10);
+    pic(L"f1_furnace");
+    say("it gets hot", fu.heat > 0.8f && G.stationGlow(at(Sv::B_FURNACE).at) > 0.8f);
+    wait(60, [&] { return fu.outs == 2; });
+    note("  furnace: %d bars, %d ore, fuel %d, heat %.2f\n", fu.outs, fu.ores, fu.fuel, fu.heat);
+    say("two copper bars", fu.outs == 2);
+    go(Sv::B_FURNACE);
+    pic(L"f2_bars");
+    press('E');
+    say("taken out", s.have[Sv::COPPER] == 2);
+    s.have[Sv::IRON] = 4;
+    press('E');
+    press('E');
+    fu.fuel += 3;  // the other charcoal
+    wait(90, [&] { return fu.outs == 2; });
+    press('E');
+    say("iron bars", s.have[Sv::IRON_BAR] == 2);
+    s.have[Sv::IRON_BAR] = 12;
+    s.have[Sv::COPPER] = 12;
+
+    // the bench and the page
+    go(Sv::B_WORKBENCH);
+    press('E');
+    say("the bench opens the page", menuOpen);
+    run(3);
+    pic(L"f3_page");
+    G.setMenu(false);
+    run(3);
+    auto make = [&](int item) {
+      for (int i = 0; i < Sv::RECIPES; i++)
+        if (Sv::BOOK[i].makes == item) {
+          G.craft(i);
+          break;
+        }
+    };
+    s.have[Sv::COPPER_PICK] = 0;
+    make(Sv::COPPER_PICK);
+    in.left = false;
+    wait(12, [&] { return s.making < 0; });
+    say("a copper pickaxe at the bench", s.have[Sv::COPPER_PICK] == 1);
+
+    // forging
+    bool chill = false;  // the bar is let cool, to go back into the fire
+    int reheated = 0;
+    auto forge = [&](int item, const wchar_t* name) {
+      go(Sv::B_ANVIL);
+      s.hand = -1;
+      make(item);
+      run(2);
+      if (s.work.shape < 0) return false;
+      note("  on the anvil: shape %d, heat %.2f\n", s.work.shape, s.work.heat);
+      if (s.work.heat < 0.5f) {
+        go(Sv::B_FURNACE);
+        press('E');
+        wait(20, [&] { return !s.work.fire && s.work.heat > 0.9f; });
+      }
+      go(Sv::B_ANVIL);
+      s.hand = Sv::HAMMER;
+      int shots = 0, heats = 0, blows = 0;
+      if (chill) s.work.heat = 0.1f;
+      float was = s.work.progress;
+      for (int i = 0; i < 60 * 80 && s.work.shape >= 0 && s.work.progress < 1; i++) {
+        if (s.work.heat < 0.4f) {
+          in.left = false;
+          heats++;
+          go(Sv::B_FURNACE);
+          press('E');
+          if (heats == 1) {
+            run(30);
+            pic(std::wstring(name) + L"_reheat");
+          }
+          wait(20, [&] { return !s.work.fire && s.work.heat > 0.9f; });
+          go(Sv::B_ANVIL);
+        }
+        in.left = true;
+        run(1);
+        if (s.work.progress > was) {
+          was = s.work.progress;
+          blows++;
+          if (shots < 3 && was > 0.3f * shots) {
+            run(3);
+            pic(std::wstring(name) + L"_" + std::to_wstring(++shots));
+          }
+        }
+      }
+      in.left = false;
+      reheated = heats;
+      note("  %d blows, heated %d times more; progress %.2f\n", blows, heats, s.work.progress);
+      say("hammered into shape", s.work.progress >= 1);
+      run(20);
+      pic(std::wstring(name) + L"_quench");
+      wait(5, [&] { return s.work.quench <= 0; });
+      return true;
+    };
+    s.have[Sv::IRON_AXE] = s.have[Sv::SWORD] = s.have[Sv::NAILS] = 0;
+    say("forging begins", forge(Sv::IRON_AXE, L"f4_axe"));
+    say("waits for its handle", s.work.shape >= 0 && s.have[Sv::IRON_AXE] == 0);
+    go(Sv::B_ANVIL);
+    note("  at the anvil: %s\n", G.prompt.c_str());
+    press('E');
+    say("the handle is carved", s.making >= 0 && Sv::BOOK[s.making].makes == Sv::HANDLE);
+    for (int i = 0; i < 700 && s.making >= 0; i++) {
+      in.left = true;
+      if (i == 200) pic(L"f5_handle");
+      run(1);
+    }
+    in.left = false;
+    say("an iron axe", s.have[Sv::IRON_AXE] == 1 && s.hand == Sv::IRON_AXE && s.work.shape < 0);
+    run(10);
+    pic(L"f6_axe");
+    chill = true;
+    forge(Sv::NAILS, L"f7_nails");
+    say("a cold bar goes back into the furnace and comes out hot", reheated > 0);
+    say("eight nails, no handle", s.have[Sv::NAILS] == 8 && s.work.shape < 0);
+    // a mark in the grip
+    s.have[Sv::SWORD] = 1;
+    s.hand = Sv::SWORD;
+    run(3);
+    press('C');
+    for (int i = 0; i < 700 && s.making >= 0; i++) {
+      in.left = true;
+      if (i == 380) pic(L"f8_notch");
+      run(1);
+    }
+    in.left = false;
+    say("a mark in the grip", s.notch[Sv::SWORD] == 1);
+
+    // rack, chest, bed, lantern
+    s.have[Sv::HIDE] = 2;
+    s.have[Sv::LEATHER] = 0;
+    s.hand = -1;
+    go(Sv::B_RACK);
+    press('E');
+    Sv::Rack& r = s.racks[at(Sv::B_RACK).key];
+    say("hides on the rack", r.hides == 2);
+    r.t = Game::RACK_TIME - 0.5f;
+    run(60);
+    pic(L"f9_rack");
+    press('E');
+    say("leather", s.have[Sv::LEATHER] == 2);
+    go(Sv::B_CHEST);
+    press('E');
+    say("the chest opens", menuOpen && s.openChest);
+    s.chests[s.openChest][Sv::STONE] = 7;
+    run(3);
+    pic(L"f10_chest");
+    G.setMenu(false);
+    run(3);
+    go(Sv::B_BED);
+    G.sunAngle = 4.6f;
+    run(30);
+    s.have[Sv::LANTERN] = 1;
+    s.have[Sv::CHARCOAL] = 3;
+    s.hand = Sv::LANTERN;
+    run(20);
+    pic(L"f11_lantern");
+    say("the lantern burns", s.lantern() && s.have[Sv::CHARCOAL] == 2 && !s.lit());
+    s.hand = -1;
+    run(3);
+    press('E');
+    say("slept to the morning, in your own bed", G.sunUp(G.sunAngle) > 0.2f && planet::dot(s.bed, s.bed) > 0.5);
+
+    // clay at the river
+    {
+      s.have[Sv::CLAY] = 0;
+      bool found = false;
+      const float ex = G.eye.x, ez = G.eye.z;
+      for (float rr = 3; rr < 80 && !found; rr += 1)
+        for (float a = 0; a < 6.28f && !found; a += 0.15f) {
+          const float x = ex + rr * std::sin(a), z = ez + rr * std::cos(a);
+          const planet::D3 n = G.W.chart.dir(x, z);
+          planet::D3 g;
+          const double y = planet::height(n), v = planet::noise(21, n, &g);
+          if (y < 0.2 || y > 1.2 || planet::riverGate(n) < 0.6 ||
+              std::fabs(v) * planet::R / std::max(std::sqrt(planet::dot(g, g)), 1.0) > 8)
+            continue;
+          G.eye = { x, G.groundAt(x, z) + 1.6f, z };
+          G.pitch = -1.15f;
+          run(20);
+          found = G.prompt == "E  dig clay";
+        }
+      press('E');
+      pic(L"f12_clay");
+      say("clay from the river bank", s.have[Sv::CLAY] == 1);
+    }
+
+    // a page at a camp
+    {
+      const Sv::Site* camp = nullptr;
+      for (int f = 0; f < 6; f++)
+        for (int i = 0; i < Sv::LARGE; i++)
+          for (int j = 0; j < Sv::LARGE; j++) {
+            const Sv::Site& q = s.siteAt(f, i, j);
+            if (q.what == Sv::CAMP && (!camp || planet::dot(q.n, G.home[1]) > planet::dot(camp->n, G.home[1]))) camp = &q;
+          }
+      if (camp) {
+        G.placeOn(camp->n, G.home[0], 1.7);
+        run(60);
+        say("a page lies at the camp", !G.pageSpots.empty());
+        if (!G.pageSpots.empty()) {
+          const Vec3 p = G.pageSpots[0].second;
+          look(p, 1.4f, 0);
+          pic(L"f13_page");
+          press('E');
+          say("read into the journal", s.pages == 1 && menuOpen && menuPage == Game::JOURNALPAGE);
+          run(3);
+          pic(L"f14_journal");
+          G.setMenu(false);
+          run(3);
+        }
+      }
+    }
+
+    // what flies off the anvil, in the air where it can be seen
+    G.placeOn(G.home[1], G.home[0], 1.7);
+    G.pitch = -0.2f;
+    s.hand = -1;
+    run(30);
+    G.sparks(G.add(G.eye, G.fwd(), 0.8f), 40, false);
+    G.sparks(G.add(G.add(G.eye, G.fwd(), 0.9f), { 0.2f, -0.1f, 0 }), 12, true);
+    run(5);
+    pic(L"f15_sparks");
+    // saved and read again, with something left in every station
+    s.work.shape = 3;
+    s.work.progress = 0.5f;
+    s.furnaces.begin()->second.ores = 2;
+    s.furnaces.begin()->second.ore = Sv::IRON;
+    const std::wstring file = docs + L"\\survival_test.txt";
+    s.save(file);
+    Survival again;
+    say("it can be saved and read", again.load(file) && !memcmp(again.have, s.have, sizeof s.have) &&
+                                        again.pieces.size() == s.pieces.size() && again.furnaces.size() == s.furnaces.size() &&
+                                        again.chests.size() == s.chests.size() && again.pages == s.pages &&
+                                        again.work.shape == 3 && again.notch[Sv::SWORD] == 1 && again.fires.size() == s.fires.size());
+    DeleteFileW(file.c_str());
+    // an old save, without any of the new keys
+    FILE* o = _wfopen(file.c_str(), L"w");
+    fprintf(o, "survival 1\nbody 0.5 0.5 0.5 100 10\nhand -1\nhave 0 3\nfire 1 0 0 2 100\n");
+    fclose(o);
+    Survival old;
+    say("an old save still loads", old.load(file) && old.have[0] == 3 && old.fires.size() == 1 && !old.pages);
+    DeleteFileW(file.c_str());
+  }
   if (wcsstr(GetCommandLineW(), L" fish")) {
     Survival& s = *G.surv;
     using Sv = Survival;
@@ -681,7 +1002,7 @@ std::string testSurvival(void (*pump)()) {
         for (int k = 0; k < 48; k++) {
           const D3 n = at(h, r * std::cos(k * 0.1309), r * std::sin(k * 0.1309));
           const double y = planet::height(n, true);
-          if (y < 1.5 || y > 60 || planet::swamp(n, 99) > 0.2) {
+          if (y < (lowSlope > 0.1 ? 4 : 1.5) || y > 60 || planet::swamp(n, 99) > 0.2) {
             n_[0]++;
             continue;
           }
@@ -910,17 +1231,17 @@ std::string testSurvival(void (*pump)()) {
     G.yaw = turn - 1.5708f;
     G.pitch = -0.1f;
     float u = 4.25f, v = 0;
-    for (int i = 0; i < 400 && u > 0.4f; i++) {
+    pic(L"b5_stairs");
+    for (int i = 0; i < 400 && u > -0.4f; i++) {
       in.key['W'] = true;
       run(1);
       frame();
       inAxes(o, turn, G.eye, u, v);
-      if (i == 40) pic(L"b5_stairs");
     }
     in.key['W'] = false;
     run(20);
     note("  walked up: at u %.2f, feet %.2f over the first floor's base\n", u, G.eye.y - 1.6f - o.y);
-    say("you can walk up the stairs", u < 1.2f && std::fabs(G.eye.y - 1.6f - o.y - 2.9f) < 0.2f);
+    say("you walk up the stairs and out on the upper floor", u < 0.1f && std::fabs(G.eye.y - 1.6f - o.y - 2.9f) < 0.2f);
     // upper walls
     missed = 0;
     wall(Sv::B_PLANKWINDOW, 0, 0, 0, -1, 1, 2.9f);
@@ -1089,6 +1410,209 @@ std::string testSurvival(void (*pump)()) {
          (int)s.things.size(), (int)s.fires.size());
     say("buildings are saved and read", same && halves > 0 && opened > 0);
     DeleteFileW(file.c_str());
+
+    // ---- (d) the stations, built from the strip and used with E; after a reload; and broken with things in them
+    {
+      stock();
+      const D3 yard = spot(0, 0.04, 1900, down);
+      G.placeOn(yard, down, 1.7);
+      run(60);
+      const Vec3 m = G.eye;
+      s.hand = -1;
+      stop();
+      static constexpr int WHAT[6] = { Sv::B_FURNACE, Sv::B_ANVIL, Sv::B_CHEST, Sv::B_BED, Sv::B_RACK, Sv::B_WORKBENCH };
+      int up = 0;
+      for (int i = 0; i < 6; i++) {
+        stand(m.x, m.z, i * 1.0472f);
+        pick(WHAT[i]);
+        const Vec3 at{ G.eye.x + 2.8f * std::sin(G.yaw), 0, G.eye.z + 2.8f * std::cos(G.yaw) };
+        G.lookAt(G.eye, { at.x, G.groundAt(at.x, at.z), at.z });
+        run(3);
+        const size_t n = s.things.size();
+        lmb();
+        if (s.things.size() > n) up++;
+        else note("  not built (%s): %s\n", PIECES[planOf(WHAT[i])].name, G.ghostWhy.c_str());
+        stop();
+      }
+      say("six stations built from the strip", up == 6);
+      auto at = [&](int shape) {
+        for (auto& q : G.stations())
+          if (q.shape == shape && std::hypot(q.at.x - G.eye.x, q.at.z - G.eye.z) < 9) return q;
+        return Game::Station{};
+      };
+      auto go = [&](int shape) {
+        const Vec3 p = at(shape).at;
+        const float dx = p.x - G.eye.x, dz = p.z - G.eye.z;
+        float cx = 0, cz = 0;
+        int k = 0;
+        for (const Sv::Thing& t : s.things)
+          for (int w : WHAT)
+            if (t.shape == w) {
+              Vec3 c;
+              float r;
+              G.thingAt(t, c, r);
+              if (std::hypot(c.x - p.x, c.z - p.z) < 8) cx += c.x, cz += c.z, k++;
+            }
+        cx = k ? cx / k : p.x - dx, cz = k ? cz / k : p.z - dz;
+        const float l = std::max(0.1f, std::hypot(cx - p.x, cz - p.z));
+        stand(p.x + 1.5f * (cx - p.x) / l, p.z + 1.5f * (cz - p.z) / l, 0);
+        G.lookAt(G.eye, { p.x, p.y + 0.5f, p.z });
+        run(4);
+      };
+      auto wait = [&](float seconds, auto done) {
+        for (int i = 0; i < int(60 * seconds) && !done(); i++) run(1);
+        return done();
+      };
+      auto make = [&](int item) {
+        for (int i = 0; i < Sv::RECIPES; i++)
+          if (Sv::BOOK[i].makes == item) {
+            G.craft(i);
+            break;
+          }
+      };
+      auto smelt = [&] {
+        s.have[Sv::COPPER_ORE] = 2;
+        s.have[Sv::CHARCOAL] = 4;
+        s.have[Sv::COPPER] = 0;
+        go(Sv::B_FURNACE);
+        tap('E');
+        tap('E');
+        const uint64_t key = at(Sv::B_FURNACE).key;
+        const bool hot = wait(60, [&] { return s.furnaces[key].outs == 1; });
+        tap('E');
+        return hot && s.have[Sv::COPPER] == 1;
+      };
+      auto smith = [&] {
+        s.have[Sv::IRON_BAR] = 10;
+        s.have[Sv::HAMMER] = 1;
+        s.have[Sv::NAILS] = 0;
+        go(Sv::B_ANVIL);
+        s.hand = -1;
+        make(Sv::NAILS);
+        run(2);
+        if (s.work.shape < 0) return false;
+        for (int i = 0; i < 60 * 90 && s.work.shape >= 0 && s.work.progress < 1; i++) {
+          if (s.work.heat < 0.4f) {
+            in.left = false;
+            s.have[Sv::CHARCOAL] = 4;
+            go(Sv::B_FURNACE);
+            tap('E');
+            wait(20, [&] { return !s.work.fire && s.work.heat > 0.9f; });
+            go(Sv::B_ANVIL);
+          }
+          in.left = true;
+          run(1);
+        }
+        in.left = false;
+        wait(5, [&] { return s.work.shape < 0; });
+        s.hand = -1;
+        return s.have[Sv::NAILS] == 8;
+      };
+      auto rack = [&] {
+        s.have[Sv::HIDE] = 2;
+        s.have[Sv::LEATHER] = 0;
+        go(Sv::B_RACK);
+        tap('E');
+        Sv::Rack& r = s.racks[at(Sv::B_RACK).key];
+        const bool hung = r.hides == 2;
+        r.t = Game::RACK_TIME - 0.5f;
+        run(60);
+        tap('E');
+        return hung && s.have[Sv::LEATHER] == 2;
+      };
+      auto chest = [&] {
+        go(Sv::B_CHEST);
+        tap('E');
+        const bool open = menuOpen && s.openChest == at(Sv::B_CHEST).key;
+        G.setMenu(false);
+        run(3);
+        return open;
+      };
+      auto sleep = [&] {
+        go(Sv::B_BED);
+        G.sunAngle = 4.6f;
+        run(5);
+        s.bed = {};
+        tap('E');
+        return G.sunUp(G.sunAngle) > 0.2f && planet::dot(s.bed, s.bed) > 0.5;
+      };
+      say("furnace: ore smelted with E", smelt());
+      say("anvil: nails forged", smith());
+      say("chest: opens with E", chest());
+      say("rack: hides to leather", rack());
+      say("bed: sleep to the morning", sleep());
+      go(Sv::B_WORKBENCH);
+      tap('E');
+      say("workbench: opens the page", menuOpen);
+      G.setMenu(false);
+      run(3);
+      pic(L"d1_stations");
+
+      // something in each, saved, read again
+      const uint64_t fk = at(Sv::B_FURNACE).key, ck = at(Sv::B_CHEST).key, rk = at(Sv::B_RACK).key;
+      s.chests[ck][Sv::STONE] = 7;
+      s.racks[rk].hides = 3;
+      s.furnaces[fk] = {};
+      s.furnaces[fk].ore = Sv::IRON;
+      s.furnaces[fk].ores = 2;
+      const std::wstring yardFile = docs + L"\\survival_test2.txt";
+      s.save(yardFile);
+      s.houses.clear(), s.pieces.clear(), s.things.clear(), s.fires.clear(), s.chests.clear(), s.racks.clear(),
+          s.furnaces.clear();
+      const bool read = s.load(yardFile);
+      DeleteFileW(yardFile.c_str());
+      run(3);
+      say("after loading, the contents are still in their stations",
+          read && at(Sv::B_FURNACE).key == fk && s.furnaces[fk].ores == 2 && at(Sv::B_CHEST).key == ck && s.chests[ck][Sv::STONE] == 7 &&
+              at(Sv::B_RACK).key == rk && s.racks[rk].hides == 3);
+      s.racks[rk] = {};
+      s.furnaces[fk] = {};
+      say("after loading: smelt, forge, rack, chest, bed", smelt() && smith() && rack() && chest() && sleep());
+
+      // broken with things in them
+      s.have[Sv::HAMMER] = 1;
+      auto breakIt = [&](int shape) {
+        go(shape);
+        s.hand = Sv::HAMMER;
+        run(2);
+        const size_t n = s.things.size();
+        in.key['E'] = true;
+        in.hit['E'] = true;
+        run(2);
+        in.left = true;
+        run(1);
+        in.left = false;
+        in.key['E'] = false;
+        run(3);
+        const bool gone_ = s.things.size() == n - 1;
+        if (!gone_) note("  not broken: %s | %s\n", G.prompt.c_str(), G.told);
+        if (menuOpen) G.setMenu(false), run(3);
+        s.hand = -1;
+        return gone_;
+      };
+      s.chests[ck][Sv::STONE] = 7;
+      s.have[Sv::STONE] = 0;
+      bool got = breakIt(Sv::B_CHEST);
+      say("a broken chest gives back what was in it", got && s.have[Sv::STONE] >= 7 && !s.chests.count(ck));
+      s.furnaces[fk].ore = Sv::IRON;
+      s.furnaces[fk].ores = 2;
+      s.have[Sv::IRON] = 0;
+      got = breakIt(Sv::B_FURNACE);
+      say("a broken furnace gives back the ore", got && s.have[Sv::IRON] == 2 && !s.furnaces.count(fk));
+      s.racks[rk].hides = 3;
+      s.have[Sv::HIDE] = 0;
+      got = breakIt(Sv::B_RACK);
+      say("a broken rack gives back the hides", got && s.have[Sv::HIDE] == 3 && !s.racks.count(rk));
+      s.have[Sv::IRON_BAR] = 10;
+      go(Sv::B_ANVIL);
+      make(Sv::NAILS);
+      const int bars = s.have[Sv::IRON_BAR];
+      s.work.heat = 0;
+      got = breakIt(Sv::B_ANVIL);
+      say("a broken anvil gives back the bar on it", got && s.work.shape < 0 && s.have[Sv::IRON_BAR] > bars);
+      got = breakIt(Sv::B_BED);
+      say("a broken bed is no place to wake any more", got && planet::dot(s.bed, s.bed) < 0.5);
+    }
   }
   return log;
 }

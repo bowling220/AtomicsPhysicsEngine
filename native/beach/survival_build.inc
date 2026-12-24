@@ -146,6 +146,55 @@ void Game::thingAt(const Survival::Thing& t, Vec3& at, float& turn) const {
   turn = turnAt(t.n, t.turn);
 }
 
+// the name of a station by where it stands on the planet, to a quarter metre: its contents are kept under it
+static uint64_t thingKey(const Survival::Thing& t) {
+  auto q = [](double m) { return uint64_t(std::clamp(std::llround(m * 4) + 32768, 0ll, 65535ll)); };
+  return q(t.n.x * planet::R) << 48 | q(t.n.y * planet::R) << 32 | q(t.n.z * planet::R) << 16 | q(t.y);
+}
+
+void Game::spill(const Survival::Thing& t) {
+  using S = Survival;
+  S& s = *surv;
+  const uint64_t key = thingKey(t);
+  int got[S::ITEMS] = {};
+  auto back = [&](int item, int n) {
+    if (item >= 0 && item < S::ITEMS && n > 0) got[item] += n;
+  };
+  if (t.shape == S::B_CHEST && s.chests.count(key)) {
+    for (int i = 0; i < S::ITEMS; i++) back(i, s.chests[key][i]);
+    s.chests.erase(key);
+  } else if (t.shape == S::B_FURNACE) {
+    if (const auto f = s.furnaces.find(key); f != s.furnaces.end()) {
+      back(f->second.ore, f->second.ores);
+      back(f->second.out, f->second.outs);
+      back(S::CHARCOAL, f->second.fuel);
+      s.furnaces.erase(f);
+    }
+    if (s.work.fire == key) s.work.fire = 0;  // the bar that was heating is back on the anvil
+  } else if (t.shape == S::B_RACK) {
+    if (const auto r = s.racks.find(key); r != s.racks.end()) {
+      back(S::HIDE, r->second.hides);
+      back(S::LEATHER, r->second.leather);
+      s.racks.erase(r);
+    }
+  } else if (t.shape == S::B_ANVIL && s.work.shape >= 0 && s.work.anvil == key) {
+    for (const S::Recipe& r : S::BOOK)
+      if (r.where == S::ANVIL && r.makes == S::FORGE[s.work.shape].item)
+        for (const S::Need& n : r.of) back(n.item, n.n);
+    s.work = {};
+  } else if (t.shape == S::B_BED) {
+    const planet::D3 d = t.n - s.bed;
+    if (planet::dot(d, d) * planet::R * planet::R < 16) s.bed = {};  // you wake by the river again
+  }
+  std::string words;
+  for (int i = 0; i < S::ITEMS; i++)
+    if (got[i]) {
+      s.have[i] += got[i];
+      words += (words.empty() ? "" : ", ") + std::to_string(got[i]) + " " + S::NAME[i];
+    }
+  if (!words.empty()) tell(("You save what was in it: " + words).c_str(), 4);
+}
+
 // ---- what holds what
 
 // Every piece hangs on the ground through others. What a piece has left says how far it may still reach out: 2 on the
@@ -245,6 +294,26 @@ static bool thingHolds(const Game& G, const Survival::Thing& t, const std::vecto
   return false;
 }
 
+// a foundation is a metre deep: where the ground falls away, or a lower step joins it, more courses go under it
+static int courses(const Game& G, const Survival::Piece& p) {
+  using S = Survival;
+  if (p.shape != S::B_FOUNDATION || p.k != 0) return 0;
+  Vec3 c;
+  float turn;
+  G.pieceAt(G.surv->houses[p.house], p, c, turn);
+  float lo = 1e9f;
+  for (int i = 0; i < 9; i++) {
+    const Vec3 q = fromAxes(c, turn, (i % 3 - 1) * 1.45f, 0, (i / 3 - 1) * 1.45f);
+    lo = std::min(lo, float(planet::height(G.W.chart.dir(q.x, q.z)) - G.W.datum));
+  }
+  int n = std::clamp((int)std::ceil((c.y - 1.0f - lo) / 1.15f), 0, 2);
+  for (const S::Piece& o : G.surv->pieces)
+    if (o.house == p.house && o.k == 0 && o.shape == S::B_FOUNDATION && o.half < p.half &&
+        std::abs(o.i - p.i) + std::abs(o.j - p.j) == 1)
+      n = std::max(n, 1);
+  return n;
+}
+
 // ---- what stops you
 
 void Game::buildSolids() {
@@ -260,12 +329,13 @@ void Game::buildSolids() {
     pieceAt(s.houses[p.house], p, c, turn);
     if (std::hypot(c.x - eye.x, c.z - eye.z) > 40) continue;
     const float y = c.y;
+    if (p.shape >= S::B_WORKBENCH) continue;  // a station on the grid (only the forge test makes such)
     const BuildBox b = boxOf(p.shape);
     // a part of an edge piece: from..to along it, low..high above its foot
     auto part = [&](float from, float to, float low, float high) {
       solid(fromAxes(c, turn, (from + to) / 2, 0, 0), turn, (to - from) / 2, 0.12f, y + low, y + high);
     };
-    if (p.group() == P::FLOORS) solid(c, turn, 1.5f, 1.5f, y + b.mid - b.hy, y + S::SILL);
+    if (p.group() == P::FLOORS) solid(c, turn, 1.5f, 1.5f, y + b.mid - b.hy - 1.15f * courses(*this, p), y + S::SILL);
     else if (p.group() == P::ROOFS) solid(c, turn, 1.5f, 1.5f, y + 0.1f, y + 0.6f);
     else if (p.group() == P::GABLES) part(-1.5f, 1.5f, 0, 0.8f);
     else if (p.group() == P::STAIRS) {
@@ -505,12 +575,26 @@ Survival::Piece Game::snapped(int shape, Survival::House& house, bool& fresh, bo
         ground(c, a, lo, hi);
         if (hi > c.y + S::SILL + 0.08f) return q.shape == S::B_FOUNDATION ? "Too steep here" : "The ground comes through";
         if (q.shape == S::B_FOUNDATION && lo < c.y - 1.7f) return "Too high over the ground";
+        if (float(lo + W.datum) <= -0.6f) return "The water is too deep";
       }
     }
     if (g == P::ROOFS && find(P::FLOORS, q.i, q.j, q.k + 1)) return "There is a floor above";
     if (g == P::ROOFS && wallOf(q.i, q.j, q.k + 1) || g == P::GABLES && find(P::EDGES, q.i, q.j, q.k + 1, q.side))
       return "The walls go higher";
-    if (g == P::STAIRS && find(P::FLOORS, q.i, q.j, q.k + 1)) return "The stairs need room above";
+    if (g == P::STAIRS) {
+      // the cell beside them upstairs, on the side they climb to, and no wall between
+      static constexpr int TO[4][4] = { { 0, -1, 0, -1 }, { -1, 0, -1, 0 }, { 0, 1, 0, 0 }, { 1, 0, 0, 0 } };
+      const int* to_ = TO[q.side];
+      if (find(P::FLOORS, q.i, q.j, q.k + 1)) return "The stairs need room above";
+      if (!find(P::FLOORS, q.i + to_[0], q.j + to_[1], q.k + 1)) return "Stairs need an upper floor to lead to (R turns them)";
+      if (find(P::EDGES, q.i + to_[2], q.j + to_[3], q.k + 1, q.side & 1 ? 1 : 0)) return "A wall is at the head of the stairs";
+    }
+    if (g == P::EDGES && q.k > 0)
+      for (const P& o : s.pieces) {
+        // the edge that stairs below come up through
+        if (o.house != best || o.shape != S::B_STAIRS || o.k != q.k - 1 || (o.side & 1) != q.side) continue;
+        if (q.i == o.i - (o.side == 1) && q.j == o.j - (o.side == 0)) return "The stairs come up here";
+      }
     if (g == P::FLOORS && q.k == 0) {
       Vec3 c;
       float a;
@@ -756,20 +840,24 @@ void Game::takeDown(int piece, int thing) {
   Vec3 at;
   float turn;
   std::string got;
+  S::Thing gone;
   if (piece >= 0) {
     pieceAt(s.houses[s.pieces[piece].house], s.pieces[piece], at, turn);
     got = giveBack(s, s.pieces[piece].shape, 0.75f);
     s.pieces.erase(s.pieces.begin() + piece);
   } else {
     thingAt(s.things[thing], at, turn);
-    got = giveBack(s, s.things[thing].shape, 0.75f);
+    gone = s.things[thing];
+    got = giveBack(s, gone.shape, 0.75f);
     s.things.erase(s.things.begin() + thing);
     stood.erase(stood.begin() + thing);
   }
   tell(("Taken down   " + got).c_str(), 2.5f);
+  if (piece < 0) spill(gone);
   dust(s, add(at, { 0, 0.8f, 0 }));
   sound.chop = 0.8f * loud();
   jerk(0.05f);
+  eWaits = false;
   if (piece < 0) return;
   const std::vector<int> after = restAll(*this);
   std::vector<S::Fall> down;
@@ -787,6 +875,7 @@ void Game::takeDown(int piece, int thing) {
   });
   for (size_t i = 0; i < down.size(); i++) {
     down[i].in = std::min(2.f, 0.2f + 0.14f * i);
+    if (down[i].thing) spill(down[i].t);
     if (down[i].thing) std::erase_if(s.things, [&](const S::Thing& t) {
       return t.shape == down[i].t.shape && t.y == down[i].t.y && planet::dot(t.n - down[i].t.n, t.n - down[i].t.n) == 0;
     });
@@ -843,6 +932,9 @@ static void payFor(Survival& s, const BuildPlan& p) {
 bool Game::hammerWork(const Input& mine, bool press) {
   Survival& s = *surv;
   int piece, thing;
+  // at a station it is the smith's hammer, unless E is held
+  Station smithy;
+  if (!mine.key['E'] && stationSeen(smithy, 0)) return false;
   if (s.inCave || !lookedAt(piece, thing, 4.5f)) return false;
   if (!press) return true;
   s.swing = 1;
@@ -1029,9 +1121,20 @@ std::vector<Game::Shown> Game::buildShown() {
     float turn;
     thingAt(t, c, turn);
     out.push_back({ c, upright({ 0, 1, 0 }, { std::sin(turn), 0, std::cos(turn) }), t.shape,
-                    float(std::fmod(std::fabs(t.n.x) * 9137.0, 97.0)), 0.f, glow < 0 ? glow : t.shape == S::B_WALLTORCH ? 1.f : 0.f });
+                    float(std::fmod(std::fabs(t.n.x) * 9137.0, 97.0)), 0.f,
+                    glow < 0                     ? glow
+                    : t.shape == S::B_WALLTORCH ? 1.f
+                    : t.shape == S::B_FURNACE   ? stationGlow(c)
+                                                 : 0.f });
   };
-  for (const S::Piece& p : s.pieces) piece(s.houses[p.house], p, 0);
+  for (const S::Piece& p : s.pieces) {
+    piece(s.houses[p.house], p, 0);
+    const Shown top = out.back();
+    for (int n = courses(*this, p); n > 0; n--) {
+      out.push_back(top);
+      out.back().p.y -= 1.15f * n;
+    }
+  }
   for (const S::Thing& t : s.things) thing(t, 0);
   for (const S::Fall& f : s.falls)
     if (f.thing) thing(f.t, 0);

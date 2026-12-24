@@ -105,7 +105,8 @@ struct Survival {
     S_STUMP,
     S_MOUTH,
     S_BLANK,
-    S_CHIP
+    S_CHIP,
+    S_SPARK  // off the anvil. pose: under 1 a spark, 2 a puff of steam
   };
 
   // construction (shaders/build.glsl): shelters, pieces of a house by what they are made of, things that stand in it
@@ -183,6 +184,9 @@ struct Survival {
     int item, n;
   };
 
+  // where a thing is made. A JOB is carving that is asked for by the thing you do, not from the page
+  enum Where { HANDS, BENCH, FURNACE, ANVIL, JOB };
+
   // needs a knife: it is carved. seconds: how long your hands are busy
   struct Recipe {
     int makes, n;
@@ -190,26 +194,107 @@ struct Survival {
     bool carved;
     float seconds;
     const char* what;
+    int where = HANDS;
   };
 
-  static constexpr int FIREPLACE = 100, FLOOR = 101, WALL = 102, DOOR = 103, ROOF = 104;
-  static constexpr int RECIPES = 14;
+  static constexpr int FIREPLACE = 100, FLOOR = 101, WALL = 102, DOOR = 103, ROOF = 104, HANDLE = 300, NOTCH = 301;
+  static constexpr int RECIPES = 33;
   static constexpr Recipe BOOK[RECIPES] = {
     { KNIFE, 1, { { FLINT, 1 }, { STICK, 1 }, { FIBRE, 1 } }, false, 3, "Cuts reeds and game, carves wood" },
     { SPEAR, 1, { { STICK, 2 } }, true, 5, "Carved from a stick. LMB thrust, RMB throw" },
     { AXE, 1, { { STICK, 1 }, { STONE, 2 }, { FIBRE, 2 } }, false, 4, "Fells trees and splits logs" },
-    { PICK, 1, { { STICK, 2 }, { STONE, 3 }, { FIBRE, 3 } }, false, 4, "Breaks rock: dig in the caves" },
+    { PICK, 1, { { STICK, 2 }, { STONE, 3 }, { FIBRE, 3 } }, false, 4, "Breaks rock, copper ore and coal" },
     { BOW, 1, { { STICK, 2 }, { FIBRE, 3 } }, true, 6, "Hold LMB to draw, let go to shoot" },
     { ARROW, 4, { { STICK, 2 }, { FLINT, 1 }, { FEATHER, 1 } }, true, 4, "Four of them" },
     { TORCH, 1, { { STICK, 1 }, { FIBRE, 2 } }, false, 2, "Light for the caves. Burns five minutes" },
     { TORCH, 3, { { STICK, 3 }, { COAL, 1 } }, false, 3, "Three, with coal" },
     { ROD, 1, { { STICK, 2 }, { FIBRE, 3 } }, true, 4, "LMB casts at the water, LMB again when it bites" },
-    { FIREPLACE, 1, { { STICK, 4 }, { STONE, 4 } }, false, 0, "Look at dry ground. Roasts meat, gives light" },
+    { FIREPLACE, 1, { { STICK, 4 }, { STONE, 4 } }, false, 0, "Roasts meat, gives light, turns logs into charcoal" },
     { FLOOR, 1, { { LOG, 3 } }, false, 0, "3 x 3 m. The first one sets the grid of the house" },
     { WALL, 1, { { LOG, 4 }, { FIBRE, 1 } }, false, 0, "Snaps to the edge of a floor" },
     { DOOR, 1, { { LOG, 3 }, { FIBRE, 1 } }, false, 0, "A wall with a way through" },
-    { ROOF, 1, { { LOG, 2 }, { STICK, 4 }, { FIBRE, 2 } }, false, 0, "Snaps on top of walls" }
+    { ROOF, 1, { { LOG, 2 }, { STICK, 4 }, { FIBRE, 2 } }, false, 0, "Snaps on top of walls" },
+    // by hand
+    { CLUB, 1, { { LOG, 1 } }, true, 6, "Carved from a log. Slow, and it hits hard" },
+    { ROPE, 1, { { FIBRE, 3 } }, false, 3, "Twisted fibre: binds better tools" },
+    { ARROW, 4, { { STICK, 2 }, { BONE, 1 }, { FEATHER, 1 } }, true, 4, "Four, with points of bone" },
+    // the workbench
+    { PLANK, 4, { { LOG, 1 } }, false, 3, "Split with an axe", BENCH },
+    { HAMMER, 1, { { COPPER, 1 }, { STICK, 1 }, { ROPE, 1 } }, false, 5, "For the anvil, where iron is shaped", BENCH },
+    { COPPER_AXE, 1, { { COPPER, 2 }, { STICK, 1 }, { ROPE, 1 } }, false, 6, "Fells faster than stone", BENCH },
+    { COPPER_PICK, 1, { { COPPER, 2 }, { STICK, 2 }, { ROPE, 1 } }, false, 6, "Hard enough for iron ore", BENCH },
+    { CROSSBOW, 1, { { PLANK, 3 }, { IRON_BAR, 1 }, { ROPE, 2 } }, false, 8, "Hold LMB to span, let go to shoot. Arrows", BENCH },
+    // the furnace: these are not made here, you feed it by hand
+    { COPPER, 1, { { COPPER_ORE, 2 }, { CHARCOAL, 1 } }, false, 18, "Green ore of the first chambers", FURNACE },
+    { IRON_BAR, 1, { { IRON, 2 }, { CHARCOAL, 2 } }, false, 25, "Ore of the deep", FURNACE },
+    // the anvil: the order is that of FORGE
+    { IRON_KNIFE, 1, { { IRON_BAR, 1 } }, false, 0, "A quick blade that carves and cuts", ANVIL },
+    { IRON_AXE, 1, { { IRON_BAR, 2 } }, false, 0, "The best for wood", ANVIL },
+    { IRON_PICK, 1, { { IRON_BAR, 2 } }, false, 0, "Breaks any rock, fast", ANVIL },
+    { SWORD, 1, { { IRON_BAR, 3 } }, false, 0, "Long reach and a heavy edge. Grip of leather", ANVIL },
+    { IRON_SPEAR, 1, { { IRON_BAR, 1 } }, false, 0, "The longest reach. Thrust or throw", ANVIL },
+    { NAILS, 8, { { IRON_BAR, 1 } }, false, 0, "For building", ANVIL },
+    { LANTERN, 1, { { IRON_BAR, 1 }, { COPPER, 1 } }, false, 0, "A steady light that burns charcoal", ANVIL },
+    // carved when the moment has come
+    { HANDLE, 1, {}, true, 0, "A handle for what you forged", JOB },
+    { NOTCH, 1, {}, true, 0, "Notches in the grip", JOB }
   };
+
+  // what the anvil shapes: the bar that lies on it is M_HOTBAR, shape its number here. fit: what the handle wants
+  struct Forged {
+    int item, blows;
+    Need fit[2];
+  };
+
+  static constexpr int SHAPES = 7;
+  static constexpr Forged FORGE[SHAPES] = {
+    { IRON_KNIFE, 10, { { STICK, 1 }, { FIBRE, 1 } } }, { IRON_AXE, 14, { { STICK, 1 }, { ROPE, 1 } } },
+    { IRON_PICK, 14, { { STICK, 2 }, { ROPE, 1 } } },    { SWORD, 22, { { STICK, 1 }, { LEATHER, 1 } } },
+    { IRON_SPEAR, 12, { { STICK, 2 }, { ROPE, 1 } } },   { NAILS, 8, {} },
+    { LANTERN, 16, {} }
+  };
+
+  static int forgedShape(int item) {
+    for (int i = 0; i < SHAPES; i++)
+      if (FORGE[i].item == item) return i;
+    return -1;
+  }
+
+  // what a thing does in the hand. damage: in points, a deer has about 100. time: of one blow. mine: what rock it opens,
+  // 1 copper and coal, 2 iron. chop: how much one blow of it counts in wood
+  struct Tool {
+    int item;
+    float damage, reach, time;
+    int mine;
+    float chop;
+  };
+
+  static Tool tool(int item) {
+    static constexpr Tool T[] = {
+      { KNIFE, 12, 1.7f, 0.38f, 0, 0 },      { SPEAR, 30, 2.9f, 0.55f, 0, 0 },       { AXE, 20, 2.2f, 0.62f, 0, 1 },
+      { PICK, 16, 2.2f, 0.65f, 1, 0 },       { ROD, 2, 2.0f, 0.55f, 0, 0 },          { CLUB, 18, 2.1f, 0.65f, 0, 0 },
+      { HAMMER, 16, 2.2f, 0.60f, 0, 0 },     { COPPER_AXE, 28, 2.2f, 0.56f, 0, 1.5f }, { COPPER_PICK, 22, 2.2f, 0.58f, 2, 0 },
+      { IRON_KNIFE, 22, 1.8f, 0.32f, 0, 0 }, { IRON_AXE, 40, 2.3f, 0.50f, 0, 2.2f }, { IRON_PICK, 30, 2.3f, 0.50f, 3, 0 },
+      { SWORD, 45, 2.5f, 0.48f, 0, 0 },      { IRON_SPEAR, 48, 3.1f, 0.52f, 0, 0 }
+    };
+    for (const Tool& t : T)
+      if (t.item == item) return t;
+    return { item, 4, 2.0f, 0.55f, 0, 0 };  // a bare fist, a torch, a bow held near
+  }
+
+  static const char* nameOf(int item) { return item == HANDLE ? "handle" : item == NOTCH ? "notches" : NAME[item]; }
+
+  // the thing that shows an item in the hands or on the ground
+  static int shapeOf(int item) {
+    static constexpr int FIRST[ROD + 1] = { S_STICK, S_ROCK, S_FLINT, S_FIBRE, S_LOG, S_FEATHER, M_COAL, M_IRON_ORE, S_ROCK,
+                                            S_MEAT,  S_MEAT, S_ARROW, S_KNIFE, S_SPEAR, S_BOW,   S_AXE,  S_PICK,     S_TORCH,
+                                            S_ROD };
+    if (item <= ROD) return FIRST[item];
+    if (item >= CLUB) return M_CLUB + item - CLUB;
+    static constexpr int THEN[CLUB - ROD - 1] = { M_CLAY,       M_COPPER_ORE, M_CHARCOAL, M_COPPER_BAR, M_IRON_BAR, A_HIDE,
+                                                  M_LEATHER,    M_BONE,       M_PLANK,    M_ROPE,       M_NAILS };
+    return THEN[item - ROD - 1];
+  }
 
   int have[ITEMS] = {};
   int hand = -1;  // what you hold, -1: nothing
@@ -508,9 +593,48 @@ struct Survival {
   struct Fire {
     planet::D3 n;
     float y = 0, left = 0;
+    int logs = 0, coal = 0;  // logs turning into charcoal, and the charcoal that waits
+    float cook = 0;
   };
 
   std::vector<Fire> fires;
+
+  // ---- what goes on at the stations (survival_forge.inc). A station is a piece you built; its key is where it stands
+  struct Furnace {
+    int ore = -1, ores = 0, fuel = 0, out = -1, outs = 0;
+    float burn = 0, heat = 0, done = 0;  // burn: seconds left of the coal in the fire. heat, done: 0 to 1
+  };
+
+  struct Rack {
+    int hides = 0, leather = 0;
+    float t = 0;
+  };
+
+  struct Work {  // what lies on the anvil, or waits for its handle
+    int shape = -1;  // in FORGE, -1: nothing
+    float progress = 0, heat = 0;
+    uint64_t anvil = 0, fire = 0;  // fire: the furnace it is heating in
+    float fireT = 0, quench = 0;
+  };
+
+  struct Spark {
+    Vec3 p, v;
+    float age = 0, life = 0.5f;
+    bool steam = false;
+  };
+
+  static constexpr float ANVIL_TOP = 0.70f, HEARTH = 0.45f;  // how high the bar lies over the floor, at anvil and furnace
+
+  std::map<uint64_t, Furnace> furnaces;
+  std::map<uint64_t, Rack> racks;
+  std::map<uint64_t, std::array<int, ITEMS>> chests;
+  Work work;
+  std::vector<Spark> sparks;
+  uint64_t openChest = 0;
+  int pages = 0, goal = 0, forged = 0;
+  int notch[ITEMS] = {}, notching = -1;
+  float lanternLeft = 0, clayIn = 0;
+  planet::D3 bed{ 0, 0, 0 };
 
   // ---- animals. Places in the chart, like the camera's
   struct Bird {
@@ -573,8 +697,15 @@ struct Survival {
   bool struck = false;
   float draw = 0;  // the bow
 
+  bool freeLeft() const { return inCave && hand != BOW && hand != CROSSBOW && making < 0; }
+
+  // the lantern is taken before the torch: in your hand, or by itself in a cave
+  bool lantern() const {
+    return have[LANTERN] > 0 && (lanternLeft > 0 || have[CHARCOAL] > 0) && (hand == LANTERN || freeLeft() && hand != TORCH);
+  }
+
   // a torch burns in your left hand: when you chose it, and in a cave beside any tool that needs only the right one
-  bool lit() const { return have[TORCH] > 0 && (hand == TORCH || inCave && hand != BOW && making < 0); }
+  bool lit() const { return !lantern() && have[TORCH] > 0 && (hand == TORCH || freeLeft()); }
 
   Vec3 chipAt, chipV;  // where the edge is, and which way it cuts
   int making = -1;  // index in BOOK
@@ -592,10 +723,21 @@ struct Survival {
   float caveFall = 0, dark = 0;  // dark: the change from one to the other
   std::map<uint64_t, std::vector<uint32_t>> digs;
 
+  bool knife() const { return have[KNIFE] > 0 || have[IRON_KNIFE] > 0; }
+
+  bool anyAxe() const { return have[AXE] > 0 || have[COPPER_AXE] > 0 || have[IRON_AXE] > 0; }
+
+  bool has(const Need* of, int count) const {
+    for (int i = 0; i < count; i++)
+      if (of[i].n && have[of[i].item] < of[i].n) return false;
+    return true;
+  }
+
   bool can(const Recipe& r) const {
-    for (const Need& n : r.of)
-      if (n.n && have[n.item] < n.n) return false;
-    return !r.carved || have[KNIFE] > 0;
+    if (!has(r.of, 4)) return false;
+    if (r.makes == PLANK && !anyAxe()) return false;
+    if (r.where == ANVIL && !have[HAMMER]) return false;
+    return !r.carved || knife();
   }
 
   void pay(const Recipe& r) {
@@ -626,9 +768,25 @@ struct Survival {
       for (uint32_t v : e) fprintf(h, " %u", v);
       fprintf(h, "\n");
     }
-    // newer keys: after all the old ones
+    // newer keys come after all the old ones: an older game stops reading there and keeps the rest
+    fprintf(h, "forge %g %d %d %d\n", lanternLeft, pages, goal, forged);
+    if (planet::dot(bed, bed) > 0.5) fprintf(h, "bed %.12g %.12g %.12g\n", bed.x, bed.y, bed.z);
+    for (int i = 0; i < ITEMS; i++)
+      if (notch[i]) fprintf(h, "notch %d %d\n", i, notch[i]);
+    for (size_t i = 0; i < fires.size(); i++)
+      if (fires[i].logs || fires[i].coal)
+        fprintf(h, "kiln %d %d %d %g\n", (int)i, fires[i].logs, fires[i].coal, fires[i].cook);
+    for (auto& [id, o] : furnaces)
+      fprintf(h, "furnace %llu %d %d %d %d %d %g %g %g\n", (unsigned long long)id, o.ore, o.ores, o.fuel, o.out, o.outs, o.burn,
+              o.heat, o.done);
+    for (auto& [id, o] : racks) fprintf(h, "rack %llu %d %d %g\n", (unsigned long long)id, o.hides, o.leather, o.t);
+    for (auto& [id, o] : chests)
+      for (int i = 0; i < ITEMS; i++)
+        if (o[i]) fprintf(h, "chest %llu %d %d\n", (unsigned long long)id, i, o[i]);
+    if (work.shape >= 0)
+      fprintf(h, "work %d %g %g %llu\n", work.shape, work.progress, work.heat, (unsigned long long)work.anvil);
     for (const Thing& o : things)
-      fprintf(h, "thing %d %.12g %.12g %.12g %g %g\n", o.shape, o.n.x, o.n.y, o.n.z, o.y, o.turn);
+      fprintf(h, "thing %d %.15g %.15g %.15g %.9g %.9g\n", o.shape, o.n.x, o.n.y, o.n.z, o.y, o.turn);
     for (size_t i = 0; i < pieces.size(); i++)
       if (pieces[i].half || pieces[i].open) fprintf(h, "state %d %d %d\n", (int)i, pieces[i].half, (int)pieces[i].open);
     fprintf(h, "warm %g\n", warmth);
@@ -673,6 +831,33 @@ struct Survival {
           good = fscanf(h, "%u", &e) == 1;
           if (good) digs[id].push_back(e);
         }
+      } else if (!strcmp(k, "forge")) {
+        good = fscanf(h, "%f %d %d %d", &lanternLeft, &pages, &goal, &forged) == 4;
+      } else if (!strcmp(k, "bed")) {
+        good = fscanf(h, "%lf %lf %lf", &bed.x, &bed.y, &bed.z) == 3;
+      } else if (!strcmp(k, "notch")) {
+        good = fscanf(h, "%d %d", &n, &v) == 2;
+        if (good && n >= 0 && n < ITEMS) notch[n] = std::clamp(v, 0, 3);
+      } else if (!strcmp(k, "kiln")) {
+        Fire f;
+        good = fscanf(h, "%d %d %d %f", &n, &f.logs, &f.coal, &f.cook) == 4;
+        if (good && n >= 0 && n < (int)fires.size()) fires[n].logs = f.logs, fires[n].coal = f.coal, fires[n].cook = f.cook;
+      } else if (!strcmp(k, "furnace")) {
+        Furnace o;
+        good = fscanf(h, "%llu %d %d %d %d %d %f %f %f", &id, &o.ore, &o.ores, &o.fuel, &o.out, &o.outs, &o.burn, &o.heat,
+                      &o.done) == 9;
+        if (good && o.ore >= -1 && o.ore < ITEMS && o.out >= -1 && o.out < ITEMS) furnaces[id] = o;
+      } else if (!strcmp(k, "rack")) {
+        Rack o;
+        good = fscanf(h, "%llu %d %d %f", &id, &o.hides, &o.leather, &o.t) == 4;
+        if (good) racks[id] = o;
+      } else if (!strcmp(k, "chest")) {
+        good = fscanf(h, "%llu %d %d", &id, &n, &v) == 3;
+        if (good && n >= 0 && n < ITEMS) chests[id][n] = std::clamp(v, 0, 9999);
+      } else if (!strcmp(k, "work")) {
+        good = fscanf(h, "%d %f %f %llu", &work.shape, &work.progress, &work.heat, &id) == 4;
+        work.anvil = id;
+        if (!good || work.shape >= SHAPES) work = {};
       } else if (!strcmp(k, "thing")) {
         Thing o;
         good = fscanf(h, "%d %lf %lf %lf %f %f", &o.shape, &o.n.x, &o.n.y, &o.n.z, &o.y, &o.turn) == 6;

@@ -66,6 +66,7 @@ namespace beachgame {
 #include "picture.h"
 #include "recorder.h"
 #include "survival.h"
+#include "survival_lore.inc"
 #include "game.h"
 
 // the large functions of struct Game
@@ -83,6 +84,8 @@ namespace beachgame {
 #include "survival.inc"
 #include "survival_build.inc"
 #include "survival_play.inc"
+#include "survival_forge.inc"
+#include "survival_beasts_stub.inc"
 #include "charts.inc"
 #include "frame.inc"
 
