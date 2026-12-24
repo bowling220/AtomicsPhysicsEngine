@@ -656,17 +656,17 @@ void metalOre(vec3 p, int which, float seed) {
     return;
   }
   if (which == 2) {  // coal breaks into bright flat steps
-    d += 0.016 * (abs(n3(q * 30.0 + seed) - 0.5) - 0.12) + 0.004 * (n3(q * 80.0) - 0.5);
+    d += 0.008 * (n3(q * 38.0 + seed) - 0.5) + 0.003 * (n3(q * 90.0) - 0.5);
     metalAdd(d * 0.55, MF_COAL, p);
     return;
   }
   d += 0.020 * (n3(q * 26.0 + seed) - 0.5) + 0.008 * (n3(q * 70.0) - 0.5);
   if (which == 0) {
     metalAdd(d * 0.7, MF_ROCK, p);
-    float where_ = 0.55 * n3(q * 24.0 + seed + 3.0) + 0.45 * n3(q * 75.0);
+    float where_ = 0.45 * n3(q * 24.0 + seed + 3.0) + 0.55 * n3(q * 75.0);
     // the green crust in little grapes, in patches over part of it
     float crust = d - 0.0015 - 0.0050 * n3(q * 120.0);
-    metalAdd(max(crust, (0.60 - where_) * 0.07) * 0.55, MF_MALACHITE, p);
+    metalAdd(max(crust, (0.61 - where_) * 0.07) * 0.55, MF_MALACHITE, p);
     // wires and knobs of native copper
     float nat = d - 0.0022 - 0.004 * n3(q * 90.0);
     metalAdd(max(nat, (0.67 - n3(q * 27.0 + seed + 11.0)) * 0.10) * 0.6, MF_NATIVE, p);
@@ -707,9 +707,8 @@ void metalCharcoal(vec3 p, float seed) {
     }
     q.xz = turned(q.xz, a);
     float d = max(length(q.yz) - r, abs(q.x) - len);
-    // cracked across and along, the ends broken
-    d += 0.0025 * max(1.0 - abs(fract(q.x * 55.0 + 2.0 * n3(q * 40.0)) - 0.5) / 0.09, 0.0);
-    d += 0.0050 * (n3(q * vec3(30.0, 110.0, 110.0) + seed) - 0.5);
+    // lumpy and broken, the cracks are in the colour
+    d += 0.0050 * (n3(q * vec3(60.0, 85.0, 85.0) + seed) - 0.5);
     metalAdd(d * 0.6, MF_CHARCOAL, vec3(q.x, q.y, len - abs(q.x)));
   }
 }
@@ -1018,10 +1017,10 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     depth = 0.0010 * (1.0 - 0.75 * bit);
   } else if (made == MF_COPPER || made == MF_NATIVE) {
     g.metal = 1.0;
-    g.alb = mix(vec3(0.165, 0.048, 0.027), vec3(0.330, 0.112, 0.055), smoothstep(0.25, 0.75, cloud));
+    g.alb = mix(vec3(0.120, 0.047, 0.035), vec3(0.245, 0.100, 0.070), smoothstep(0.25, 0.75, cloud));
     // dull brown where no hand or blow has rubbed it
     float tarnish = smoothstep(0.38, 0.68, 0.55 * n3(w * 21.0) + 0.45 * blot);
-    g.alb = mix(g.alb, vec3(0.070, 0.030, 0.021), 0.85 * tarnish);
+    g.alb = mix(g.alb, vec3(0.052, 0.029, 0.024), 0.88 * tarnish);
     g.rough = 0.20 + 0.24 * tarnish + 0.08 * grain;
     if (made == MF_COPPER) {
       // green only in the corners: round the eye and under the binding, a little at the foot of a bar
@@ -1033,7 +1032,7 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
       g.metal = 1.0 - green;
       g.rough = mix(g.rough, 0.85, green);
       float bright = kind == METAL_COPPER_BAR || kind == METAL_HAMMER ? 0.0 : smoothstep(0.0065, 0.0025, u.x);
-      g.alb = mix(g.alb, vec3(0.80, 0.39, 0.21), bright);
+      g.alb = mix(g.alb, vec3(0.62, 0.34, 0.24), bright);
       g.rough = mix(g.rough, 0.14, bright);
       g.bump = metalDents(p + seed, n, kind == METAL_COPPER_BAR ? 0.009 : 0.014, 0.0012, foot) * (1.0 - bright);
     }
@@ -1147,28 +1146,36 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     depth = 0.0008;
   } else if (made == MF_ROCK) {
     g.alb = mix(vec3(0.075, 0.066, 0.056), vec3(0.22, 0.20, 0.165), 0.6 * cloud + 0.4 * blot) * (0.75 + 0.5 * grain);
-    if (kind == METAL_COPPER_ORE) g.alb = mix(g.alb, vec3(0.06, 0.13, 0.085), 0.55 * smoothstep(0.50, 0.66, n3(w * 30.0 + 5.0)));
-    g.rough = 0.85;
+    if (kind == METAL_COPPER_ORE) g.alb = mix(g.alb, vec3(0.055, 0.095, 0.068), 0.6 * smoothstep(0.46, 0.70, n3(w * 30.0 + 5.0)));
+    // grains of pale and dark mineral
+    float salt = gearFine(w + 3.0, 300.0, foot);
+    g.alb *= 1.0 - 0.6 * smoothstep(0.36, 0.24, salt);
+    g.alb = mix(g.alb, vec3(0.30, 0.28, 0.24), smoothstep(0.70, 0.80, salt));
+    g.rough = 0.94;
+    g.bump = gearTilt(w, vec3(260.0), 0.0009, foot, n);
     soil = 0.4;
     f = vec3(70.0);
     depth = 0.0045;
   } else if (made == MF_MALACHITE) {
     float grape = gearFine(w, 210.0, foot), band = n3(w * 75.0);
-    g.alb = mix(vec3(0.003, 0.022, 0.014), vec3(0.022, 0.125, 0.070), smoothstep(0.25, 0.75, 0.55 * grape + 0.45 * band));
+    g.alb = mix(vec3(0.006, 0.022, 0.015), vec3(0.030, 0.100, 0.062), smoothstep(0.25, 0.75, 0.55 * grape + 0.45 * band));
     g.alb = mix(g.alb, vec3(0.008, 0.028, 0.095), 0.8 * smoothstep(0.68, 0.78, n3(w * 40.0 + 8.0)));  // blue azurite
-    g.alb = mix(g.alb, vec3(0.10, 0.085, 0.060), 0.6 * smoothstep(0.55, 0.72, n3(w * 55.0 + 2.0)));    // earth in it
-    g.rough = 0.45 + 0.4 * blot;
+    g.alb = mix(g.alb, vec3(0.10, 0.085, 0.060), 0.85 * smoothstep(0.46, 0.68, 0.6 * n3(w * 55.0 + 2.0) + 0.4 * grain));  // earth in it
+    g.alb *= 0.55 + 0.9 * gearFine(w + 5.0, 340.0, foot);
+    g.rough = 0.70 + 0.28 * blot;
+    g.bump = gearTilt(w, vec3(300.0), 0.0008, foot, n);
     f = vec3(230.0);
     depth = 0.0014;
   } else if (made == MF_RUSTORE) {
     float speck = gearFine(w, 260.0, foot);
-    g.alb = mix(vec3(0.028, 0.014, 0.011), vec3(0.135, 0.042, 0.017), smoothstep(0.25, 0.75, 0.4 * cloud + 0.3 * blot + 0.3 * grain));
+    g.alb = mix(vec3(0.024, 0.017, 0.016), vec3(0.100, 0.044, 0.026), smoothstep(0.25, 0.75, 0.4 * cloud + 0.3 * blot + 0.3 * grain));
     g.alb *= 0.55 + 0.9 * speck;
-    g.alb = mix(g.alb, vec3(0.22, 0.105, 0.028), 0.6 * smoothstep(0.66, 0.78, n3(w * 52.0 + 4.0)));  // ochre
+    g.alb = mix(g.alb, vec3(0.170, 0.100, 0.042), 0.55 * smoothstep(0.66, 0.78, n3(w * 52.0 + 4.0)));  // ochre
     float hem = smoothstep(0.62, 0.70, 0.5 * n3(w * 48.0 + 9.0) + 0.5 * gearFine(w, 130.0, foot));  // grey-blue metal showing
     g.alb = mix(g.alb, vec3(0.085, 0.085, 0.100), hem);
     g.metal = 0.85 * hem;
-    g.rough = mix(0.75, 0.28, hem);
+    g.rough = mix(0.92, 0.32, hem);
+    g.bump = gearTilt(w, vec3(250.0), 0.0009, foot, n) * (1.0 - hem);
     f = vec3(160.0);
     depth = 0.0028;
   } else if (made == MF_COAL) {
@@ -1176,7 +1183,8 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     float dull = smoothstep(0.42, 0.66, n3(w * 62.0));
     g.rough = mix(0.10, 0.6, dull);
     g.metal = 0.35 * (1.0 - dull);
-    g.alb += vec3(0.05) * g.metal;
+    g.alb += vec3(0.05) * g.metal + vec3(0.10) * step(0.80, gearFine(w, 330.0, foot));
+    g.bump = gearTilt(w, vec3(200.0), 0.0007, foot, n) * dull;
     f = vec3(130.0);
     depth = 0.0012;
   } else if (made == MF_CLAY) {
@@ -1187,9 +1195,9 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     f = vec3(210.0);
     depth = 0.0006;
   } else if (made == MF_CHARCOAL) {
-    float check = abs(fract(u.x * 130.0 + 3.0 * n3(w * 90.0)) - 0.5);
+    vec2 check = metalScars(vec2(u.x + seed, u.y + p.z), 0.0085);  // small squares, as wood chars
     g.alb = vec3(0.011, 0.010, 0.011) + vec3(0.030, 0.030, 0.034) * smoothstep(0.45, 0.8, gearFine(w * vec3(1.0, 3.0, 3.0), 90.0, foot));
-    g.alb *= 0.72 + 0.28 * smoothstep(0.05, 0.2, check);
+    g.alb *= 0.55 + 0.45 * smoothstep(0.0, 0.35, check.x);
     if (u.z < 0.003) g.alb = vec3(0.03) * (0.4 + 1.2 * blot);
     g.metal = 0.25;
     g.rough = 0.38 + 0.4 * blot;
