@@ -1,0 +1,378 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+// The board of the crafting screen, made of what lies about: weathered planks in a frame of sticks tied with cord, rusty sheet
+// metal with rivets, stitched canvas, leather, and lattices of twigs whose gaps hold your things. Made once for the size it is
+// shown at, then only copied (ui.frag). It is a list of parts laid over one another (survival_craft.inc); every part says how
+// high it is, and the light comes from the upper left.
+// Lengths are units of the panels (ui.h); pc.t dots make one. pc.s, pc.f: width and height in dots. pc.k: the first row, pc.b: how
+// many parts there are.
+#include "common.glsl"
+#include "craft.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int PLANKS = 1, SHEET = 2, STICK = 3, LASH = 4, LATTICE = 5, CANVAS = 6, PATCHES = 7, LEATHER = 8, ARROW = 9, HOLLOW = 10,
+          PLATE = 11;
+
+struct Look {
+  vec3 alb;
+  float high;  // units over the ground; what light and slopes are made of
+  float rough, metal, lit, a;
+};
+
+float foot;  // units in a dot
+
+float fine(float period) { return clamp(period / foot * 0.5 - 0.6, 0.0, 1.0); }  // 0: finer than the dots
+
+float fbm(vec2 p) {
+  float s = 0.0, a = 0.5;
+  [[dont_unroll]] for (int i = 0; i < 4; i++) {
+    s += a * vnoise(p);
+    p = p * 2.03 + vec2(17.3, 9.1);
+    a *= 0.5;
+  }
+  return s / 0.9375;
+}
+
+vec3 pick(float a, float b) { return hash3(ivec2(int(floor(a)), int(floor(b))), 2207); }
+
+float boxed(vec2 p, vec4 r, float round_) {  // distance to a rectangle x, y, w, h
+  vec2 h = 0.5 * r.zw, d = abs(p - r.xy - h) - h + round_;
+  return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - round_;
+}
+
+// lays something over what is there. d: distance to its edge, e: the same for the place its shadow comes from
+void over(inout Look s, float d, float e, float thick, vec3 alb, float high, float rough, float metal) {
+  float dark = 1.0 - smoothstep(-0.5 * thick, 1.3 * thick, e);
+  float in_ = clamp(0.5 - d / foot, 0.0, 1.0);
+  s.lit *= 1.0 - 0.72 * dark;
+  if (s.a < 1.0) s.a = max(s.a, 0.62 * dark);  // the shadow on the world behind
+  if (in_ <= 0.0) return;
+  float round_ = min(thick, 2.6), b = clamp(-d / round_, 0.0, 1.0);
+  high += thick * 0.35 + round_ * sqrt(b * (2.0 - b));
+  s.alb = mix(s.alb, alb, in_);
+  s.high = mix(s.high, high, in_);
+  s.rough = mix(s.rough, rough, in_);
+  s.metal = mix(s.metal, metal, in_);
+  s.lit = mix(s.lit, 1.0, in_);
+  s.a = max(s.a, in_);
+}
+
+vec2 shade_(vec2 p, float thick) { return p - vec2(0.55, 0.95) * thick; }
+
+// ---- what things are made of. Each gives colour, a height of its own, roughness
+
+// u runs along the grain
+vec3 wood(vec2 p, float seed, out float h, out float rough) {
+  vec3 r = pick(seed, 3.0);
+  float bend = 5.0 * (vnoise(vec2(p.x * 0.013, seed)) - 0.5) + 2.0 * (vnoise(vec2(p.x * 0.05, p.y * 0.05 + seed)) - 0.5);
+  vec2 q = vec2(p.x, p.y + bend);
+  // a knot pushes the grain aside
+  float cell = floor(p.x / 190.0 + r.x);
+  vec3 k = pick(cell, seed + 7.0);
+  vec2 at = vec2((cell - r.x + 0.25 + 0.5 * k.x) * 190.0, 12.0 + 32.0 * k.y), v = (p - at) * vec2(0.55, 1.0);
+  float near_ = length(v), knot = k.z < 0.55 ? exp(-near_ * near_ / 60.0) : 0.0;
+  q.y += sign(v.y + 0.01) * 5.0 * knot;
+  float rings = fbm(vec2(q.x * 0.006 + seed * 3.7, q.y * 0.21 + seed * 11.0)),
+        fibre = fbm(vec2(q.x * 0.035 + seed, q.y * 1.15)), hair = vnoise(vec2(q.x * 0.07, q.y * 2.6 + seed * 5.0));
+  float crack = smoothstep(0.045, 0.0, abs(rings - 0.52)) * smoothstep(0.52, 0.72, vnoise(vec2(p.x * 0.018 + seed, seed * 9.0)));
+  float line = smoothstep(0.10, 0.0, abs(fract(rings * 5.0) - 0.5) - 0.12);
+  vec3 c = mix(vec3(0.150, 0.092, 0.050), vec3(0.300, 0.205, 0.125), 0.25 + 0.75 * fibre);
+  c = mix(c, vec3(0.110, 0.066, 0.037), 0.55 * line);
+  c *= 0.85 + 0.30 * r.y + 0.22 * (hair - 0.5) * fine(0.8);
+  float grey = smoothstep(0.35, 0.75, fbm(p * vec2(0.012, 0.05) + seed * 2.0));  // where the rain has bleached it
+  c = mix(c, vec3(dot(c, vec3(0.42, 0.42, 0.16))) * vec3(1.10, 1.04, 0.96), 0.62 * grey);
+  c = mix(c, vec3(0.055, 0.030, 0.017), 0.85 * knot * smoothstep(0.0, 0.6, knot));
+  c *= 1.0 - 0.80 * crack;
+  h = 0.9 * fibre + 0.35 * hair * fine(0.8) - 1.5 * crack - 0.5 * line + 0.5 * knot;
+  rough = 0.75;
+  return c;
+}
+
+// style: 0 old paint gone to rust, 1 soot and heat, 2 worked steel
+vec3 iron(vec2 p, float d, float seed, int style, out float h, out float rough, out float metal) {
+  float big = fbm(p * 0.017 + seed * 7.3), mid = fbm(p * 0.075 + seed * 3.1), tiny = fbm(p * 0.55 + seed);
+  float edge = exp(-max(-d, 0.0) / 9.0), run = fbm(vec2(p.x * 0.11 + seed, p.y * 0.012));
+  float rust = smoothstep(0.42, 0.60, 0.50 * big + 0.28 * mid + 0.22 * run + 0.22 * edge + 0.10 * (tiny - 0.5) - (style == 2 ? 0.10 : style == 1 ? 0.05 : 0.0));
+  float deep = smoothstep(0.55, 0.80, mid + 0.35 * (tiny - 0.5) + 0.15 * edge);
+  vec3 paint = style == 0 ? vec3(0.074, 0.088, 0.078) : style == 1 ? vec3(0.040, 0.036, 0.034) : vec3(0.170, 0.175, 0.180);
+  paint *= 0.75 + 0.5 * mid;
+  vec3 rusty = mix(vec3(0.118, 0.056, 0.030), vec3(0.042, 0.024, 0.017), deep);
+  rusty = mix(rusty, vec3(0.175, 0.094, 0.046), 0.40 * smoothstep(0.55, 0.75, tiny) * (1.0 - deep));
+  vec3 c = mix(paint, rusty, rust);
+  // a pale line where the paint has just let go
+  float lip = smoothstep(0.0, 0.5, rust) * smoothstep(1.0, 0.5, rust);
+  c = mix(c, vec3(0.23, 0.20, 0.17), 0.30 * lip);
+  metal = mix(style == 2 ? 0.85 : 0.10, 0.05, rust);
+  rough = mix(style == 2 ? 0.38 : 0.55, 0.92, rust);
+  h = 5.0 * (big - 0.5) * 1.6 + 0.9 * rust * (0.6 + tiny) + 0.35 * tiny - 0.5 * deep;
+  // scratches, all ways
+  [[dont_unroll]] for (int i = 0; i < 3; i++) {
+    float w = 90.0 + 47.0 * float(i);
+    vec2 g = floor(p / w);
+    vec3 r = pick(g.x + seed * 13.0 + float(i) * 31.0, g.y);
+    vec2 q = p - (g + 0.2 + 0.6 * r.xy) * w;
+    float a = 6.283 * r.z, u = q.x * cos(a) + q.y * sin(a), v = q.y * cos(a) - q.x * sin(a) + 0.006 * u * u * (r.x - 0.5);
+    float cut = smoothstep(0.9, 0.25, abs(v) / max(1.0, foot * 0.8)) * smoothstep(0.36 * w * r.y + 4.0, 0.2 * w * r.y, abs(u));
+    c = mix(c, vec3(0.34, 0.33, 0.31), 0.55 * cut);
+    metal = mix(metal, 0.8, 0.6 * cut);
+    h -= 0.5 * cut;
+  }
+  return c;
+}
+
+vec3 cloth(vec2 p, float seed, vec3 dye, out float h) {
+  float t = max(2.4, 3.2 * foot);
+  vec2 w = p * 6.2831853 / t;
+  float weave = 0.5 + 0.25 * (sin(w.x) * cos(w.y) + sin(w.x + w.y) * 0.4), folds = fbm(p * vec2(0.013, 0.010) + seed * 5.0),
+        blot = fbm(p * 0.022 + seed * 9.0), slub = vnoise(vec2(p.x * 0.05, p.y * 0.9 + seed)) + vnoise(vec2(p.x * 0.9, p.y * 0.05 + seed));
+  vec3 c = dye * (0.80 + 0.22 * weave + 0.22 * (slub - 1.0)) * (0.78 + 0.44 * folds);
+  c = mix(c, c * vec3(0.55, 0.46, 0.37), 0.75 * smoothstep(0.50, 0.78, blot));  // stains
+  h = 0.55 * weave + 7.0 * folds + 0.25 * slub;
+  return c;
+}
+
+vec3 hide(vec2 p, float seed, vec3 dye, out float h, out float rough) {
+  float grain = fbm(p * 0.62 + seed), wear = fbm(p * 0.020 + seed * 3.0), rub = fbm(p * vec2(0.055, 0.085) + seed * 7.0);
+  // pores: short dents between the grains; folds only here and there, and soft
+  float pore = smoothstep(0.40, 0.25, vnoise(p * 1.1 + seed * 3.0)) * fine(1.8),
+        fold = smoothstep(0.030, 0.0, abs(rub - 0.5)) * smoothstep(0.52, 0.70, wear);
+  h = 0.8 * grain + 4.0 * wear - 0.5 * pore - 0.5 * fold;
+  rough = 0.58 + 0.25 * grain;
+  return dye * (0.55 + 0.35 * grain + 0.75 * wear) * (1.0 - 0.18 * fold - 0.25 * pore) + 0.014 * smoothstep(0.55, 0.75, rub);
+}
+
+// ---- parts
+
+// a stick along x from 0 to len, its middle line at y = 0
+void stick(inout Look s, vec2 p, float len, float r, float seed) {
+  if (p.x < -r * 3.0 || p.x > len + r * 4.0 || abs(p.y) > r * 4.0) return;
+  float bend = r * 0.55 * (vnoise(vec2(p.x * 0.9 / (r * 9.0), seed * 3.0)) - 0.5) * 2.0,
+        fat = r * (0.86 + 0.26 * vnoise(vec2(p.x / (r * 5.0), seed * 7.0 + 3.0)));
+  float node = floor(p.x / (r * 17.0) + 0.5), nx = p.x - (node + 0.3 * (pick(node, seed).x - 0.5)) * r * 17.0;
+  fat *= 1.0 + 0.22 * exp(-nx * nx / (r * r * 0.6));
+  float y = p.y - bend, ragged = r * 0.8 * (vnoise(vec2(y / r * 2.3, seed)) - 0.5);
+  float d = max(abs(y) - fat, max(-p.x + ragged, p.x - len + ragged));
+  vec2 o = shade_(p, r * 0.9);
+  float e = max(abs(o.y - bend) - fat, max(-o.x, o.x - len));
+  float v = clamp(y / fat, -0.999, 0.999), round_ = asin(v) * fat, up = fat * sqrt(1.0 - v * v);
+  vec2 q = vec2(p.x, round_) / max(r, 4.0) * 7.0;
+  float bark = fbm(vec2(q.x * 0.10 + seed * 5.0, q.y * 0.50)), plate = fbm(vec2(q.x * 0.045, q.y * 0.22 + seed * 2.0)),
+        split = smoothstep(0.07, 0.0, abs(bark - 0.47));
+  vec3 c = mix(vec3(0.075, 0.046, 0.028), vec3(0.200, 0.140, 0.090), bark);
+  c = mix(c, vec3(0.225, 0.205, 0.170) * (0.7 + 0.5 * bark), 0.55 * smoothstep(0.55, 0.72, plate));
+  // where hands and weather have taken the bark, the wood shows
+  float bare = smoothstep(0.60, 0.66, fbm(vec2(q.x * 0.030 + seed * 9.0, q.y * 0.10)));
+  c = mix(c, vec3(0.330, 0.225, 0.130) * (0.8 + 0.3 * vnoise(vec2(q.x * 0.1, q.y * 2.0))), bare);
+  c *= 1.0 - 0.6 * split * (1.0 - bare);
+  float end_ = min(p.x, len - p.x) - ragged;
+  c = mix(c, vec3(0.360, 0.250, 0.150), smoothstep(r * 0.55, r * 0.35, end_));
+  over(s, d, e, r * 0.9, c, up * 1.15 + 0.10 * r * (bark - split * (1.0 - bare)), 0.8, 0.0);
+}
+
+// cord. how: 0 two bands crosswise over the crossing of two sticks, 1 wound round one that lies, 2 round one that stands
+void lash(inout Look s, vec2 p, vec2 half_, float seed, int how) {
+  float r = half_.y, t = clamp(r * 0.36, 2.0, 4.0);
+  [[dont_unroll]] for (int i = 0; i < 2; i++) {
+    if (how > 0 && i == 1) break;
+    float a = how == 0 ? (i == 0 ? 0.7071 : -0.7071) : 0.0;
+    // q.x across the turns, q.y along the cord
+    vec2 q = how == 0 ? vec2(p.x * 0.7071 + p.y * a, p.y * 0.7071 - p.x * a) : how == 1 ? p : p.yx,
+         o = shade_(p, 2.5), q2 = how == 0 ? vec2(o.x * 0.7071 + o.y * a, o.y * 0.7071 - o.x * a) : how == 1 ? o : o.yx;
+    float turns = how == 0 ? 3.0 : 6.0, wide = 0.5 * turns * t, long_ = how == 0 ? 1.42 * r : 0.86 * r, n = q.x + 0.10 * q.y,
+          turn = floor(n / t + 0.5 * turns), f = fract(n / t + 0.5 * turns) - 0.5;
+    vec3 v = pick(turn, seed + float(i));
+    float d = max(abs(n) - wide, abs(q.y) - long_ - 0.35 * t * (v.x - 0.5)), e = max(abs(q2.x + 0.10 * q2.y) - wide, abs(q2.y) - long_);
+    float strand = 0.5 + 0.5 * sin((q.y * 1.25 + f * t * 1.6) * 6.2831853 / max(t * 1.1, 3.0 * foot)),
+          body = sqrt(max(1.0 - 4.0 * f * f, 0.0)), around_ = sqrt(max(1.0 - square(q.y / (long_ + 0.8)), 0.0));
+    vec3 c = mix(vec3(0.060, 0.038, 0.021), vec3(0.300, 0.215, 0.125), body * (0.50 + 0.50 * strand)) * (0.75 + 0.45 * v.y);
+    over(s, d, e, 2.2, c, t * 0.60 * body + 0.35 * strand + r * 0.85 * around_ + 3.0 + 1.5 * float(i), 0.9, 0.0);
+  }
+}
+
+void rivet(inout Look s, vec2 p, float r, float seed) {
+  float d = length(p) - r, e = length(shade_(p, 2.0)) - r;
+  if (d > 7.0) return;
+  float up = sqrt(max(1.0 - dot(p, p) / (r * r), 0.0)), t = vnoise(p * 0.9 + seed * 17.0);
+  s.alb *= 1.0 - 0.45 * smoothstep(3.5, 0.0, d);  // rust and dirt gather round it
+  over(s, d, e, 1.8, mix(vec3(0.21, 0.19, 0.175), vec3(0.170, 0.072, 0.030), smoothstep(0.35, 0.65, t)), r * 0.9 * up, 0.5, 0.6);
+}
+
+void sheet(inout Look s, vec2 p, vec4 r, float seed, int style, float thick) {
+  float bent = 1.6 * (vnoise(vec2(p.x * 0.030, seed * 3.0)) - 0.5) + 1.6 * (vnoise(vec2(p.y * 0.040, seed * 5.0)) - 0.5) +
+               0.7 * (vnoise(p * 0.35 + seed) - 0.5);
+  float cut = 5.0 + 5.0 * pick(seed, 1.0).x;  // corners cut off or torn
+  float d = boxed(p, r, 2.0) + bent;
+  vec2 c = abs(p - r.xy - 0.5 * r.zw) - 0.5 * r.zw;
+  float corner = (c.x + c.y + cut) * 0.7071;
+  d = max(d, corner);
+  float e = boxed(shade_(p, thick), r, 3.0);
+  float h, rough, metal;
+  vec3 a = iron(p, d, seed, style, h, rough, metal);
+  a = mix(a, vec3(0.32, 0.30, 0.28), 0.55 * smoothstep(-2.4, -0.4, d) * vnoise(p * 0.4 + seed));  // bright worn edge
+  over(s, d, e, thick, a, h, rough, metal);
+}
+
+void rivets(inout Look s, vec2 p, vec4 r, float inset, float seed, float size) {
+  vec2 a = r.xy + inset, b = r.xy + r.zw - inset, n = max(floor((b - a) / 74.0 + 0.5), vec2(1.0)), w = (b - a) / n,
+       k = clamp(floor((p - a) / w + 0.5), vec2(0.0), n);
+  if (k.x > 0.5 && k.x < n.x - 0.5 && k.y > 0.5 && k.y < n.y - 0.5) return;
+  vec3 h = pick(k.x + seed * 3.0, k.y);
+  rivet(s, p - a - k * w - 1.2 * (h.xy - 0.5), size, seed + k.x + 9.0 * k.y);
+}
+
+// a seam: short stitches along a line. u along it, v off it
+void stitches(inout Look s, float u, float v, float seed, vec3 thread) {
+  const float LONG = 9.0;
+  float k = floor(u / LONG);
+  vec3 r = pick(k, seed);
+  vec2 q = vec2(u - (k + 0.5) * LONG, v + 0.9 * (r.x - 0.5) + 0.10 * (r.y - 0.5) * (u - (k + 0.5) * LONG));
+  float d = length(vec2(max(abs(q.x) - 2.6, 0.0), q.y)) - 0.95, e = length(vec2(max(abs(q.x - 0.6) - 2.6, 0.0), q.y - 1.0)) - 0.95;
+  float hole = length(vec2(abs(q.x) - 3.6, q.y)) - 0.7;
+  s.high -= 1.1 * smoothstep(3.2, 0.0, abs(q.y));  // the thread pulls the cloth down
+  s.alb *= 1.0 - 0.7 * clamp(0.5 - hole / foot, 0.0, 1.0);
+  over(s, d, e, 0.9, thread * (0.85 + 0.3 * sin(q.x * 3.0)), 1.4, 0.8, 0.0);
+}
+
+void hem(inout Look s, vec2 p, vec4 r, float inset, float seed, vec3 thread) {
+  vec2 c = r.xy + 0.5 * r.zw, h = 0.5 * r.zw - inset, q = p - c, a = abs(q) - h;
+  if (max(a.x, a.y) > 4.0 || max(a.x, a.y) < -4.0) return;
+  if (a.x > a.y) stitches(s, q.y + 500.0, a.x, seed + (q.x > 0.0 ? 1.0 : 2.0), thread);
+  else stitches(s, q.x + 500.0, a.y, seed + (q.y > 0.0 ? 3.0 : 4.0), thread);
+}
+
+// a hole in the board: r its edge, deep how dark it gets
+void hollow(inout Look s, vec2 p, vec4 r, float seed, float deep, vec3 dye) {
+  float d = boxed(p, r, 4.0), in_ = clamp(0.5 - d / foot, 0.0, 1.0);
+  if (in_ <= 0.0) return;
+  float h, rough;
+  vec3 a = hide(p, seed, dye, h, rough);
+  // the rim keeps the light off along the top and the left
+  float top = p.y - r.y, left = p.x - r.x, shadow = min(smoothstep(-1.0, deep, top), smoothstep(-1.0, 0.7 * deep, left)),
+        round_ = smoothstep(0.0, 0.8 * deep, -d);
+  s.alb = mix(s.alb, a * (0.45 + 0.55 * round_), in_);
+  s.high = mix(s.high, h, in_);
+  s.rough = mix(s.rough, rough, in_);
+  s.metal *= 1.0 - in_;
+  s.a = max(s.a, in_);
+  s.lit = mix(s.lit, 0.30 + 0.70 * shadow, in_);
+}
+
+float arrowed(vec2 p, vec4 r) {
+  float m = r.x + 0.52 * r.z, y = abs(p.y - r.y - 0.5 * r.w), shaft = max(max(r.x - p.x, p.x - m - 2.0), y - 0.20 * r.w),
+        slope = 0.5 * r.w / (0.48 * r.z), head = max(m - p.x, (y - (r.x + r.z - p.x) * slope) / sqrt(1.0 + slope * slope));
+  return min(shaft, head);
+}
+
+Look laid(vec2 p) {
+  Look s = Look(vec3(0.0), 0.0, 0.9, 0.0, 1.0, 0.0);
+  int n = int(pc.b);
+  [[dont_unroll]] for (int i = 0; i < n; i++) {
+    vec4 r = pc.g.UIV.d[CRAFT_ASK + 1024 + 3 * i];
+    if (any(lessThan(p, r.xy - 34.0)) || any(greaterThan(p, r.xy + r.zw + 34.0))) continue;
+    vec4 b = pc.g.UIV.d[CRAFT_ASK + 1025 + 3 * i], c = pc.g.UIV.d[CRAFT_ASK + 1026 + 3 * i];
+    int kind = int(b.x);
+    float seed = b.y, h, rough, metal;
+    if (kind == PLANKS) {
+      // boards beside each other, none as long as the next, on something dark
+      if (boxed(p, r, 0.0) < -7.0) s = Look(vec3(0.012, 0.008, 0.005), -6.0, 1.0, 0.0, 0.5, 1.0);
+      float wide = b.z, k = clamp(floor((p.y - r.y) / wide), 0.0, floor(r.w / wide + 0.5) - 1.0), v = p.y - r.y - k * wide;
+      vec3 q = pick(k, seed);
+      vec4 one = vec4(r.x - 7.0 * q.x, r.y + k * wide + 0.8, r.z + 7.0 * (q.x + q.y), wide - 1.6);
+      float gnaw = 1.8 * (vnoise(vec2(p.x * 0.045, seed + k * 7.0)) - 0.5) + 1.5 * (vnoise(vec2(p.y * 0.4, seed + k)) - 0.5) *
+                       smoothstep(12.0, 0.0, min(p.x - one.x, one.x + one.z - p.x));
+      float d = boxed(p, one, 1.5) + gnaw;
+      vec3 a = wood(vec2(p.x + 700.0 * q.z, v), seed + k * 3.0, h, rough);
+      a *= 1.0 - 0.75 * smoothstep(-3.5, 0.0, d);
+      over(s, d, boxed(shade_(p, 9.0), r, 4.0), 5.0, a * b.w, 1.3 * h, rough, 0.0);
+      // nails at both ends
+      float side = p.x < r.x + 0.5 * r.z ? one.x + 24.0 : one.x + one.z - 24.0;
+      rivet(s, vec2(p.x - side, abs(v - 0.5 * wide) - 0.27 * wide), 2.6, seed + k);
+    } else if (kind == SHEET || kind == PLATE) {
+      sheet(s, p, r, seed, int(b.z), kind == SHEET ? 5.0 : 3.0);
+      if (kind == SHEET) rivets(s, p, r, 11.0, seed, 3.6);
+      else {
+        vec2 m = p - r.xy - 0.5 * r.zw;  // a rivet at each end
+        rivet(s, r.z > r.w ? vec2(abs(m.x) - 0.5 * r.z + 9.0, m.y) : vec2(m.x, abs(m.y) - 0.5 * r.w + 14.0), 2.7, seed);
+      }
+    } else if (kind == STICK) {
+      if (r.z > r.w) stick(s, p - vec2(r.x, r.y + 0.5 * r.w), r.z, 0.5 * r.w, seed);
+      else stick(s, vec2(p.y - r.y, p.x - r.x - 0.5 * r.z), r.w, 0.5 * r.z, seed);
+    } else if (kind == LASH) {
+      lash(s, p - r.xy - 0.5 * r.zw, 0.5 * r.zw, seed, int(b.z));
+    } else if (kind == LATTICE) {
+      // twigs across each other; the gaps are the places for things. b.z: a gap and a twig, b.w: how thick a twig is
+      vec2 step_ = vec2(b.z), many = round(r.zw / b.z), q = p - r.xy, k = clamp(floor(q / step_), vec2(0.0), many - 1.0);
+      hollow(s, p, vec4(r.xy + k * step_, step_), seed + k.x + 13.0 * k.y, 15.0, vec3(0.062, 0.041, 0.027));
+      vec2 j = clamp(round(q / step_), vec2(0.0), many), off = q - j * step_;
+      float t = b.w;
+      stick(s, vec2(q.y + 7.0, off.x), r.w + 14.0, t, seed + 31.0 + j.x);
+      stick(s, vec2(q.x + 7.0, off.y), r.z + 14.0, t, seed + 71.0 + j.y);
+      if (mod(j.x + j.y, 2.0) < 0.5 || c.x > 0.5) lash(s, off, vec2(t * 1.9, t * 1.65), seed + j.x * 7.0 + j.y, 0);
+    } else if (kind == CANVAS) {
+      float rag = 2.6 * (vnoise(vec2(p.x * 0.05, seed)) - 0.5) + 2.6 * (vnoise(vec2(p.y * 0.05, seed + 4.0)) - 0.5) +
+                  1.8 * (vnoise(p * 0.9 + seed) - 0.5) * fine(1.2);
+      float d = boxed(p, r, 5.0) + rag;
+      vec3 a = cloth(p, seed, vec3(c.x, c.y, c.z), h);
+      a = mix(a, a * vec3(0.62, 0.52, 0.42), smoothstep(-26.0, 0.0, d) * 0.8);
+      over(s, d, boxed(shade_(p, 4.0), r, 5.0), 2.4, a, h, 0.92, 0.0);
+      hem(s, p, r, 9.0, seed, vec3(0.150, 0.090, 0.050));
+    } else if (kind == LEATHER) {
+      float d = boxed(p, r, 7.0) + 1.6 * (vnoise(p * 0.06 + seed) - 0.5);
+      vec3 a = hide(p, seed, vec3(c.x, c.y, c.z), h, rough);
+      a = mix(a, a * 1.9 + 0.012, 0.5 * smoothstep(-3.5, -0.5, d));  // rubbed pale along the edge
+      over(s, d, boxed(shade_(p, 4.0), r, 7.0), 2.8, a, h, rough, 0.0);
+      hem(s, p, r, 8.0, seed, vec3(0.300, 0.215, 0.125));
+    } else if (kind == PATCHES) {
+      // scraps of cloth and leather sewn on in rows, one for each recipe. b.z: from one to the next, b.w: how large
+      vec2 many = round(r.zw / b.z), k = clamp(floor((p - r.xy) / b.z), vec2(0.0), many - 1.0),
+           at = r.xy + (k + 0.5) * b.z;
+      float id = k.x + 17.0 * k.y + seed;
+      vec3 q = pick(id, seed);
+      vec3 dye = q.x < 0.34 ? vec3(0.105, 0.066, 0.038) : q.x < 0.58 ? vec3(0.066, 0.064, 0.044)
+                                                                         : q.x < 0.80 ? vec3(0.055, 0.062, 0.068) : vec3(0.092, 0.048, 0.034);
+      vec4 one = vec4(at - 0.5 * b.w, b.w, b.w);
+      float a = 0.05 * (q.y - 0.5);
+      vec2 u = p - at, w = at + vec2(u.x + a * u.y, u.y - a * u.x);
+      float d = boxed(w, one, 3.0) + 1.2 * (vnoise(p * 0.12 + id) - 0.5);
+      vec3 col = q.x < 0.34 ? hide(p, id, dye, h, rough) : cloth(p, id, dye * 1.1, h);
+      if (q.x >= 0.34) rough = 0.92;
+      over(s, d, boxed(shade_(w, 2.0), one, 3.0), 1.8, col, h * 0.8, rough, 0.0);
+      hem(s, w, one, 4.0, id, vec3(0.340, 0.265, 0.170));
+    } else if (kind == ARROW) {
+      float bent = 0.9 * (vnoise(p * 0.12 + seed) - 0.5), d = arrowed(p, r) + bent;
+      vec3 a = iron(p, d, seed, int(b.z), h, rough, metal);
+      a = mix(a, vec3(0.33, 0.31, 0.29), 0.6 * smoothstep(-2.2, -0.4, d));
+      over(s, d, arrowed(shade_(p, 3.5), r), 3.0, a, h, rough, metal);
+      rivet(s, p - vec2(r.x + 0.17 * r.z, r.y + 0.5 * r.w), 2.7, seed);
+      rivet(s, p - vec2(r.x + 0.64 * r.z, r.y + 0.5 * r.w), 2.7, seed + 1.0);
+    } else if (kind == HOLLOW) hollow(s, p, r, seed, b.z, vec3(c.x, c.y, c.z));
+  }
+  return s;
+}
+
+void main() {
+  int wide = int(pc.s), high = int(pc.f);
+  ivec2 at = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, int(pc.k));
+  if (at.x >= wide || at.y >= high) return;
+  if (at.x + at.y == 0) pc.g.CAVE.d[CRAFT_BOARD] = pc.s;
+  foot = 1.0 / pc.t;
+  vec2 p = (vec2(at) + 0.5) * foot;
+  Look s = laid(p);
+  uint out_ = 0u;
+  if (s.a > 0.0) {
+    float hx = laid(p + vec2(foot, 0.0)).high, hy = laid(p + vec2(0.0, foot)).high;
+    vec2 g = clamp(vec2(hx - s.high, hy - s.high) / foot, vec2(-2.2), vec2(2.2));
+    vec3 N = normalize(vec3(-g * 0.55, 1.0)), L = normalize(vec3(-0.50, -0.78, 0.72)), H = normalize(L + vec3(0.0, 0.0, 1.0));
+    float sun = max(dot(N, L), 0.0) * s.lit, smooth_ = square(1.0 - s.rough), power = 6.0 + 150.0 * smooth_;
+    vec3 light = vec3(1.55, 1.36, 1.12) * sun + vec3(0.20, 0.215, 0.24) * (0.30 + 0.70 * s.lit) * (0.75 + 0.25 * N.z);
+    vec3 col = s.alb * (1.0 - 0.6 * s.metal) * light;
+    vec3 f0 = mix(vec3(0.04), s.alb, s.metal);
+    col += f0 * (vec3(1.55, 1.36, 1.12) * sun * raised(max(dot(N, H), 0.0), power) * (power + 8.0) * 0.04 * (0.15 + smooth_) +
+                 s.metal * vec3(0.32, 0.35, 0.40) * (0.5 - 0.5 * N.y) * s.lit);
+    col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
+    col = raised(col, vec3(1.0 / 2.2)) + (hash3(at, 77) - 0.5) / 255.0;
+    out_ = packUnorm4x8(vec4(clamp(col, 0.0, 1.0), s.a));
+  }
+  pc.g.CAVE.d[CRAFT_BOARD + 1 + at.x + wide * at.y] = out_;
+}

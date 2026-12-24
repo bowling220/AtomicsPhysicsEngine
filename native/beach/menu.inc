@@ -156,7 +156,7 @@ void Game::menu(int W, int H) {
   if (menuPage == S::WEATHERPAGE)
     ui.labelf("Now: %s, wind %.0f m/s. K goes to the next kind while you play.", S::SKIES[kind], windy());
   if (menuPage == S::SHOWCASE) showcase();
-  else if (menuPage == S::POWERPAGE) surv ? craftPage() : powerPage();
+  else if (menuPage == S::POWERPAGE) powerPage();  // in Survival: survival_craft.inc
   else if (menuPage == S::WORLDPAGE) travelPage();
   else if (menuPage == JOURNALPAGE) journalPage();
   if (!menuOpen) return;

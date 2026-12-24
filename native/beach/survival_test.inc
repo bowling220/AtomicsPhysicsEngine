@@ -1033,6 +1033,288 @@ std::string testSurvival(void (*pump)()) {
     }
     G.gallery.clear();
   }
+  // the crafting screen, worked with the mouse as a player does: docs\survival_k<n>.png
+  if (wcsstr(GetCommandLineW(), L" craftui")) {
+    Survival& s = *G.surv;
+    using Sv = Survival;
+    auto& o = G.craft_;
+    auto press = [&](int k) {
+      in.hit[k] = true;
+      run(2);
+    };
+    auto hot = [&](int what, int which) -> const Game::CraftScreen::Hot* {
+      for (auto& h : o.hot)
+        if (h.what == what && h.which == which) return &h;
+      return nullptr;
+    };
+    auto point = [&](int what, int which) {
+      const auto* h = hot(what, which);
+      if (!h) return false;
+      ui.px = int((h->x + h->w / 2) * ui.scale);
+      ui.py = int((h->y + h->h / 2) * ui.scale);
+      run(1);
+      return true;
+    };
+    auto click = [&](int what, int which) {
+      if (!point(what, which)) return false;
+      ui.mPressed = ui.mDown = true;
+      run(1);
+      ui.mDown = false;
+      ui.mReleased = true;
+      run(1);
+      return true;
+    };
+    auto away = [&] {
+      ui.px = ui.py = 2;
+      run(1);
+    };
+    auto recipe = [&](int makes) {
+      for (int i = 0; i < Sv::RECIPES; i++)
+        if (Sv::BOOK[i].makes == makes && Sv::BOOK[i].where != Sv::JOB) return i;
+      return -1;
+    };
+    auto until = [&](float seconds, auto done) {
+      for (int i = 0; i < int(60 * seconds) && !done(); i++) run(1);
+      return done();
+    };
+    // the pictures of the things are made while you play
+    const double t0 = now();
+    until(60, [&] { return G.beach.crafting.made >= (int)G.beach.crafting.things.size(); });
+    note("  %d of %d pictures after %.1f s\n", G.beach.crafting.made, (int)G.beach.crafting.things.size(), now() - t0);
+    say("all pictures are made", G.beach.crafting.made > 40 && G.beach.crafting.made == (int)G.beach.crafting.things.size());
+    G.pitch = -0.1f;
+    run(30);
+    speed("the world alone");
+
+    // nothing in the bag
+    for (int i = 0; i < Sv::ITEMS; i++) s.have[i] = 0;
+    s.hand = -1;
+    press(VK_TAB);
+    say("Tab opens it", menuOpen && menuPage == Settings::POWERPAGE && !o.hot.empty());
+    until(5, [&] { return !G.beach.crafting.fresh; });
+    run(3);
+    away();
+    pic(L"k0_empty");
+    speed("with the screen open");
+    const int rope = recipe(Sv::ROPE), knife = recipe(Sv::KNIFE);
+    {
+      click('r', knife);
+      say("a click chooses a recipe", o.chosen == knife);
+      const auto before = std::vector<int>(s.have, s.have + Sv::ITEMS);
+      click('m', 0);
+      click('b', 0);
+      click('b', 1);
+      in.hit[VK_RETURN] = true;
+      run(30);
+      say("what cannot be made does nothing", menuOpen && s.making < 0 && before == std::vector<int>(s.have, s.have + Sv::ITEMS));
+      away();
+      pic(L"k1_lacking");
+    }
+
+    // some of everything
+    const std::pair<int, int> SOME[] = { { Sv::STICK, 14 }, { Sv::STONE, 7 },  { Sv::FLINT, 3 }, { Sv::FIBRE, 23 }, { Sv::LOG, 6 },
+                                         { Sv::KNIFE, 1 },  { Sv::AXE, 1 },    { Sv::MEAT, 2 },  { Sv::FEATHER, 5 }, { Sv::HIDE, 3 },
+                                         { Sv::TORCH, 2 },  { Sv::CHARCOAL, 4 } };
+    for (auto [i, n] : SOME) s.have[i] = n;
+    run(2);
+    click('r', rope);
+    away();
+    pic(L"k2_mixed");
+    {
+      const Sv::Recipe& r = Sv::BOOK[rope];
+      const int item = r.of[0].item, cost = r.of[0].n, a = s.have[item], got = s.have[Sv::ROPE];
+      click('m', 0);
+      say("a click on the result begins it", s.making == rope && menuOpen);
+      until(12, [&] { return s.making < 0; });
+      say("one is made and paid for", s.have[Sv::ROPE] == got + r.n && s.have[item] == a - cost);
+      const int b1 = s.have[item], most = b1 / cost;
+      o.shift = true;
+      click('m', 0);
+      o.shift = false;
+      until(60, [&] { return s.making < 0 && !o.more; });
+      note("  with Shift: %d more, %d of %d left\n", (s.have[Sv::ROPE] - got) / r.n - 1, s.have[item], b1);
+      say("with Shift as many as can be", s.have[Sv::ROPE] == got + r.n * (1 + most) && s.have[item] == b1 - most * cost);
+      s.have[item] += cost;
+      in.hit[VK_RETURN] = true;
+      run(2);
+      say("Enter makes one as well", s.making == rope);
+      until(12, [&] { return s.making < 0; });
+    }
+    // lay two things down
+    for (auto [i, n] : SOME) s.have[i] = n;
+    run(1);
+    click('n', 0);
+    click('i', Sv::STICK);
+    say("a thing can be laid down", o.laid[0] == Sv::STICK && s.have[Sv::STICK] == 14);
+    pic(L"k3_laid");
+    click('n', 0);
+    say("and taken back", o.laid[0] < 0);
+    if (const auto* h = hot('i', Sv::STICK)) {  // the same by dragging
+      const float x = h->x + h->w / 2, y = h->y + h->h / 2;
+      ui.px = int(x * ui.scale);
+      ui.py = int(y * ui.scale);
+      run(1);
+      ui.mPressed = ui.mDown = true;
+      run(1);
+      const auto* n = hot('n', 1);
+      const float X = n->x + n->w / 2, Y = n->y + n->h / 2;
+      for (int k = 1; k <= 8; k++) {
+        ui.px = int((x + (X - x) * k / 8) * ui.scale);
+        ui.py = int((y + (Y - y) * k / 8) * ui.scale);
+        run(1);
+      }
+      say("it hangs on the mouse", o.dragging);
+      ui.mDown = false;
+      ui.mReleased = true;
+      run(2);
+      say("a thing can be dragged there", std::count(o.laid, o.laid + 4, (int)Sv::STICK) == 1 && !o.dragging);
+    }
+    std::fill(o.laid, o.laid + 4, -1);
+    o.chosen = -1;
+    click('o', 0);
+    say("only what can be made", o.only && std::all_of(o.hot.begin(), o.hot.end(), [&](auto& h) {
+      return h.what != 'r' || s.can(Sv::BOOK[h.which]);
+    }));
+    away();
+    pic(L"k4_only");
+    click('o', 0);
+    // the wheel, over the book
+    point('r', o.hot.empty() ? 0 : [&] {
+      for (auto& h : o.hot)
+        if (h.what == 'r') return h.which;
+      return 0;
+    }());
+    ui.wheel = -2;
+    run(1);
+    note("  first row after the wheel: %d\n", o.from);
+    o.from = 0;
+    press(VK_ESCAPE);
+    say("Esc closes it", !menuOpen);
+    press(VK_ESCAPE);
+    say("and then opens the ordinary menu", menuOpen && menuPage != Settings::POWERPAGE);
+    press(VK_ESCAPE);
+
+    // at the stations
+    const Vec3 f0 = G.fwd();
+    const float hx = G.eye.x + 6 * f0.x, hz = G.eye.z + 6 * f0.z;
+    Sv::House h;
+    h.n = G.W.chart.dir(hx, hz);
+    h.y = (float)planet::height(h.n);
+    s.houses.push_back(h);
+    const int shapes[4][3] = { { Sv::B_WORKBENCH, -3, 0 }, { Sv::B_FURNACE, 0, 0 }, { Sv::B_ANVIL, 3, 0 }, { Sv::B_CHEST, 0, -3 } };
+    for (auto& k : shapes) s.pieces.push_back({ 0, k[0], k[1], k[2], 0, 0 });
+    run(5);
+    auto go = [&](int shape) {
+      Game::Station at{};
+      for (auto& q : G.stations())
+        if (q.shape == shape) at = q;
+      G.eye.x = at.at.x + 1.5f * std::sin(at.turn);
+      G.eye.z = at.at.z + 1.5f * std::cos(at.turn);
+      G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+      run(8);
+      G.lookAt(G.eye, { at.at.x, at.at.y + 0.55f, at.at.z });
+      run(6);
+    };
+    for (int i = 0; i < Sv::ITEMS; i++)
+      if (!Sv::held(i)) s.have[i] = 3 + (i * 7) % 11;
+    for (int i : { Sv::KNIFE, Sv::AXE, Sv::HAMMER, Sv::SPEAR, Sv::BOW, Sv::PICK }) s.have[i] = 1;
+    s.have[Sv::ARROW] = 24;
+    run(2);
+    go(Sv::B_WORKBENCH);
+    press('E');
+    say("E at the workbench opens it", menuOpen && menuPage == Settings::POWERPAGE && !s.openChest);
+    int bench = -1;
+    for (int i = 0; i < Sv::RECIPES; i++)
+      if (Sv::BOOK[i].where == Sv::BENCH && !Sv::BOOK[i].carved && Sv::BOOK[i].makes < Sv::ITEMS) bench = i;
+    o.shelf = 0;
+    run(1);
+    if (bench >= 0) {
+      const Sv::Recipe& r = Sv::BOOK[bench];
+      for (const Sv::Need& n : r.of)
+        if (n.n) s.have[n.item] = std::max(s.have[n.item], n.n);
+      o.chosen = bench;
+      run(1);
+      away();
+      pic(L"k5_bench");
+      const int was = s.have[r.makes];
+      click('b', 0);
+      until(20, [&] { return s.making < 0; });
+      say("the button makes a thing of the workbench", s.have[r.makes] == was + r.n);
+    }
+    if (hot('r', knife)) point('r', knife);
+    pic(L"k6_hint");
+    // small window, then larger and smaller letters
+    HWND parent = GetAncestor(hwnd, GA_ROOT);
+    RECT full;
+    GetWindowRect(parent, &full);
+    SetWindowPos(parent, nullptr, 0, 0, 1280, 720, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    run(20);
+    away();
+    pic(L"k7_small");
+    const float size0 = set_.v[Settings::UISIZE];
+    for (float k : { 1.4f, 0.8f }) {
+      set_.v[Settings::UISIZE] = k;
+      run(8);
+      pic(k > 1 ? L"k8_small140" : L"k8_small80");
+    }
+    set_.v[Settings::UISIZE] = size0;
+    SetWindowPos(parent, nullptr, 0, 0, full.right - full.left, full.bottom - full.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    run(20);
+    G.setMenu(false);
+    go(Sv::B_FURNACE);
+    G.openPage(Settings::POWERPAGE);
+    o.chosen = recipe(Sv::COPPER);
+    run(4);
+    away();
+    pic(L"k9_furnace");
+    G.setMenu(false);
+    go(Sv::B_ANVIL);
+    G.openPage(Settings::POWERPAGE);
+    o.chosen = recipe(Sv::SWORD);
+    run(4);
+    away();
+    pic(L"ka_anvil");
+    G.setMenu(false);
+
+    // the chest
+    go(Sv::B_CHEST);
+    press('E');
+    say("E at the chest opens it", menuOpen && s.openChest);
+    if (s.openChest) {
+      auto& box = s.chests[s.openChest];
+      const int n = s.have[Sv::LOG];
+      click('i', Sv::LOG);
+      say("a click puts a stack in", box[Sv::LOG] == n && !s.have[Sv::LOG]);
+      click('i', Sv::STONE);
+      click('i', Sv::HIDE);
+      away();
+      pic(L"kb_chest");
+      click('c', Sv::LOG);
+      say("and takes it out", !box[Sv::LOG] && s.have[Sv::LOG] == n);
+      o.shift = true;
+      click('c', Sv::STONE);
+      o.shift = false;
+      int left = 0;
+      for (int i = 0; i < Sv::ITEMS; i++) left += box[i];
+      say("with Shift everything", !left && s.have[Sv::STONE] && s.have[Sv::HIDE]);
+    }
+    G.setMenu(false);
+
+    // the cheat Creative mode
+    set_.v[Settings::CREATIVE] = 1;
+    run(5);
+    G.openPage(Settings::POWERPAGE);
+    o.chosen = recipe(Sv::IRON_AXE);
+    run(4);
+    away();
+    pic(L"kc_creative");
+    say("everything is free in Creative mode", s.creative && G.craftMany(rope) > 1);
+    G.setMenu(false);
+    set_.v[Settings::CREATIVE] = 0;
+    run(5);
+    say("and your own things come back", s.have[Sv::STONE] < 900);
+    return log;
+  }
   if (wcsstr(GetCommandLineW(), L" forge")) {
     Survival& s = *G.surv;
     using Sv = Survival;

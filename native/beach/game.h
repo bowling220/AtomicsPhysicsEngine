@@ -774,7 +774,39 @@ struct Game {
   double handAt = 0;
   void stageHands(const Globals& g, const PutThing& put, const PutLamp& light);
   void survivalWords(int w, int h);
-  void craftPage();
+
+  // survival_craft.inc: the crafting screen
+  struct CraftScreen {
+    int chosen = -1, laid[4] = { -1, -1, -1, -1 };  // in BOOK; or what you have laid down to see what comes of it
+    int shelf = 0, from = 0, bagFrom[2] = {};  // the shelf of the book, and the first rows that are seen
+    bool only = false, enter = false, shift = false, creative = false;  // shift: for tests
+    int more = 0, last = -1;  // how many of the last recipe are still to be made
+    int drag = -1, downX = 0, downY = 0, downAt = -1;
+    bool dragging = false;
+    int station = 0, page = 0;  // page: the menu's other page, for Esc
+    double at = 0, doneAt = -9;
+    float board[8] = {};  // what the board was made for
+
+    struct Hot {  // for tests: where things can be pressed
+      int what, which;
+      float x, y, w, h;
+    };
+
+    std::vector<Hot> hot;
+  } craft_;
+
+  int pictureOf(int kind, float seed = 7, float pose = 0, float glow = 0);
+  int pictureOfItem(int item);
+  int pictureOfRecipe(int i);
+  void craftPictures();
+  void drawPicture(int which, float x, float y, float size, float bright = 1, float alpha = 1, bool grey = false);
+  bool craftFits(int i) const;
+  int craftMany(int i) const;
+  void craftGo(int i, int n);
+  void craftTick(float dt);
+  void craftDone();
+  void craftScreen(int W, int H);
+  void chestScreen(int W, int H);
 
   // survival_forge.inc: the stations, what is done at them, the journal and the goals
   static constexpr int JOURNALPAGE = 100, GOALS = 14;  // a page of the menu that is no page of settings
@@ -812,7 +844,6 @@ struct Game {
   bool goalDone(int i) const;
   const char* goalWords() const;
   void journalPage();
-  void chestPage();
 
   // the land animals: a blow or a shot from here that way. true: it hit one
   bool hitBeast(Vec3 from, Vec3 dir, float reach, float damage);

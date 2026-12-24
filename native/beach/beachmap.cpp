@@ -99,6 +99,7 @@ namespace beachgame {
 #include "survival_cave.inc"
 #include "survival_forge.inc"
 #include "survival_beasts.inc"
+#include "survival_craft.inc"
 #include "charts.inc"
 #include "sandbox.inc"
 #include "frame.inc"

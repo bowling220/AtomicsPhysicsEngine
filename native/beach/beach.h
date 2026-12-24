@@ -98,6 +98,22 @@ struct Beach {
   bool inCave = false;  // then nothing outside it is worked out or drawn
   cave::Cave* cave_ = nullptr;  // whose changes have to be copied
 
+  // the crafting screen (survival_craft.inc, beach_craft.h): pictures of things and its board, kept behind the cave in CAVE. The
+  // numbers are those of shaders/craft.glsl
+  struct Crafting {
+    static constexpr int MANY = 112, ONE = 65536 + 16384 + 4096 + 1024, BOARD = 7200000, PARTS = 192, STRIPES = 8;
+    static constexpr uint32_t ASK = (1024 + 3 * PARTS) * 16;  // bytes behind the corners of the panels
+    std::vector<std::array<float, 16>> things;  // what is to be made a picture of (Game::pictureOf)
+    int made = 0, stripe = 0;  // how many there are, and how far the next one has come
+    bool hurry = false;  // somebody is looking
+    std::vector<float> parts;  // of the board: 12 numbers each
+    int wide = 0, high = 0;  // in dots
+    float scale = 1;
+    bool fresh = false;  // it has to be made
+  } crafting;
+
+  VkPipeline iconC[4] = {}, boardC = nullptr;
+
   // what the drawing reads of the simulation while the next frame's simulation runs beside it: the bodies and the map of them,
   // which a step clears and builds again, copied at the end of each frame's simulation; and the table of trees. Everything else
   // it reads always holds whole values
@@ -231,7 +247,7 @@ struct Beach {
     const VkDeviceSize cells = (16 + (VkDeviceSize)CAVEX * CAVEY * CAVEZ / 2) * 4;
     for (auto& x : GEAR) x = vk->buffer(160 + 48 * THINGS, false);
     for (auto& x : caveStage) x = vk->buffer(cells, false);
-    CAVE = vk->buffer(cells, true);
+    CAVE = vk->buffer(cells + (Crafting::MANY * (VkDeviceSize)Crafting::ONE + Crafting::BOARD) * 4, true);
   }
 
   void init(vk::Context& c) {
@@ -360,6 +376,7 @@ private:
   void drawWorld(VkCommandBuffer c, const Now& now);
   void drawInside(VkCommandBuffer c);
   void bringCave(VkCommandBuffer c);
+  void bakeCrafting(VkCommandBuffer c);
   void drawCave(VkCommandBuffer c);
   void drawGear(VkCommandBuffer c, const VkPipeline* p = nullptr);
   void finish(VkCommandBuffer c, const Now& now);
@@ -477,7 +494,7 @@ inline void Beach::makeBuffers(vk::Context& c) {
   }
   globalsFlush = c.buffer(sizeof(Globals), false);
   if (planet::wild) makeSurvival();
-  for (auto& x : UIV) x = c.buffer(UIMAX * 32, false);
+  for (auto& x : UIV) x = c.buffer(UIMAX * 32 + Crafting::ASK, false);
 }
 
 // The driver turns each shader into GPU code here, the slowest part of a first start. What is needed comes first, short ones and
@@ -556,6 +573,12 @@ inline void Beach::makePipelines(vk::Context& c) {
   draw(LATER, "cave", caveDraw, spv::sky_vert, spv::cave_frag, { .writeDepth = true });
   detailed("bodydraw", bodyDraw[0], spv::body_vert, spv::body_frag, { .writeDepth = true });
   draw(LATER, "dive", diveDraw, spv::sky_vert, spv::dive_frag, {});
+  const std::pair<const char*, vk::Code> CRAFT[5] = { { "board", spv::board_comp }, { "icon_metal", spv::icon_metal_comp },
+                                                      { "icon_life", spv::icon_life_comp }, { "icon_build", spv::icon_build_comp },
+                                                      { "icon_beast", spv::icon_beast_comp } };
+  VkPipeline* const to[5] = { &boardC, &iconC[2], &iconC[0], &iconC[1], &iconC[3] };
+  for (int i = 0; i < 5; i++)
+    builder->add(LATER, CRAFT[i].first, *to[i], [&c, code = CRAFT[i].second] { return c.compute(code); });
   // and for an eye under water
   ground.two = false;
   ground.under = true;
@@ -609,3 +632,4 @@ inline void Beach::makePackPipelines(vk::Context& c) {
 }
 
 #include "beach_frame.h"
+#include "beach_craft.h"

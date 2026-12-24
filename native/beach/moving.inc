@@ -8,6 +8,7 @@ void Game::control(float dt) {
   }
   if (in.hit[VK_ESCAPE]) {
     in.hit[VK_ESCAPE] = false;
+    if (surv && !menuOpen && menuPage == Settings::POWERPAGE) menuPage = craft_.page;  // making things has its own key, Tab
     setMenu(!menuOpen);
   }
   // the survival game has its own use for most keys; the sandbox does not get to see them
@@ -39,6 +40,7 @@ void Game::control(float dt) {
     ui.wheel += (int)std::lround(in.wheel);
     in.wheel = in.dx = in.dy = 0;
     in.left = in.right = false;
+    craft_.enter = in.hit[VK_RETURN];
     memset(in.key, 0, sizeof in.key);
     memset(in.hit, 0, sizeof in.hit);
   }

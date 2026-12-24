@@ -730,6 +730,19 @@ void Game::craft(int i) {
   s.building = -1;
 }
 
+// what is in the hands is ready
+void Game::craftDone() {
+  Sv& s = *surv;
+  const Sv::Recipe& r = Sv::BOOK[s.making];
+  if (r.where == Sv::JOB) jobDone(r.makes);
+  else if (s.can(r)) {
+    s.pay(r);
+    gain(r.makes, r.n);
+    if (Sv::held(r.makes)) s.hand = r.makes;
+  }
+  s.making = -1;
+}
+
 // the cheat Creative mode: every tool and more than enough of everything, no needs, no harm, and flying (moving.inc)
 void Game::creative(float dt) {
   Sv& s = *surv;
@@ -818,6 +831,7 @@ void Game::survive(float dt, const Input& mine) {
   }
   s.swing = std::max(0.f, s.swing - dt / Sv::tool(s.hand).time);
   buildTick(dt);
+  craftTick(dt);
   if (menuOpen || editing) return;
 
   // ---- choosing: number keys, or the wheel through what you own
@@ -870,6 +884,7 @@ void Game::survive(float dt, const Input& mine) {
     const float a = s.makeT;
     if (mine.right) {
       s.making = -1;
+      craft_.more = 0;
       return;
     }
     if (r.carved) {
@@ -896,15 +911,7 @@ void Game::survive(float dt, const Input& mine) {
       s.makeT += dt;
       if (std::floor(a * 2.2f) != std::floor(s.makeT * 2.2f)) sound.thud = 0.22f * loud();
     }
-    if (s.makeT >= (r.carved ? Sv::STROKES * Sv::STROKE : r.seconds)) {
-      if (r.where == Sv::JOB) jobDone(r.makes);
-      else if (s.can(r)) {
-        s.pay(r);
-        gain(r.makes, r.n);
-        if (Sv::held(r.makes)) s.hand = r.makes;
-      }
-      s.making = -1;
-    }
+    if (s.makeT >= (r.carved ? Sv::STROKES * Sv::STROKE : r.seconds)) craftDone();
     return;
   }
 
@@ -1219,75 +1226,4 @@ void Game::survivalWords(int w, int h) {
     ui.chip(px - 10, py - 5, l + 20, ui.lineH + 10.f, 0.55f);
     ui.text(px, py, line.c_str(), 1, 1, 1);
   }
-}
-
-// the page of the Esc menu, also on Tab: what you have, and what can be made of it here
-void Game::craftPage() {
-  Sv& s = *surv;
-  if (s.openChest) return chestPage();
-  std::string all;
-  for (int i = 0; i < Sv::ITEMS; i++)
-    if (!Sv::held(i) && s.have[i]) all += (all.empty() ? "You carry " : ", ") + std::to_string(s.have[i]) + " " + Sv::NAME[i];
-  if (s.creative) all = "Creative mode: you have every tool, and more than enough of everything.";
-  ui.words(all.empty() ? "You carry nothing yet. Look for flint, sticks and fibre." : all.c_str(), UI::WHITE);
-  ui.cy += 4;
-
-  struct Group {
-    int where, station;
-    const char *title, *how, *else_;
-  };
-
-  static constexpr Group G[] = {
-    { Sv::HANDS, 0, "By hand", "Logs laid in a burning campfire turn to charcoal.", "" },
-    { Sv::BENCH, Sv::B_WORKBENCH, "At the workbench", "Planks, and tools of copper.",
-      "A workbench would add planks, the hammer, copper tools and the crossbow." },
-    { Sv::FURNACE, Sv::B_FURNACE, "In the furnace", "Look at it and press E to put in ore, then charcoal. Take the bar with E.",
-      "A furnace of stone and clay smelts ore into bars of copper and iron." },
-    { Sv::ANVIL, Sv::B_ANVIL, "On the anvil", "Choose, then hammer the glowing bar. Reheat it in the furnace when it greys.",
-      "On an anvil, iron is hammered into knife, axe, pickaxe, sword, spear, nails and lantern." }
-  };
-  for (const Group& g : G) {
-    if (g.station && !stationNear(g.station, 3.5f)) {
-      ui.cy += 6;
-      ui.words(g.else_);
-      continue;
-    }
-    ui.heading(g.title);
-    ui.words(g.how);
-    ui.cy += 6;
-    for (int i = 0; i < Sv::RECIPES; i++) {
-      const Sv::Recipe& r = Sv::BOOK[i];
-      if (r.where != g.where) continue;
-      static constexpr const char* BIG[] = { "Campfire", "Floor", "Wall", "Wall with a door", "Roof" };
-      const char* name = r.makes >= Sv::FIREPLACE ? BIG[r.makes - Sv::FIREPLACE] : Sv::NAME[r.makes];
-      char t[80];
-      if (r.n > 1) snprintf(t, sizeof t, "%s x%d", name, r.n);
-      else snprintf(t, sizeof t, "%s", name);
-      const bool info = g.where == Sv::FURNACE, can = !info && s.can(r);
-      const float x = (float)ui.cx, y = (float)ui.cy, w = (float)ui.cw, h = 36, line = y + (h - ui.lineH + 3) / 2;
-      const bool here = ui.over(x, y, w, h);
-      ui.round(x, y, w, h, here && can ? UI::RAISED : UI::SHELF, can ? 0.95f : 0.45f);
-      if (can) ui.edge(x, y, w, h, UI::ACCENT, here ? 1.f : 0.55f);
-      ui.text(x + 16, line, t, can || info ? UI::WHITE : UI::SOFT);
-      std::string need;
-      for (const Sv::Need& q : r.of)
-        if (q.n) need += (need.empty() ? "" : ", ") + std::to_string(q.n) + " " + Sv::NAME[q.item];
-      if (r.carved) need += ", carved with the knife";
-      if (g.where == Sv::ANVIL) {
-        const Sv::Forged& f = Sv::FORGE[Sv::forgedShape(r.makes)];
-        for (const Sv::Need& q : f.fit)
-          if (q.n) need += std::string(&q == f.fit ? "; handle: " : ", ") + std::to_string(q.n) + " " + Sv::NAME[q.item];
-      }
-      ui.text(x + 190, line, need.c_str(), can ? UI::ACCENT : UI::SOFT);
-      if (here) ui.tip = std::string(r.what) + (can || info ? "" : ". You need: " + need);
-      ui.cy += 40;
-      if (here && can && ui.mPressed) {
-        setMenu(false);
-        craft(i);
-        return;
-      }
-    }
-  }
-  ui.cy += 6;
-  ui.words("1-9 or the wheel: take a tool. Q: empty hands. E: take and use. F: eat. C: mark a grip. Tab: this page.");
 }

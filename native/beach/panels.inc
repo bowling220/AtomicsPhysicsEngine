@@ -11,7 +11,9 @@ void Game::panels() {
   ui.begin(ctx.box.width, ctx.box.height);
   const int W = ui.wide(), H = ui.tall();
   if (plain) return;
-  if (set_.on(Settings::SHOWFPS) || menuOpen) {
+  const bool crafts = surv && menuOpen && menuPage == Settings::POWERPAGE;
+  if (surv) craftPictures();
+  if (set_.on(Settings::SHOWFPS) || menuOpen && !crafts) {
     char t[64];
     snprintf(t, sizeof t, "%.0f fps", fps);
     const float x = W - ui.textW(t) - 20.f, y = float(editing ? 60 : 8);
@@ -19,7 +21,8 @@ void Game::panels() {
     ui.text(x + 7, y + 3, t, 0.75f, 1.0f, 0.85f);
   }
   if (menuOpen) {
-    menu(W, H);
+    if (crafts) craftScreen(W, H);
+    else craft_.page = menuPage, menu(W, H);
     return;
   }
   if (!filmer.on && saidFilm <= 0 && scan.saidFor > 0) {

@@ -454,6 +454,7 @@ inline void Beach::prepareDrawing(VkCommandBuffer c, const Now& now) {
     pass(c, treeC, 9, INDICES / 64, 1);
   }
   if (inCave) bringCave(c);
+  bakeCrafting(c);
   if (!inside.on && !inCave) {
     if (planet::voxel()) {
       // columns that have come near: each level by itself, then the highest of every 8 x 8

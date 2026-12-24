@@ -502,39 +502,3 @@ void Game::journalPage() {
     ui.cy += 8;
   }
 }
-
-// two columns: what you carry and what lies in the chest. A click moves all of a kind across
-void Game::chestPage() {
-  Sv& s = *surv;
-  auto& box = s.chests[s.openChest];
-  ui.words("A click moves all of a kind to the other side.");
-  ui.cy += 8;
-  const int x0 = ui.cx, wide = ui.cw, y0 = ui.cy, half = (wide - 16) / 2;
-  int low = y0;
-  for (int side = 0; side < 2; side++) {
-    ui.cx = x0 + side * (half + 16);
-    ui.cy = y0;
-    ui.cw = half;
-    ui.heading(side ? "In the chest" : "You carry");
-    for (int i = 0; i < Sv::ITEMS; i++) {
-      const int n = side ? box[i] : s.have[i];
-      if (!n) continue;
-      const float x = (float)ui.cx, y = (float)ui.cy;
-      const bool here = ui.over(x, y, (float)half, 30);
-      ui.round(x, y, (float)half, 30, here ? UI::RAISED : UI::SHELF, 0.9f);
-      ui.text(x + 12, y + (33 - ui.lineH) / 2.f, (std::string(Sv::NAME[i]) + "  x" + std::to_string(n)).c_str(), UI::WHITE);
-      ui.cy += 34;
-      if (here && ui.mPressed) {
-        (side ? s.have[i] : box[i]) += n;
-        if (side && s.creative) s.bag[i] += n;  // what you had put by is still yours afterwards
-        (side ? box[i] : s.have[i]) = 0;
-        ui.mPressed = false;
-        if (!s.have[i] && s.hand == i) s.hand = -1;
-      }
-    }
-    low = std::max(low, ui.cy);
-  }
-  ui.cx = x0;
-  ui.cw = wide;
-  ui.cy = low + 8;
-}
