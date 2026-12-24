@@ -34,13 +34,13 @@ struct Beast {
 Beast beastShape(int kind) {
   Beast a;
   if (kind == BEAST_HARE) {
-    a = Beast(1.0, vec2(0.055, 0.160), vec2(-0.025, 0.170), vec2(-0.095, 0.170), vec3(0.060, 0.072, 0.085),
-              vec3(0.070, 0.086, 0.100), vec3(0.074, 0.094, 0.090), 0.035, 0.034, 0.032, 0.048, 0.062, vec2(0.085, 0.160),
+    a = Beast(1.0, vec2(0.055, 0.160), vec2(-0.025, 0.170), vec2(-0.095, 0.170), vec3(0.068, 0.085, 0.090),
+              vec3(0.080, 0.099, 0.105), vec3(0.083, 0.106, 0.095), 0.035, 0.034, 0.032, 0.048, 0.062, vec2(0.085, 0.160),
               vec2(0.062, 0.100), vec2(0.095, 0.052), vec2(0.105, 0.022), vec2(0.140, 0.008), vec2(-0.095, 0.165),
               vec2(0.012, 0.105), vec2(-0.140, 0.055), vec2(-0.060, 0.022), vec2(0.040, 0.010), vec4(0.030, 0.019, 0.012, 0.010),
               vec4(0.056, 0.036, 0.017, 0.012), 0.010, vec2(0.100, 0.190), vec2(0.052, 0.036), vec3(0.135, 0.292, 0.20),
               vec3(0.165, 0.255, 0.35), vec3(0.215, 0.100, 0.90), vec3(0.205, 0.215, 0.12), vec3(0.040, 0.045, 0.052),
-              vec4(0.085, 0.018, 0.031, 0.017), vec3(0.135, 0.026, 0.45), vec3(0.033, 0.012, 0.042), 0.0115,
+              vec4(0.085, 0.018, 0.031, 0.017), vec3(0.128, 0.037, 0.42), vec3(0.033, 0.012, 0.042), 0.0115,
               vec3(0.050, 0.030, -0.6));
   } else if (kind == BEAST_BOAR) {
     a = Beast(1.0, vec2(0.170, 0.485), vec2(-0.060, 0.455), vec2(-0.270, 0.470), vec3(0.185, 0.255, 0.270),
@@ -58,20 +58,20 @@ Beast beastShape(int kind) {
               vec2(-0.085, 0.208), vec2(-0.212, 0.120), vec2(-0.185, 0.038), vec2(-0.160, 0.009), vec4(0.038, 0.024, 0.013, 0.012),
               vec4(0.052, 0.030, 0.014, 0.012), 0.014, vec2(0.165, 0.335), vec2(0.064, 0.044), vec3(0.262, 0.455, 0.14),
               vec3(0.300, 0.395, 0.28), vec3(0.330, 0.150, 1.00), vec3(0.345, 0.355, 0.10), vec3(0.053, 0.048, 0.056),
-              vec4(0.135, 0.020, 0.030, 0.011), vec3(0.092, 0.036, 0.42), vec3(0.028, 0.016, 0.066), 0.0085,
+              vec4(0.135, 0.020, 0.030, 0.011), vec3(0.088, 0.045, 0.45), vec3(0.028, 0.016, 0.066), 0.0085,
               vec3(0.400, 0.068, 0.62));
   } else {  // deer and stag
-    a = Beast(1.0, vec2(0.200, 0.705), vec2(-0.050, 0.715), vec2(-0.275, 0.755), vec3(0.148, 0.215, 0.255),
-              vec3(0.138, 0.175, 0.290), vec3(0.148, 0.180, 0.205), 0.085, 0.080, 0.092, 0.085, 0.095, vec2(0.320, 0.715),
-              vec2(0.245, 0.525), vec2(0.285, 0.300), vec2(0.288, 0.095), vec2(0.318, 0.022), vec2(-0.290, 0.760),
-              vec2(-0.180, 0.555), vec2(-0.425, 0.375), vec2(-0.385, 0.095), vec2(-0.357, 0.022), vec4(0.082, 0.046, 0.027, 0.020),
-              vec4(0.105, 0.064, 0.031, 0.020), 0.027, vec2(0.330, 0.775), vec2(0.122, 0.062), vec3(0.505, 1.250, 0.28),
-              vec3(0.610, 1.080, 0.52), vec3(0.660, 0.300, 1.18), vec3(0.720, 1.040, 0.28), vec3(0.060, 0.068, 0.082),
-              vec4(0.150, 0.026, 0.050, 0.028), vec3(0.165, 0.044, 0.62), vec3(0.052, 0.018, 0.075), 0.0135,
+    a = Beast(1.0, vec2(0.235, 0.705), vec2(-0.045, 0.715), vec2(-0.315, 0.755), vec3(0.150, 0.215, 0.265),
+              vec3(0.142, 0.180, 0.330), vec3(0.150, 0.182, 0.215), 0.125, 0.080, 0.092, 0.085, 0.095, vec2(0.355, 0.715),
+              vec2(0.280, 0.525), vec2(0.320, 0.300), vec2(0.323, 0.095), vec2(0.353, 0.022), vec2(-0.330, 0.760),
+              vec2(-0.220, 0.555), vec2(-0.465, 0.375), vec2(-0.425, 0.095), vec2(-0.397, 0.022), vec4(0.082, 0.046, 0.027, 0.020),
+              vec4(0.105, 0.064, 0.031, 0.020), 0.027, vec2(0.355, 0.770), vec2(0.138, 0.071), vec3(0.515, 1.155, 0.26),
+              vec3(0.630, 1.040, 0.50), vec3(0.690, 0.300, 1.18), vec3(0.750, 1.005, 0.28), vec3(0.060, 0.068, 0.082),
+              vec4(0.150, 0.026, 0.050, 0.028), vec3(0.150, 0.060, 0.64), vec3(0.052, 0.018, 0.075), 0.0135,
               vec3(0.140, 0.045, 1.10));
     if (kind == BEAST_STAG) {
       a.size = 1.21;
-      a.neckR = vec2(0.150, 0.078);
+      a.neckR = vec2(0.162, 0.086);
     }
   }
   return a;
@@ -178,12 +178,18 @@ void kindBounds(int kind, float pose, out vec3 low, out vec3 high) {
 }
 
 #ifndef GEAR_BOXES
+#define GEAR_SHADE  // kindShade is there
 // what a part is made of, after those of gear.glsl
 const int BEAST_TRUNK = 16, BEAST_NECK = 17, BEAST_FACE = 18, BEAST_EAR = 19, BEAST_LIMB = 20, BEAST_HOOF = 21, BEAST_EYE = 22,
           BEAST_NOSE = 23, BEAST_HORN = 24, BEAST_TUSK = 25, BEAST_BRUSH = 26, BEAST_PELT = 27, BEAST_GORE = 28;
 
 vec3 beastLow, beastHigh;
 vec3 beastU;  // where on the nearest part, by the part's own measure
+vec3 beastTrunkU, beastNeckU;
+float beastBlend = 0.0;  // 0 the trunk's colours, 1 the neck's
+// the way the ray goes, learned from the first two places the walk asks about: the coat is paler where it is seen edge on
+vec3 beastFirst, beastView = vec3(0.0);
+int beastAsked = 0;
 
 void beastAdd(float d, int made, vec3 u) {
   if (d < gearNear) {
@@ -221,10 +227,11 @@ vec2 beastJoint(vec2 a, inout vec2 b, float l1, float l2, float side) {
 }
 
 // how far a foot is ahead of where it stands, and how high; z: 0 on the ground, 1 in the middle of its swing
-vec3 beastFoot(Move m, float H, float off, float fore) {
+// (stride: how far one stride of the run takes it, in heights; the walk's is what its own measures give)
+vec3 beastFoot(Move m, float H, float off, float fore, float stride) {
   if (m.gait < 0.5) return vec3(0.0);
   bool runs = m.gait > 1.5;
-  float c = fract(m.t - off), duty = runs ? 0.34 : 0.64;
+  float c = fract(m.t - off), duty = runs ? 0.52 / stride : 0.64;
   float travel = H * (runs ? 0.52 : 0.34), lift = H * (runs ? (fore > 0.5 ? 0.26 : 0.20) : 0.085);
   if (c < duty) return vec3(travel * (0.5 - c / duty), 0.0, 0.0);
   float u = (c - duty) / (1.0 - duty), s = sin(PI * u);
@@ -238,8 +245,7 @@ struct Leg {
   vec4 r;
   vec2 ax;             // the way of the upper bone, for the muscle round it
   float ll;
-  vec3 mid;            // a ball round all of it
-  float reach;
+  float reach;         // all of it lies this near the line from A to Z
 };
 
 bool beastReady = false;
@@ -249,6 +255,9 @@ Leg beastL[4];  // fore and hind on the right (x < 0), then on the left
 vec2 beastBase, beastHeadAt, beastElbow;
 vec3 beastT0, beastT1, beastT2;
 vec2 beastTurn, beastNod;  // cos and sin of the run's pitch and of the nose pointing down
+
+// how far p is from the line between a and b
+float beastOff(vec3 p, vec3 a, vec3 b) { return beastCone(p, a, b, 0.0, 0.0); }
 
 void beastSetup(int kind, float pose, float seed) {
   beastReady = true;
@@ -264,7 +273,7 @@ void beastSetup(int kind, float pose, float seed) {
     // leaves the ground together, then the fore pair
     float off = m.gait > 1.5 ? (fore ? (side > 0.0 ? 0.56 : 0.48) : (side > 0.0 ? 0.08 : 0.0))
                              : (fore ? (side > 0.0 ? 0.25 : 0.75) : (side > 0.0 ? 0.0 : 0.5));
-    vec3 step_ = beastFoot(m, H, off, fore ? 1.0 : 0.0);
+    vec3 step_ = beastFoot(m, H, off, fore ? 1.0 : 0.0, kind == BEAST_HARE ? 4.5 : kind == BEAST_BOAR ? 2.6 : kind == BEAST_FOX ? 3.2 : 2.1);
     // standing, the legs of one side are not set just as the others
     if (m.gait < 0.5) step_.x = side * H * (fore ? 0.018 : -0.030);
     if (m.dead) step_ = vec3(H * (fore ? 0.10 + 0.10 * side : -0.12 - 0.06 * side), H * (0.05 - 0.03 * side), 0.0);
@@ -290,9 +299,7 @@ void beastSetup(int kind, float pose, float seed) {
     vec3 along = l.B - l.A;
     l.ll = length(along);
     l.ax = along.zy / l.ll;
-    l.mid = 0.5 * (l.A + l.Z);
-    l.reach = max(max(distance(l.mid, l.A), distance(l.mid, l.Z)), max(distance(l.mid, l.B), distance(l.mid, l.C))) +
-              max(l.r.x * 1.4, 0.06 * H);
+    l.reach = max(beastOff(l.B, l.A, l.Z), beastOff(l.C, l.A, l.Z)) + max(l.r.x * 1.4, 0.07 * H);
     beastL[i] = l;
   }
   beastBase = beastCarried(a, m, a.neck);
@@ -316,11 +323,10 @@ void beastSetup(int kind, float pose, float seed) {
 float beastMuscle(vec3 p, float d, int i) {
   Leg l = beastL[i];
   float H = beastA.up.y;
-  if (distance(p, l.mid) - l.reach > 0.08) return d;
   vec3 q = p - mix(l.A, l.B, 0.44) - vec3(0.004 * H, 0.0, 0.0);
   q.zy = vec2(dot(q.zy, l.ax), dot(q.zy, vec2(-l.ax.y, l.ax.x)));
-  float muscle = beastEgg(q, vec3(l.r.x * 0.80, l.r.x * ((i & 1) == 0 ? 1.05 : 1.35), l.ll * 0.68));
-  return beastMin(d, muscle, 0.085 * H);
+  float muscle = beastEgg(q, vec3(l.r.x * 0.66, l.r.x * ((i & 1) == 0 ? 1.05 : 1.35), l.ll * 0.70));
+  return beastMin(d, muscle, 0.16 * H);
 }
 
 // the two legs on the side p is on. p is in the animal's frame, x folded to that side
@@ -333,7 +339,7 @@ void beastLegs(vec3 p, int first) {
     vec3 A = l.A, B = l.B, C = l.C, D = l.D, Z = l.Z;
     vec4 r = l.r;
     // a leg well off costs one distance
-    float away = distance(p, l.mid) - l.reach;
+    float away = beastOff(p, l.A, l.Z) - l.reach;
     if (away > 0.04) {
       beastAdd(away, BEAST_LIMB, vec3(p.y, 0.0, 0.0));
       continue;
@@ -346,7 +352,9 @@ void beastLegs(vec3 p, int first) {
     shank = beastMin(shank, length(p - D) - r.w * 1.18, 0.014 * H);
     shank = beastMin(shank, beastCone(p, D, Z, r.w * 0.86, r.w * 0.96), 0.012 * H);
     float d = beastMin(upper, shank, 0.035 * H);
-    beastAdd(d, BEAST_LIMB, vec3(p.y, p.z - mix(D.z, C.z, clamp(p.y / max(C.y, 0.01), 0.0, 1.0)), p.x - C.x));
+    if (d < 0.015 && p.y > 0.12 * H)
+      d += 0.0014 * (n3(p * vec3(220.0, 45.0, 220.0)) - 0.5) * clamp(2.2 - px * 260.0, 0.0, 1.0) * smoothstep(0.1 * H, 0.45 * H, p.y);
+    beastAdd(d * 0.9, BEAST_LIMB, vec3(p.y, p.z - mix(D.z, C.z, clamp(p.y / max(C.y, 0.01), 0.0, 1.0)), p.x - C.x));
     // the hoof or paw: flat below, slanting in front
     vec3 h = p - Z;
     if (dot(h, h) > square(0.09 * H)) continue;
@@ -409,7 +417,7 @@ void beastHead(vec3 q, int kind, Beast a, Move m, float seed) {
   vec3 axis = normalize(vec3(a.ear.z, 0.92, -0.26 + flick + (kind == BEAST_HARE ? -0.25 : 0.0)));
   vec3 e = q - base - axis * a.ear.x * 0.50;
   if (dot(e, e) < square(a.ear.x * 0.75)) {
-    vec3 across = normalize(cross(axis, vec3(-0.35, 0.0, 1.0))), face = cross(across, axis);
+    vec3 across = normalize(cross(axis, vec3(0.75, 0.0, 0.70))), face = cross(across, axis);
     vec3 v = vec3(dot(e, across), dot(e, axis), dot(e, face));
     float u = clamp(v.y / a.ear.x + 0.5, 0.0, 1.0);
     // widest a third of the way up, then to a point
@@ -462,11 +470,11 @@ void beastAnimal(vec3 p, int kind, float seed, float pose) {
   v = vec2(c * v.x + s_ * v.y, c * v.y - s_ * v.x) + vec2(0.0, a.belly.y);
   vec3 b = vec3(p.x, v.y, v.x);
   float breathe = 1.0 + 0.012 * sin(pc.g.time * (m.gait > 1.5 ? 9.0 : 2.2) + seed) * (m.dead ? 0.0 : 1.0);
-  // well clear of the trunk one capsule says how far it is
+  // well clear of the trunk one capsule says how far it is (farther than the softest join reaches, or its edge shows)
   float zr = a.rump.x - a.rumpR.z * 0.6, zc = a.chest.x + a.chestR.z * 0.6;
   float bulk = length(vec3(b.x, b.y - a.belly.y - 0.06 * H, b.z - clamp(b.z, zr, zc))) - 1.45 * a.chestR.y;
   float d = bulk;
-  if (bulk < 0.05) {
+  if (bulk < 0.17 * H) {
     d = beastEgg(b - vec3(0.0, a.chest.y, a.chest.x), a.chestR * vec3(breathe, 1.0, 1.0));
     d = beastMin(d, beastEgg(b - vec3(0.0, a.belly.y, a.belly.x), a.bellyR * vec3(breathe, 1.0, 1.0)), a.join);
     d = beastMin(d, beastEgg(b - vec3(0.0, a.rump.y, a.rump.x), a.rumpR), a.join);
@@ -493,7 +501,7 @@ void beastAnimal(vec3 p, int kind, float seed, float pose) {
   }
   vec3 N0 = vec3(0.0, base.y, base.x), N1 = vec3(0.0, beastElbow.y, beastElbow.x), N2 = vec3(0.0, head.y, head.x);
   float neck = beastCone(pn, N0, N2, a.neckR.x * 1.7 + 0.06 * len, a.neckR.x * 1.2 + 0.06 * len);
-  if (neck < 0.05) {
+  if (neck < 0.17 * H) {
     float rm = mix(a.neckR.x, a.neckR.y, 0.62);
     neck = beastCone(pn * vec3(1.22, 1.0, 1.0), N0 - vec3(0.0, 0.03 * H, 0.05 * H), N1, a.neckR.x, rm);
     neck = beastMin(neck, beastCone(pn * vec3(1.16, 1.0, 1.0), N1, N2, rm, a.neckR.y), 0.04 * H) / 1.10;
@@ -501,7 +509,7 @@ void beastAnimal(vec3 p, int kind, float seed, float pose) {
     neck = beastMin(neck, beastCone(pn * vec3(1.5, 1.0, 1.0), N0 - vec3(0.0, a.neckR.x * 0.55, -0.02 * H),
                                     mix(N1, N2, 0.55), a.neckR.x * 0.62, a.neckR.y * 0.55) / 1.3, 0.05 * H);
   }
-  d = beastMin(trunk, neck, 0.075 * H);
+  d = beastMin(trunk, neck, 0.15 * H);
 
   // ---- the tail
   vec3 T0 = beastT0, T1 = beastT1, T2 = beastT2;
@@ -527,21 +535,22 @@ void beastAnimal(vec3 p, int kind, float seed, float pose) {
     float fine = clamp(2.2 - px * 620.0 / a.size, 0.0, 1.0), coarse = clamp(2.2 - px * 140.0 / a.size, 0.0, 1.0);
     vec3 q = vec3(b.x, b.y + 0.35 * b.z, b.z);
     float k = H > 0.6 ? 1.0 : 1.9;
-    fur = 0.0042 * (n3(q * vec3(85.0, 85.0, 24.0) * k + seed) - 0.5) * coarse;
-    if (fine > 0.0) fur += 0.0030 * (n3(q * vec3(260.0, 260.0, 55.0) * k) - 0.5) * fine;
+    fur = 0.0015 * (n3(q * vec3(130.0, 130.0, 22.0) * k + seed) - 0.5) * coarse;
+    if (fine > 0.0) fur += 0.0011 * (n3(q * vec3(330.0, 330.0, 50.0) * k) - 0.5) * fine;
     if (kind == BEAST_BOAR) {
-      fur *= 3.6;
+      fur *= 8.0;
       float crest = smoothstep(0.075, 0.0, abs(b.x)) * smoothstep(-0.30, 0.0, b.z) * smoothstep(0.02, 0.10, b.y - a.belly.y);
-      fur -= crest * (0.020 + 0.050 * max(n3(vec3(b.x * 190.0, 3.0, b.z * 120.0)) - 0.35, 0.0) * coarse);
+      fur -= crest * (0.018 + 0.026 * max(n3(vec3(b.x * 110.0, 3.0, b.z * 70.0)) - 0.35, 0.0) * coarse);
     }
-    if (kind == BEAST_STAG && neck < trunk) fur *= 4.0;  // the mane on his neck
+    if (kind == BEAST_STAG && neck < trunk) fur *= 9.0;  // the mane on his neck
     if (kind == BEAST_FOX || kind == BEAST_HARE) fur *= 0.8;
   }
   d += fur;
-  beastAdd(d * 0.9, neck < trunk - 0.01 ? BEAST_NECK : BEAST_TRUNK,
-           neck < trunk - 0.01 ? vec3(b.x, pn.y - mix(base.y, head.y, clamp((pn.z - base.x) / max(head.x - base.x, 0.05), 0.0, 1.0)),
-                                      clamp(dot(pn.zy - base, way) / (len * len), 0.0, 1.0))
-                               : vec3(b.x, (b.y - a.belly.y) / a.chestR.y, b.z));
+  beastTrunkU = vec3(b.x, (b.y - a.belly.y) / a.chestR.y, b.z);
+  beastNeckU = vec3(b.x, pn.y - mix(base.y, head.y, clamp((pn.z - base.x) / max(head.x - base.x, 0.05), 0.0, 1.0)),
+                    clamp(dot(pn.zy - base, way) / (len * len), 0.0, 1.0));
+  beastBlend = smoothstep(0.05 * H, -0.05 * H, neck - trunk);
+  beastAdd(d * 0.9, beastBlend > 0.5 ? BEAST_NECK : BEAST_TRUNK, beastTrunkU);
   beastAdd((tail + fur * 0.7) * 0.9, BEAST_BRUSH, vec3(p.x, p.y - mix(T0.y, T2.y, tailU), tailU));
 
   // ---- legs
@@ -549,7 +558,9 @@ void beastAnimal(vec3 p, int kind, float seed, float pose) {
 
   // ---- the head
   vec3 h = pn - N2;
-  if (dot(h, h) < square(kind == BEAST_STAG ? 0.85 : a.muzzle.x + a.skull.z + a.ear.x + 0.05)) {
+  float headRoom = kind == BEAST_STAG ? 0.85 : a.muzzle.x + a.skull.z + a.ear.x + 0.05;
+  if (dot(h, h) >= square(headRoom + 0.04)) beastAdd(length(h) - headRoom, BEAST_NECK, vec3(0.0, 0.0, 1.0));
+  else {
     float ca = beastNod.x, sa = beastNod.y;
     vec3 q = vec3(h.x, h.z * sa + h.y * ca, h.z * ca - h.y * sa);
     float before = gearNear;
@@ -601,6 +612,13 @@ float kindDist(int kind, vec3 p, float seed, float pose) {
   if (!beastReady) kindBounds(kind, pose, beastLow, beastHigh);
   vec3 o = max(max(beastLow - p, p - beastHigh), 0.0);
   float far = length(o);
+  if (beastAsked == 0) {
+    beastFirst = p;
+    beastAsked = 1;
+  } else if (beastAsked == 1 && distance(p, beastFirst) > 0.0001) {
+    beastView = normalize(p - beastFirst);
+    beastAsked = 2;
+  }
   gearNear = 1e3;
   gearPart = BEAST_TRUNK;
   beastU = vec3(0.0);
@@ -608,12 +626,15 @@ float kindDist(int kind, vec3 p, float seed, float pose) {
   if (far > 0.08) return far;
   if (kind == BEAST_HIDE) {
     if (pose < -0.5) {  // a drop of blood and its spatter
-      float a = bearing(p.z, p.x), r = 0.032 * (0.7 + 0.9 * n3(vec3(a * 2.3, seed, 0.0)));
-      float d = max(length(p.xz) - 1.7 * r, abs(p.y - 0.022) - 0.006);
-      for (int i = 0; i < 3; i++) {
+      float a = bearing(p.z, p.x), r = 0.017 * (0.35 + 1.3 * n3(vec3(a * 3.7, seed, 0.0)));
+      float d = length(p.xz) - r;
+      for (int i = 0; i < 4; i++) {  // the spatter, drawn out away from the middle
         vec3 h = hash3(ivec2(i, int(seed)), 1501);
-        d = min(d, max(length(p.xz - (h.xy - 0.5) * 0.19) - 0.012 - 0.012 * h.z, abs(p.y - 0.03 - 0.03 * h.z) - 0.005));
+        vec2 at = (h.xy - 0.5) * 0.13, out_ = normalize(at + vec2(0.001, 0.0));
+        vec2 v = p.xz - at;
+        d = min(d, length(vec2(dot(v, out_) * 0.55, dot(v, vec2(-out_.y, out_.x)))) - 0.0022 - 0.0038 * h.z);
       }
+      d = max(d, abs(p.y - 0.012) - 0.0015);
       beastAdd(d * 0.8, BEAST_GORE, p);
     } else beastPelt(p, seed);
     return gearNear;
@@ -629,21 +650,61 @@ float kindDist(int kind, vec3 p, float seed, float pose) {
 
 // the coat from far off
 vec3 beastCoat(int kind) {
-  if (kind == BEAST_HARE) return vec3(0.165, 0.112, 0.062);
-  if (kind == BEAST_BOAR) return vec3(0.052, 0.040, 0.030);
-  if (kind == BEAST_FOX) return vec3(0.300, 0.095, 0.022);
-  if (kind == BEAST_STAG) return vec3(0.118, 0.060, 0.028);
-  return vec3(0.180, 0.088, 0.036);
+  if (kind == BEAST_HARE) return vec3(0.118, 0.084, 0.052);
+  if (kind == BEAST_BOAR) return vec3(0.078, 0.058, 0.042);
+  if (kind == BEAST_FOX) return vec3(0.190, 0.072, 0.025);
+  if (kind == BEAST_STAG) return vec3(0.096, 0.060, 0.038);
+  return vec3(0.122, 0.076, 0.047);
 }
 
 vec3 kindFlat(int made, int kind, float seed) {
   if (made == BEAST_HOOF || made == BEAST_NOSE || made == BEAST_EYE) return vec3(0.012, 0.010, 0.009);
   if (made == BEAST_HORN) return vec3(0.22, 0.17, 0.10);
   if (made == BEAST_TUSK) return vec3(0.42, 0.38, 0.27);
-  if (made == BEAST_GORE) return vec3(0.075, 0.004, 0.003);
+  if (made == BEAST_GORE) return vec3(0.030, 0.002, 0.0015);
   if (made == BEAST_PELT) return vec3(0.17, 0.095, 0.045);
   if (made == BEAST_LIMB) return beastCoat(kind) * 0.6;
   return beastCoat(kind);
+}
+
+vec3 beastTrunkColour(int kind, vec3 u, vec3 p, float seed, float scale, float cloud, float blot, vec3 coat, vec3 pale,
+                      vec3 dark) {
+  vec3 c = coat;
+  float y = u.y + 0.20 * (cloud - 0.5), x = abs(u.x);
+  // dark along the back, pale underneath
+  c = mix(c, dark * 1.6, 0.75 * smoothstep(0.35, 1.05, y) * smoothstep(0.14, 0.0, x * (kind == BEAST_BOAR ? 0.6 : 1.0)));
+  c = mix(c, c * 1.28, smoothstep(0.35, -0.35, y) * smoothstep(-0.55, -0.30, y));
+  c = mix(c, pale, smoothstep(-0.30, -0.75, y) * (kind == BEAST_BOAR ? 0.35 : 1.0));
+  if (kind == BEAST_DEER || kind == BEAST_STAG) {
+    // the pale patch round the tail, rimmed dark
+    float rear = length(vec2(x, (p.y / scale - 0.80) * 0.82)) + max(u.z + 0.40, 0.0) * 0.9;
+    c = mix(c, dark, smoothstep(0.17, 0.135, rear) * step(u.z, -0.34));
+    c = mix(c, pale * 1.15, smoothstep(0.14, 0.105, rear) * step(u.z, -0.34));
+    // some keep the fawn's spots in two rows along the back
+    if (kind == BEAST_DEER && fract(seed * 0.377) < 0.45) {
+      vec2 cell = vec2(u.z * 15.0, bearing(u.x, u.y + 0.2) * 5.5);
+      vec3 h = hash3(ivec2(int(floor(cell.x)), int(floor(cell.y))), 1505);
+      float spot = smoothstep(0.34, 0.20, length(fract(cell) - 0.3 - 0.4 * h.xy)) * step(0.35, h.z);
+      c = mix(c, pale, 0.75 * spot * smoothstep(0.1, 0.45, y) * smoothstep(1.2, 0.8, y) * smoothstep(-0.36, -0.28, u.z));
+    }
+  }
+  if (kind == BEAST_HARE) c = mix(c, vec3(0.20, 0.16, 0.11), 0.6 * smoothstep(-0.03, -0.13, u.z));  // greyer haunches
+  if (kind == BEAST_FOX) {
+    c = mix(c, pale, smoothstep(-0.20, -0.65, y) * smoothstep(0.02, 0.14, u.z));
+    c = mix(c, vec3(0.33, 0.20, 0.09), 0.5 * smoothstep(-0.10, -0.20, u.z) * smoothstep(0.3, 0.8, blot));
+  }
+  return c;
+}
+
+vec3 beastNeckColour(int kind, vec3 u, float cloud, float tuft, vec3 coat, vec3 pale, vec3 dark) {
+  vec3 c;
+  float under = smoothstep(0.01, -0.07, u.y + 0.03 * (cloud - 0.5));
+  c = mix(coat, dark * 1.8, 0.45 * smoothstep(0.02, 0.09, u.y));
+  if (kind == BEAST_STAG) c = mix(coat * 0.72, dark * 1.5, smoothstep(0.3, 0.7, tuft));  // the dark mane
+  if (kind == BEAST_DEER) c = mix(c, pale * 0.8, under * smoothstep(0.55, 0.95, u.z));
+  if (kind == BEAST_FOX || kind == BEAST_HARE) c = mix(c, pale, under);
+  if (kind == BEAST_BOAR) c = mix(coat, dark, smoothstep(0.02, 0.10, u.y));
+  return c;
 }
 
 GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) {
@@ -661,50 +722,22 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
   vec3 lie = made == BEAST_LIMB ? vec3(330.0, 55.0, 330.0) : made == BEAST_FACE ? vec3(380.0, 380.0, 110.0) : vec3(260.0, 260.0, 55.0);
   float hair = gearFine(w * lie / 260.0, 260.0, foot), tuft = gearFine(w * vec3(1.0, 1.0, 0.45), 75.0, foot);
   float grizzle = gearFine(w, 210.0, foot);
-  vec3 coat = beastCoat(kind), pale = vec3(0.43, 0.34, 0.215), dark = coat * 0.34;
+  vec3 coat = beastCoat(kind), pale = vec3(0.38, 0.33, 0.24), dark = coat * 0.32;
   if (kind == BEAST_BOAR) pale = vec3(0.150, 0.118, 0.080), dark = vec3(0.012, 0.009, 0.007);
-  if (kind == BEAST_FOX) pale = vec3(0.56, 0.52, 0.43), dark = vec3(0.018, 0.012, 0.009);
-  if (kind == BEAST_HARE) pale = vec3(0.50, 0.44, 0.32), dark = vec3(0.028, 0.019, 0.012);
+  if (kind == BEAST_FOX) pale = vec3(0.46, 0.42, 0.34), dark = vec3(0.018, 0.012, 0.009);
+  if (kind == BEAST_HARE) pale = vec3(0.36, 0.32, 0.24), dark = vec3(0.022, 0.015, 0.010);
   vec3 c = coat;
   float furry = 1.0;
 
-  if (made == BEAST_TRUNK) {
-    float y = u.y + 0.20 * (cloud - 0.5), x = abs(u.x);
-    // dark along the back, pale underneath
-    c = mix(c, dark * 1.6, 0.75 * smoothstep(0.35, 1.05, y) * smoothstep(0.14, 0.0, x * (kind == BEAST_BOAR ? 0.6 : 1.0)));
-    c = mix(c, c * 1.28, smoothstep(0.35, -0.35, y) * smoothstep(-0.55, -0.30, y));
-    c = mix(c, pale, smoothstep(-0.42, -0.82, y) * (kind == BEAST_BOAR ? 0.35 : 1.0));
-    if (kind == BEAST_DEER || kind == BEAST_STAG) {
-      // the pale patch round the tail, rimmed dark
-      float rear = length(vec2(x, (p.y / scale - 0.80) * 0.82)) + max(u.z + 0.40, 0.0) * 0.9;
-      c = mix(c, dark, smoothstep(0.17, 0.135, rear) * step(u.z, -0.34));
-      c = mix(c, pale * 1.15, smoothstep(0.14, 0.105, rear) * step(u.z, -0.34));
-      // some keep the fawn's spots in two rows along the back
-      if (kind == BEAST_DEER && fract(seed * 0.377) < 0.45) {
-        vec2 cell = vec2(u.z * 15.0, bearing(u.x, u.y + 0.2) * 5.5);
-        vec3 h = hash3(ivec2(int(floor(cell.x)), int(floor(cell.y))), 1505);
-        float spot = smoothstep(0.34, 0.20, length(fract(cell) - 0.3 - 0.4 * h.xy)) * step(0.35, h.z);
-        c = mix(c, pale, 0.75 * spot * smoothstep(0.1, 0.45, y) * smoothstep(1.2, 0.8, y) * smoothstep(-0.36, -0.28, u.z));
-      }
-    }
-    if (kind == BEAST_HARE) c = mix(c, vec3(0.20, 0.16, 0.11), 0.6 * smoothstep(-0.03, -0.13, u.z));  // greyer haunches
-    if (kind == BEAST_FOX) {
-      c = mix(c, pale, smoothstep(-0.20, -0.65, y) * smoothstep(0.02, 0.14, u.z));
-      c = mix(c, vec3(0.33, 0.20, 0.09), 0.5 * smoothstep(-0.10, -0.20, u.z) * smoothstep(0.3, 0.8, blot));
-    }
-  } else if (made == BEAST_NECK) {
-    float under = smoothstep(0.01, -0.07, u.y + 0.03 * (cloud - 0.5));
-    c = mix(coat, dark * 1.8, 0.45 * smoothstep(0.02, 0.09, u.y));
-    if (kind == BEAST_STAG) c = mix(coat * 0.55, dark, smoothstep(0.3, 0.7, tuft));  // the dark mane
-    if (kind == BEAST_DEER) c = mix(c, pale * 0.8, under * smoothstep(0.55, 0.95, u.z));
-    if (kind == BEAST_FOX || kind == BEAST_HARE) c = mix(c, pale, under);
-    if (kind == BEAST_BOAR) c = mix(coat, dark, smoothstep(0.02, 0.10, u.y));
+  if (made == BEAST_TRUNK || made == BEAST_NECK) {
+    c = beastTrunkColour(kind, beastTrunkU, p, seed, scale, cloud, blot, coat, pale, dark);
+    if (beastBlend > 0.0) c = mix(c, beastNeckColour(kind, beastNeckU, cloud, tuft, coat, pale, dark), beastBlend);
   } else if (made == BEAST_FACE) {
     float along = u.z, y = u.y;
     c = mix(coat * 0.85, dark * 1.5, smoothstep(0.25, 0.95, along) * 0.6);
     if (kind == BEAST_DEER || kind == BEAST_STAG) {
       c = mix(c, dark, 0.45 * smoothstep(0.030, 0.0, u.x) * smoothstep(0.0, 0.25, y + 0.02) * step(along, 0.8));
-      c = mix(c, pale, 0.8 * smoothstep(0.55, 0.74, along + 0.08 * (blot - 0.5)) * smoothstep(0.92, 0.76, along));  // the pale ring of the muzzle
+      c = mix(c, pale, 0.55 * smoothstep(0.55, 0.74, along + 0.08 * (blot - 0.5)) * smoothstep(0.92, 0.76, along));  // the pale ring of the muzzle
       c = mix(c, dark, smoothstep(0.82, 0.90, along) * step(-0.055, y));
       c = mix(c, pale, smoothstep(-0.045, -0.075, y + 0.010 * (blot - 0.5)));  // chin and throat
     } else if (kind == BEAST_FOX) {
@@ -719,11 +752,11 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     float ring = length(vec2(length(vec2(u.x, y) - vec2(kind == BEAST_BOAR ? 0.078 : kind == BEAST_HARE ? 0.033 : kind == BEAST_FOX ? 0.028 : 0.052,
                                           kind == BEAST_BOAR ? 0.030 : kind == BEAST_HARE ? 0.012 : kind == BEAST_FOX ? 0.016 : 0.018)), 0.0));
     float eye = kind == BEAST_HARE ? 0.0115 : kind == BEAST_FOX ? 0.0085 : kind == BEAST_BOAR ? 0.011 : 0.0135;
-    if (kind != BEAST_BOAR) c = mix(c, pale, smoothstep(eye * 2.1, eye * 1.55, ring) * 0.65);
+    if (kind != BEAST_BOAR) c = mix(c, pale, smoothstep(eye * 2.1, eye * 1.55, ring) * 0.28);
     c = mix(c, dark * 0.5, smoothstep(eye * 1.4, eye * 1.05, ring));
   } else if (made == BEAST_EAR) {
     bool inner = u.z > 0.0;
-    c = inner ? mix(vec3(0.20, 0.11, 0.075), pale, smoothstep(0.35, 0.95, abs(u.x))) : coat * 0.85;
+    c = inner ? mix(vec3(0.21, 0.135, 0.10), pale, smoothstep(0.35, 0.95, abs(u.x))) : coat * 0.85;
     if (inner) c = mix(c, dark, smoothstep(0.80, 0.98, abs(u.x)));
     if (kind == BEAST_HARE) c = mix(c, vec3(0.010), smoothstep(0.74, 0.82, u.y));
     else c = mix(c, dark, smoothstep(0.72, 0.92, u.y) * (kind == BEAST_FOX && !inner ? 1.0 : 0.6));
@@ -776,9 +809,11 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     c = mix(c, vec3(0.34, 0.26, 0.16), smoothstep(-0.065, -0.030, edge + 0.04 * (tuft - 0.5)));
     c = mix(c, vec3(0.27, 0.15, 0.095), smoothstep(-0.016, -0.004, edge));  // the raw rim
   } else {
-    c = vec3(0.060, 0.003, 0.002) * (0.7 + 0.6 * blot);
-    g.rough = 0.15;
-    g.wet = 0.6;
+    // fresh it is red and glistens, then it dries dark and dull
+    float dry = clamp(-1.0 - pose, 0.0, 1.0);
+    c = mix(vec3(0.060, 0.0030, 0.0018), vec3(0.016, 0.0028, 0.0016), dry) * (0.7 + 0.6 * blot);
+    g.rough = mix(0.20, 0.75, dry);
+    g.wet = 0.5 * (1.0 - dry);
     furry = 0.0;
   }
 
@@ -786,10 +821,13 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
     // each animal its own shade; the hair breaks the colour up, coarser patches under it
     c *= 1.0 + 0.16 * (fract(seed * 0.731) - 0.5);
     float grain = kind == BEAST_HARE ? 1.3 : kind == BEAST_BOAR ? 1.5 : 0.8;
-    c *= 1.0 + grain * (0.62 * (hair - 0.5) + 0.34 * (grizzle - 0.5)) + 0.30 * (tuft - 0.5) + 0.22 * (cloud - 0.5);
+    c *= 1.0 + grain * (0.52 * (hair - 0.5) + 0.18 * (grizzle - 0.5)) + 0.07 * (tuft - 0.5) + 0.10 * (cloud - 0.5);
     // pale tips catch the light
-    c += (kind == BEAST_BOAR ? vec3(0.075, 0.065, 0.048) : coat * 0.55) * smoothstep(0.68, 0.86, grizzle * 0.55 + hair * 0.45);
-    g.bump = gearTilt(w, vec3(lie.x, lie.y, lie.z), made == BEAST_FACE ? 0.0007 : 0.0016, foot, n);
+    c += (kind == BEAST_BOAR ? vec3(0.075, 0.065, 0.048) : coat * 0.30) * smoothstep(0.68, 0.86, grizzle * 0.4 + hair * 0.6);
+    // the hairs at the outline let the light through
+    float edge_ = 1.0 - min(abs(dot(n, beastView)), 1.0);
+    c = mix(c, c * 1.7 + pale * 0.10, 0.8 * edge_ * edge_ * edge_);
+    g.bump = gearTilt(w, vec3(lie.x, lie.y, lie.z), made == BEAST_FACE ? 0.0005 : kind == BEAST_BOAR ? 0.0016 : 0.0007, foot, n);
     // hair is soft: no sheen but a faint one along the back
     g.rough = kind == BEAST_BOAR ? 0.78 : 0.90;
   }
@@ -805,4 +843,15 @@ GearLook kindLook(int kind, vec3 p, vec3 n, float seed, float foot, float pose) 
 }
 
 void kindGlow(int kind, float glow, inout GearLook g) {}
+
+// how dark the ground is at p (on it) under an animal: there the sky is shut out (gear.frag speckles it in)
+float kindShade(int kind, vec3 p, float pose) {
+  if (kind == BEAST_HIDE) return 0.0;
+  Beast a = beastShape(kind);
+  float W = beastWide(a), mid = 0.5 * (a.chest.x + a.rump.x), half_ = 0.5 * (a.chest.x - a.rump.x) + a.chestR.z;
+  p /= a.size;
+  if (pose >= 5.0) p.x += 0.6 * a.chest.y, W = 0.45 * a.chest.y;
+  float r = length(vec2(p.x / (1.25 * W), (p.z - mid) / (1.05 * half_)));
+  return (pose >= 5.0 ? 0.55 : 0.46) * smoothstep(1.15, 0.25, r);
+}
 #endif

@@ -71,11 +71,11 @@ struct Kind {
 
 static const Kind& kind(int k) {
   static const Kind K[5] = {
-    { 0.8f, 8.6f, 60, 1.25f, 0.53f, 2.1f, 0.30f, 4, 2, 2, 0.20f, 0.70f, -0.30f, 0.75f, 0.19f, 0.155f, 0.33f, 0.775f, 0.505f,
-      1.25f, 0.66f, 0.30f, 0.72f, 1.04f, 0.10f, 0.24f, 1.00f },
-    { 0.8f, 8.2f, 90, 1.25f, 0.53f, 2.1f, 0.36f, 5, 3, 3, 0.20f, 0.70f, -0.30f, 0.75f, 0.19f, 0.155f, 0.33f, 0.775f, 0.505f,
-      1.25f, 0.66f, 0.30f, 0.72f, 1.04f, 0.10f, 0.24f, 1.21f },
-    { 1.1f, 9.0f, 8, 0.29f, 0.60f, 4.5f, 0.14f, 1, 1, 0, 0.05f, 0.165f, -0.10f, 0.17f, 0.085f, 0.075f, 0.085f, 0.16f, 0.135f,
+    { 0.8f, 8.6f, 60, 1.25f, 0.53f, 2.1f, 0.30f, 4, 2, 2, 0.23f, 0.70f, -0.34f, 0.75f, 0.19f, 0.155f, 0.355f, 0.77f, 0.515f,
+      1.155f, 0.69f, 0.30f, 0.75f, 1.005f, 0.10f, 0.24f, 1.00f },
+    { 0.8f, 8.2f, 90, 1.25f, 0.53f, 2.1f, 0.36f, 5, 3, 3, 0.23f, 0.70f, -0.34f, 0.75f, 0.19f, 0.155f, 0.355f, 0.77f, 0.515f,
+      1.155f, 0.69f, 0.30f, 0.75f, 1.005f, 0.10f, 0.24f, 1.21f },
+    { 1.1f, 9.0f, 8, 0.29f, 0.53f, 4.5f, 0.14f, 1, 1, 0, 0.05f, 0.165f, -0.10f, 0.17f, 0.085f, 0.075f, 0.085f, 0.16f, 0.135f,
       0.29f, 0.215f, 0.10f, 0.205f, 0.215f, 0.055f, 0.12f, 1.00f },
     { 0.7f, 6.8f, 120, 0.56f, 0.53f, 2.6f, 0.30f, 5, 2, 2, 0.17f, 0.50f, -0.28f, 0.47f, 0.22f, 0.185f, 0.33f, 0.505f, 0.52f,
       0.56f, 0.545f, 0.30f, 0.58f, 0.47f, 0.13f, 0.33f, 1.00f },
@@ -389,7 +389,7 @@ void Game::beastMoves(BeastAnimal& a, float dt) {
     a.dripIn -= dt;
     const float bad = 1 - a.hp / k.hp;
     if (a.dripIn < 0) {
-      a.dripIn = (a.speed > 0.1f ? 0.3f : 2.f) / (0.3f + bad);
+      a.dripIn = (a.speed > 0.1f ? 0.42f : 2.5f) / (0.3f + bad);
       beastDrop(a);
     } else if (a.speed > 1) a.dripIn = std::min(a.dripIn, 0.4f);
     if (bad > 0.6f && (a.hp -= dt * 1.2f) <= 0) {
@@ -789,6 +789,6 @@ void Game::beastStage(F put_) {
     if (std::hypot(d.p.x - eye.x, d.p.z - eye.z) < 30 && seen(d.p, 0.2f)) {
       const float e = 0.15f, g = d.p.y;
       const Vec3 up = unit({ (g - groundAt(d.p.x + e, d.p.z)) / e, 1, (g - groundAt(d.p.x, d.p.z + e)) / e });
-      put_(d.p, upright(up, { 0, 0, 1 }), Survival::A_HIDE, 1.f, d.seed, -1.f);
+      put_(d.p, upright(up, { 0, 0, 1 }), Survival::A_HIDE, 1.f, d.seed, -1.f - std::min(d.age / 90.f, 0.999f));
     }
 }

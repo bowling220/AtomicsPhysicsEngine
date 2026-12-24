@@ -444,7 +444,7 @@ std::string testSurvival(void (*pump)()) {
     DeleteFileW(file.c_str());
   }
   if (wcsstr(GetCommandLineW(), L" beasts")) {
-    // beasts [pictures]: the animals of the land. Each kind at a place it lives, what it does, how it is hunted
+    // beasts [posing]: the animals of the land. Each kind at a place it lives, what it does, how it is hunted
     Survival& s = *G.surv;
     using Sv = Survival;
     run(30);
@@ -463,7 +463,7 @@ std::string testSurvival(void (*pump)()) {
         }
       }
     };
-    const bool pictures = wcsstr(GetCommandLineW(), L" pictures");
+    const bool pictures = wcsstr(GetCommandLineW(), L" posing");
     // ---- homes: how many of each, and the nearest to where you start
     Herds::Home best[5];
     double near_[5] = { -2, -2, -2, -2, -2 };
@@ -694,6 +694,21 @@ std::string testSurvival(void (*pump)()) {
     G.pitch = 0;
     G.herds->still = true;
     // an open place for them: the flattest, barest meadow near a home of deer
+    // below the woods nothing grows but grass
+    {
+      double near2 = -2;
+      planet::D3 at = G.home[1];
+      for (int i = 0; i < 40000; i++) {
+        const double y = 1.6 * ((i + 0.5) / 40000 - 0.5), r = std::sqrt(1 - y * y), a = i * 2.399963;
+        const planet::D3 q{ r * std::cos(a), y, r * std::sin(a) };
+        const double h = planet::height(q, true), d = planet::dot(q, G.home[1]);
+        if (h > 1.0 && h < 1.5 && d > near2 && planet::swamp(q, 99) < 0.05 && planet::grade(q) < 0.04 && planet::clime(q).cold < 0.1)
+          near2 = d, at = q;
+      }
+      G.placeOn(at, G.home[0], 1.7);
+      G.fly = false;
+      run(150);
+    }
     openWay(28, 4.0f);
     auto row = [&](int kind, float far_, const wchar_t* name) {
       const float H = kind == Sv::A_HARE ? 0.3f : kind == Sv::A_FOX ? 0.4f : kind == Sv::A_BOAR ? 0.7f : 1.1f;
