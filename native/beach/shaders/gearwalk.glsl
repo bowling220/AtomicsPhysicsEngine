@@ -57,6 +57,13 @@ void main() {
   // thin stems in a wide box: fewer steps, and a stem may be taken for hit from a pixel off
   int steps = !near_ ? 32 : away > 12.0 && !kindThin(kind) ? 48 : kindThin(kind) ? 48 : 72;
   float thin = kindThin(kind) ? 1.1 : 0.5;
+  // the way into a cave is large and often fills the picture: the walk, the shadow and the openness do without its finest
+  // grain (which the normal and the colour still show)
+  bool mouth = false;
+#if FAMILY == 0
+  mouth = kind == LIFE_MOUTH;
+  if (mouth) thin = 1.0, steps = min(steps, 48);
+#endif
   float reach = min(1.0, 2.0 * length(h));  // how far round a place its openness is asked
 
   int phase = WALK, k = 0;
@@ -73,12 +80,20 @@ void main() {
     } else if (phase == SHADOW) q = x + n * (0.003 + px) + S * s;
     else if (phase == OPEN) q = x + n * (0.03 * reach * float(k * k));
     px = pixel * t;
+    if (mouth && (phase == WALK || phase == SHADOW || phase == OPEN)) px = max(px, 0.012);
+#if FAMILY == 0
+    // so far down the passage it is black: there is no need to find the wall
+    if (mouth && phase == WALK && q.z < -3.8 && abs(q.x) < 3.0 && q.y < 3.0 && mouthHole(q, is.seed, mouthForm(is.seed), is.pose) < -0.1) {
+      phase = DONE;
+      continue;
+    }
+#endif
     float far = kindDist(kind, q, is.seed, is.pose);
     if (phase == WALK) {
       bool close = far < 0.0002 + thin * px;
       k++;
       if (!close && k < steps) {
-        t += far * 0.8;
+        t += far * (mouth ? 1.25 : 0.8);  // (the outcrop's formula says less than it could)
         if (t >= end) phase = DONE;
       } else {
         if (close || far < 0.002 + 2.0 * px) {
@@ -104,9 +119,9 @@ void main() {
       }
     } else if (phase == SHADOW) {
       shade = min(shade, 0.5 + 26.0 * far / s);
-      s += clamp(far, 0.012 * reach, 0.8);
+      s += clamp(far, mouth ? 0.18 : 0.012 * reach, 0.8);
       k++;
-      if (k >= SHADOW_STEPS || shade <= 0.01 || s > 4.0 * reach) {
+      if (k >= (mouth ? 5 : SHADOW_STEPS) || shade <= 0.01 || s > 4.0 * reach) {
         shade = clamp(shade, 0.0, 1.0);
         sun *= shade * shade * (3.0 - 2.0 * shade);
         phase = OPEN;
@@ -121,6 +136,19 @@ void main() {
       phase = DONE;  // AGAIN: the part and the place on it are those of x once more
     }
   }
+  // the way into a cave goes into the hill: the ground behind the opening may not be drawn over what is seen through it
+  float shown = t;
+#if FAMILY == 0
+  if (kind == LIFE_MOUTH) {
+    float opening = mouthPortal(c, d, hit ? t : end, is.seed, is.pose);
+    if (hit) shown = opening;
+    else if (opening < end - 0.01) {  // nothing was met in the dark
+      gl_FragDepth = clamp(0.015 / max(opening * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
+      o = vec4(display(vec3(0.0006), gl_FragCoord.xy), 1.0);
+      return;
+    }
+  }
+#endif
 #ifdef GEAR_SHADE
   // a soft dark patch on the ground under an animal; speckled, which the averaging over frames smooths
   if (!hit && !held && !flat_ && d.y < 0.0) {
@@ -147,7 +175,8 @@ void main() {
     return;
   }
   vec3 P = base + R * (x * is.size);
-  gl_FragDepth = clamp(0.015 / max(t * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
+  if (hit) shown = min(shown, t);
+  gl_FragDepth = clamp(0.015 / max(shown * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
   if (ghost) {
     vec3 tint = is.glow > -1.5 ? vec3(0.10, 0.75, 0.22) : vec3(0.85, 0.10, 0.06);
     o = vec4(display(tint * (0.25 + 0.55 * abs(dot(n, V))), gl_FragCoord.xy), held ? 0.5 : 1.0);
@@ -177,6 +206,8 @@ void main() {
     lamps = fireLit(P, N);
   }
   vec3 shine = vec3(0.0);
+  // (in a cave the eye is wide open: what stands there takes the torches as the rock round it does)
+  float wide_ = cave && !held ? 3.5 : 1.0;
   float smooth_ = square(1.0 - g.rough), power = 4.0 + 220.0 * smooth_ * smooth_;
   int burning = int(min(pc.g.GEAR.lamps, 8u));
   [[dont_unroll]] for (int i = 0; i < burning; i++) {
@@ -184,7 +215,7 @@ void main() {
     vec3 L = lamp.xyz - P;
     float r2 = dot(L, L);
     L /= sqrt(max(r2, 1e-6));
-    vec3 light = vec3(3.2, 1.75, 0.75) * lamp.w / (0.35 + r2);
+    vec3 light = vec3(3.2, 1.75, 0.75) * wide_ * lamp.w / (0.35 + r2);
     lamps += light * (0.12 + 0.88 * max(dot(N, L), 0.0));
     shine += light * max(dot(N, L), 0.0) * raised(max(dot(N, normalize(L + E)), 0.0), power);
   }
@@ -195,7 +226,9 @@ void main() {
   if (!cave) {
     float rim = raised(1.0 - max(dot(N, E), 0.0), 5.0);
     vec3 B = reflect(D, N);
-    col += (F + (1.0 - F) * rim) * smooth_ * open * skyR(vec3(B.x, abs(B.y), B.z)) * 0.7;
-  }
+    // metal mirrors the dark earth below as well as the sky above: without that it looks like paint
+    vec3 seen = mix(skyR(vec3(B.x, abs(B.y), B.z)), amb * vec3(0.30, 0.25, 0.16), g.metal * smoothstep(0.15, -0.35, B.y));
+    col += (F + (1.0 - F) * rim) * smooth_ * open * seen * 0.7;
+  } else col += F * g.metal * smooth_ * open * lamps * 0.5;  // underground the lamps are all there is to mirror
   o = vec4(cave ? display(col, gl_FragCoord.xy) : finish(col, P), held ? 0.5 : 1.0);
 }

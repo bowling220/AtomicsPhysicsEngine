@@ -754,6 +754,13 @@ struct Game {
   void craft(int i);
   void survive(float dt, const Input& mine);
   void stage(Globals& g);
+  // survival_hands.inc: what the hands hold, put into the list stage is making
+  using PutThing = std::function<void(Vec3 p, Quat q, int kind, float size, float seed, float pose, float glow)>;
+  using PutLamp = std::function<void(Vec3 p, float much)>;
+  int handShown = -1, handSwings = 0;  // what was drawn last, and how many blows there were
+  float handUp = 0, handRun = 0, handWas = 0;
+  double handAt = 0;
+  void stageHands(const Globals& g, const PutThing& put, const PutLamp& light);
   void survivalWords(int w, int h);
   void craftPage();
 

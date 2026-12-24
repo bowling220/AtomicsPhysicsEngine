@@ -97,6 +97,95 @@ std::string testSurvival(void (*pump)()) {
     G.gallery.clear();
     return log;
   }
+  // tools: each in the hand, at rest, drawn back and at the hit: docs\survival_t<item>_<a|b|c>.png
+  if (wcsstr(GetCommandLineW(), L" tools")) {
+    Survival& s = *G.surv;
+    G.placeOn(G.home[1], G.home[0], 1.7);
+    G.pitch = -0.12f;
+    run(40);
+    for (int i = 0; i < Survival::ITEMS; i++)
+      if (Survival::held(i)) s.have[i] = 1;
+    s.have[Survival::ARROW] = 5;
+    for (int i = 0; i < Survival::ITEMS; i++) {
+      if (!Survival::held(i)) continue;
+      s.hand = i;
+      run(30);
+      pic(L"t" + std::to_wstring(i) + L"_a");
+      if (i == Survival::TORCH || i == Survival::ROD || i == Survival::BOW || i == Survival::LANTERN) continue;
+      for (int k = 0; k < 2; k++) {
+        s.struck = true;
+        s.swing = k ? 0.56f : 0.71f;
+        pic(L"t" + std::to_wstring(i) + wchar_t(L'b' + k));
+      }
+      s.swing = 0;
+    }
+    return log;
+  }
+  // closeup KIND:pose:glow:far:up ...: a thing side on and three quarters, its height `up` in the middle of the picture:
+  // docs\survival_l<kind>_<a|b>.png
+  if (const wchar_t* w = wcsstr(GetCommandLineW(), L" closeup")) {
+    G.surv->hand = -1;
+    G.fly = true;
+    G.vel = {};
+    const Vec3 eye0 = G.add(G.eye, { 0, 0.4f, 0 });
+    std::wistringstream words(w + 8);
+    for (std::wstring one; words >> one;) {
+      int kind = 0;
+      float pose = 0, glow = 0, far_ = 1, up = 0;
+      if (swscanf(one.c_str(), L"%d:%f:%f:%f:%f", &kind, &pose, &glow, &far_, &up) < 1) break;
+      G.eye = eye0;
+      G.pitch = -0.45f;
+      const Vec3 f = G.fwd();
+      Vec3 p = G.add(eye0, f, far_);
+      p.y -= up;
+      for (int v = 0; v < 2; v++) {
+        const float a = std::atan2(-f.x, -f.z) + (v ? 0.7f : 1.5708f);
+        G.gallery = { { p, upright({ 0, 1, 0 }, { std::sin(a), 0, std::cos(a) }), kind, 7, pose, glow } };
+        run(v ? 6 : 25);
+        pic(L"l" + std::to_wstring(kind) + L"_" + wchar_t(L'a' + v));
+      }
+    }
+    G.gallery.clear();
+    return log;
+  }
+  // outcrops: the three forms of the way into a cave, six seeds of each, from the front, both sides and behind, with no trees
+  // round them: docs\survival_o<form>_<seed>_<side>.png
+  if (wcsstr(GetCommandLineW(), L" outcrops")) {
+    G.surv->hand = -1;
+    G.fly = true;
+    G.vel = {};
+    const Vec3 middle = G.add(G.eye, G.fwd(), 16);
+    const float ground = G.groundAt(middle.x, middle.z), front = G.yaw + 3.1415927f;
+    G.beach.only = ~1u;
+    for (int form = 0; form < 3; form++)
+      for (int n = 0; n < 6; n++) {
+        G.gallery = { { { middle.x, ground - 0.12f, middle.z }, upright({ 0, 1, 0 }, { std::sin(front), 0, std::cos(front) }),
+                        Survival::S_MOUTH, float(3 * (n * 37 + 11) + form) + 0.4f, 0.12f } };
+        for (int side = 0; side < 4; side++) {
+          const float a = front + 1.5707963f * side;
+          G.eye = { middle.x + 12.5f * std::sin(a), 0, middle.z + 12.5f * std::cos(a) };
+          G.eye.y = std::max(G.groundAt(G.eye.x, G.eye.z), ground) + 2.0f;
+          G.lookAt(G.eye, { middle.x, ground + 1.6f, middle.z });
+          run(side || n ? 8 : 40);
+          pic(L"o" + std::to_wstring(form) + L"_" + std::to_wstring(n) + L"_" + std::to_wstring(side));
+        }
+      }
+    G.gallery.clear();
+    G.beach.only = ~0u;
+    return log;
+  }
+  // a save written by the game before the caves changed (saves\old_survival.txt): all is read but what was dug in them
+  if (wcsstr(GetCommandLineW(), L" oldsave")) {
+    Survival old;
+    const bool read = old.load(docs + L"\\..\\saves\\old_survival.txt");
+    int things = 0;
+    for (int i = 0; i < Survival::ITEMS; i++) things += old.have[i];
+    note("  read: %d things, %d houses, %d pieces, %d taken, %d caves dug\n", things, (int)old.houses.size(), (int)old.pieces.size(),
+         (int)old.taken.size(), (int)old.digs.size());
+    say("an old save is read, its digs dropped", read && things == 12 && old.houses.size() == 1 && old.pieces.size() == 1 &&
+                                                      old.taken.size() == 1 && old.digs.empty());
+    return log;
+  }
   if (wcsstr(GetCommandLineW(), L" land")) {
     // the processor's ground against the card's, in the window
     const auto S = ctx.read(G.beach.S[G.beach.s]);
@@ -1221,6 +1310,61 @@ std::string testSurvival(void (*pump)()) {
       if (best[Sv::RUIN]) visit(*best[Sv::RUIN], 7, L"s1_ruin");
       if (best[Sv::CAMP]) visit(*best[Sv::CAMP], 6, L"s2_camp");
     }
+    if (wcsstr(GetCommandLineW(), L" mouths")) {
+      // the nearest way into a cave of each of the three forms, from far and near, and what it costs to draw
+      const Sv::Site* of[3] = {};
+      for (int f = 0; f < 6; f++)
+        for (int i = 0; i < Sv::LARGE; i++)
+          for (int j = 0; j < Sv::LARGE; j++) {
+            const Sv::Site& q = s.siteAt(f, i, j);
+            if (q.what != Sv::CAVE) continue;
+            const int k = int(q.parts[0].seed) % 3;
+            if (!of[k] || planet::dot(q.n, G.home[1]) > planet::dot(of[k]->n, G.home[1])) of[k] = &q;
+          }
+      for (int k = 0; k < 3; k++) {
+        if (!of[k]) continue;
+        note("  form %d, the ground falls %.2f there\n", k, std::hypot(of[k]->parts[0].lean[0], of[k]->parts[0].lean[1]));
+        visit(*of[k], 15, (L"m" + std::to_wstring(k) + L"_a").c_str());
+        visit(*of[k], 7.5f, (L"m" + std::to_wstring(k) + L"_b").c_str());
+        Vec3 at;
+        Quat turn;
+        G.poseOf(of[k]->parts[0], at, turn);
+        const Vec3 z = turn.turn({ 0, 0, 1 });
+        G.eye.x = at.x + 4.2f * z.x, G.eye.z = at.z + 4.2f * z.z;
+        G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+        G.lookAt(G.eye, { at.x, at.y + 1.3f, at.z });
+        run(40);
+        pic((L"m" + std::to_wstring(k) + L"_c").c_str());
+        speed("before the mouth");
+        const uint64_t mouth = of[k]->parts[0].id;
+        s.taken[mouth] = s.lived;
+        run(10);
+        speed("without the mouth");
+        s.taken.erase(mouth);
+        G.beach.only = ~2u;
+        run(10);
+        speed("without things");
+        G.beach.only = ~0u;
+        // and in: walking at it from in front
+        G.eye.x = at.x + 4.2f * z.x, G.eye.z = at.z + 4.2f * z.z;
+        G.eye.y = G.groundAt(G.eye.x, G.eye.z) + 1.6f;
+        G.lookAt(G.eye, { at.x, at.y + 1, at.z });
+        run(20);
+        const double t0 = now();
+        while (s.caveReady != 2 && now() - t0 < 10) run(1);
+        in.key['W'] = true;
+        for (int i = 0; i < 600 && !s.inCave; i++) run(1);
+        in.key['W'] = false;
+        const std::string what = "walking into form " + std::to_string(k) + " leads into the cave";
+        say(what.c_str(), s.inCave);
+        if (s.inCave) {
+          run(20);
+          pic((L"m" + std::to_wstring(k) + L"_in").c_str());
+          G.leaveCave();
+          run(20);
+        }
+      }
+    }
     if (best[Sv::CAVE] && wcsstr(GetCommandLineW(), L" cave")) {
       const Sv::Site& q = *best[Sv::CAVE];
       visit(q, 7, L"c1_mouth");
@@ -1277,6 +1421,73 @@ std::string testSurvival(void (*pump)()) {
         pic(L"c4_deeper");
         speed("deeper");
         passes();
+        {
+          // round the things worth seeing: each vein, the hole in the roof, the camp, the water
+          const cave::V c = s.cave_.corner;
+          const Vec3 was = s.caveEye;
+          const float yaw0 = G.yaw, pitch0 = G.pitch;
+          auto stand = [&](cave::V from, cave::V to, const std::wstring& name) {
+            s.caveEye = { from.x + c.x, from.y + c.y + 0.3f, from.z + c.z };
+            G.lookAt(s.caveEye, { to.x + c.x, to.y + c.y, to.z + c.z });
+            s.cave_.adapt = 0, s.cave_.head(), s.cave_.dirty = true;
+            run(30);
+            pic(name);
+          };
+          static const char* const ROCK[cave::ROCKS] = { "",     "",     "",        "",     "coal",
+                                                         "iron", "",     "crystal", "",     "copper" };
+          int n = 0;
+          for (const cave::Cave::Vein& v : s.cave_.veins) {
+            // two metres short of the wall
+            const cave::V d = v.from - v.at;
+            const float l = std::max(cave::length(d), 1e-3f);
+            stand(v.at + d * (std::min(2.2f, l) / l), v.at, L"v" + std::to_wstring(n++) + L"_" + std::wstring(ROCK[v.rock], ROCK[v.rock] + strlen(ROCK[v.rock])));
+          }
+          float ore[cave::ROCKS];
+          s.cave_.ore(ore);
+          note("  lumps in the walls: copper %.1f, coal %.1f, iron %.1f, crystal %.1f\n", ore[cave::COPPER], ore[cave::COAL],
+               ore[cave::IRON], ore[cave::CRYSTAL]);
+          // each pick at the veins: what comes off them
+          auto swing = [&](int rock, int pick, int item) {
+            int got_ = 0;
+            for (const cave::Cave::Vein& v : s.cave_.veins) {
+              if (v.rock != rock || got_) continue;
+              const cave::V d = v.from - v.at;
+              stand(v.at + d * (1.3f / std::max(cave::length(d), 1e-3f)), v.at, L"tier");
+              s.have[pick] = 1;
+              s.hand = pick;
+              auto held_ = [&] {
+                int n_ = s.have[item];
+                for (const Sv::Lump& o : s.lumps) n_ += o.item == item;
+                return n_;
+              };
+              const int was = held_();
+              for (int i = 0; i < 10 * 36; i++) {
+                G.lookAt(s.caveEye, { v.at.x + c.x, v.at.y + c.y, v.at.z + c.z });
+                in.left = true;
+                in.key['W'] = i % 72 < 8;
+                run(1);
+              }
+              in.left = false, in.key['W'] = false;
+              run(40);
+              got_ = held_() - was;
+            }
+            note("  %s on %s: %d\n", pick == Sv::PICK ? "stone pick" : "copper pick", rock == cave::COPPER ? "copper" : "iron", got_);
+            return got_;
+          };
+          say("the stone pick gets copper", swing(cave::COPPER, Sv::PICK, Sv::COPPER_ORE) > 0);
+          say("the stone pick gets no iron", swing(cave::IRON, Sv::PICK, Sv::IRON) == 0);
+          say("the copper pick gets iron", swing(cave::IRON, Sv::COPPER_PICK, Sv::IRON) > 0);
+          s.have[Sv::COPPER_PICK] = 0;
+          s.hand = Sv::TORCH;
+          const cave::V sky{ s.cave_.sky[0], s.cave_.veins[1].from.y, s.cave_.sky[1] };
+          stand({ sky.x - 5.0f, sky.y, sky.z + 1.5f }, { sky.x, sky.y + 0.6f, sky.z }, L"c7_hall");
+          speed("the hall");
+          stand({ sky.x - 2.5f, sky.y, sky.z + 1.0f }, { sky.x, sky.y + 6, sky.z }, L"c8_roof");
+          const cave::Prop& camp = s.cave_.camp[0];
+          stand({ camp.x + 2.6f, camp.y + 1.3f, camp.z - 1.8f }, { camp.x, camp.y + 0.2f, camp.z + 0.3f }, L"c9_camp");
+          s.caveEye = was, G.yaw = yaw0, G.pitch = pitch0;
+          run(5);
+        }
         // the pickaxe
         s.hand = Sv::PICK;
         G.pitch = -0.2f;
@@ -1301,9 +1512,13 @@ std::string testSurvival(void (*pump)()) {
           run(1);
         }
         in.key['W'] = false;
-        pic(L"c5_dig");
         in.left = false;
+        // a step back from the face, at rest: what was broken, not the swing
+        in.key['S'] = true;
+        run(20);
+        in.key['S'] = false;
         run(60);
+        pic(L"c5_dig");
         note("  %d blows into the rock, %d lumps broke off, %d stones in the bag\n", int(s.cave_.edits().size() - e) / 2,
              (int)s.lumps.size(), s.have[Sv::STONE] - stone);
         say("the pickaxe breaks rock", s.cave_.edits().size() > e);

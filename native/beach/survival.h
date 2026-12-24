@@ -287,7 +287,7 @@ struct Survival {
   // the thing that shows an item in the hands or on the ground
   static int shapeOf(int item) {
     static constexpr int FIRST[ROD + 1] = { S_STICK, S_ROCK, S_FLINT, S_FIBRE, S_LOG, S_FEATHER, M_COAL, M_IRON_ORE, S_ROCK,
-                                            S_MEAT,  S_MEAT, S_ARROW, S_KNIFE, S_SPEAR, S_BOW,   S_AXE,  S_PICK,     S_TORCH,
+                                            S_MEAT,  S_MEAT, S_ARROW, M_KNIFE, S_SPEAR, S_BOW,   M_AXE,  M_PICK,     S_TORCH,
                                             S_ROD };
     if (item <= ROD) return FIRST[item];
     if (item >= CLUB) return M_CLUB + item - CLUB;
@@ -439,7 +439,15 @@ struct Survival {
       if (planet::swamp(n, 99) > 0.3) continue;
       const double g = planet::grade(n), good = want == CAVE ? (g < 0.10 || g > 0.9 ? 0 : 1 - std::fabs(g - 0.35)) : 1 - 6 * g;
       if (good <= std::max(best, 0.05)) continue;
-      best = good;
+      // a way in wants a hillside to open out of
+      double score = good;
+      if (want == CAVE) {
+        float to[2], h;
+        slope(n, to, h);
+        score = good * (0.15 + std::min(1.0, std::hypot(to[0], to[1]) / 0.28));
+        if (score <= best) continue;
+      }
+      best = score;
       o.what = want;
       o.n = n;
     }
@@ -467,8 +475,11 @@ struct Survival {
     auto r = [&](int k) { return rnd(o.id, 100 + k); };
     if (o.what == CAVE) {
       add(S_MOUTH, 0, 0, 0, 1, 0.12);
-      for (int k = 0; k < 5; k++)
-        add(S_ROCK, (k & 1 ? 1 : -1) * (2.7 + 1.5 * r(k)), 1.2 + 2.4 * r(k + 10), 6.28 * r(k + 20), 1.4 + 1.8 * r(k + 30), 0.05);
+      for (int k = 0; k < 7; k++)
+        add(S_ROCK, (k & 1 ? 1 : -1) * (3.0 + 3.2 * r(k)), 2.4 + 4.0 * r(k + 10), 6.28 * r(k + 20), 0.8 + 1.6 * r(k + 30), 0.06);
+      for (int k = 0; k < 6; k++)
+        add(S_FERN, (k & 1 ? 1 : -1) * (3.2 + 3.0 * r(k + 40)), 0.6 + 4.2 * r(k + 50), 6.28 * r(k + 60), 0.7 + 0.7 * r(k + 70),
+            0.03);
     } else if (o.what == RUIN) {
       // what is left of a small hall, its rubble and what stood in it
       const int L = 2 + int(2.99 * r(0)), W = 2 + int(1.99 * r(1));
@@ -524,7 +535,7 @@ struct Survival {
       const Site& s = siteAt(f, i, j);
       if (s.what == NOTHING) return;
       const planet::D3 d = n - s.n;
-      const double q = planet::dot(d, d) * planet::R * planet::R, r = s.what == RUIN ? 6.5 : s.what == CAVE ? 5.5 : 5.0;
+      const double q = planet::dot(d, d) * planet::R * planet::R, r = s.what == RUIN ? 6.5 : s.what == CAVE ? 8.0 : 5.0;
       in_ = in_ || q < r * r;
     });
     return in_;
@@ -722,6 +733,7 @@ struct Survival {
   Vec3 caveEye;
   float caveFall = 0, dark = 0;  // dark: the change from one to the other
   std::map<uint64_t, std::vector<uint32_t>> digs;
+  static constexpr int CAVES = 2;  // raised when caves are made differently
 
   bool knife() const { return have[KNIFE] > 0 || have[IRON_KNIFE] > 0; }
 
@@ -790,6 +802,7 @@ struct Survival {
     for (size_t i = 0; i < pieces.size(); i++)
       if (pieces[i].half || pieces[i].open) fprintf(h, "state %d %d %d\n", (int)i, pieces[i].half, (int)pieces[i].open);
     fprintf(h, "warm %g\n", warmth);
+    fprintf(h, "caves %d\n", CAVES);
     if (fclose(h) == 0) MoveFileExW(t.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
   }
 
@@ -799,6 +812,7 @@ struct Survival {
     char k[32];
     int version = 0;
     bool good = fscanf(h, "%31s %d", k, &version) == 2 && !strcmp(k, "survival") && version == 1;
+    int caves = 1;
     while (good && fscanf(h, "%31s", k) == 1) {
       unsigned long long id;
       int n, v;
@@ -824,6 +838,8 @@ struct Survival {
         double when;
         good = fscanf(h, "%llu %lf", &id, &when) == 2;
         taken[id] = when;
+      } else if (!strcmp(k, "caves")) {
+        good = fscanf(h, "%d", &caves) == 1;
       } else if (!strcmp(k, "dig")) {
         good = fscanf(h, "%llu %d", &id, &n) == 2 && n >= 0 && n < 2000000;
         for (int i = 0; good && i < n; i++) {
@@ -871,6 +887,7 @@ struct Survival {
     }
     fclose(h);
     warmth = std::clamp(warmth, 0.f, 1.f);
+    if (caves != CAVES) digs.clear();  // the caves have another shape now: what was dug in them would not fit
     health = std::clamp(health, 0.05f, 1.f);
     food = std::clamp(food, 0.f, 1.f);
     drink = std::clamp(drink, 0.f, 1.f);

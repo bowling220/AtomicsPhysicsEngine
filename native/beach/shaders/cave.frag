@@ -74,6 +74,15 @@ vec4 spline(vec3 p) {
 
 vec3 mouthAt, outDir;  // from the corner
 float mouthR;
+vec2 holeAt;  // the hole in the roof of the hall
+const float SKYR = 1.7, SKYY = 16.0;  // how wide it is, and about where the roof of the hall is
+vec3 holeDir;  // the way the light comes down through it
+
+// how much of the light through the hole reaches p, by the way it comes
+float down(vec3 p) {
+  vec3 q = p + holeDir * (max(SKYY - p.y, 0.0) / holeDir.y);
+  return smoothstep(SKYR * 1.35, SKYR * 0.55, length(q.xz - holeAt));
+}
 
 // roots that hang from the rock over the way in
 float roots(vec3 p, float d) {
@@ -102,6 +111,9 @@ int source = 0;
 vec4 base = vec4(0.0);
 vec3 baseAt = vec3(0.0);
 
+// the bed a place lies in: the layers are thick here and thin there
+float bedAt(vec3 p, float a) { return p.y * 2.9 + 2.6 * cn(vec3(p.x * 0.17, p.y * 0.2, p.z * 0.17)) + 0.16 * a + 0.30 * p.x; }
+
 // how far the rock is, finely. xyz: the box's slope there
 vec4 field(vec3 p, float t) {
   vec4 s;
@@ -117,12 +129,22 @@ vec4 field(vec3 p, float t) {
     float ground = smoothstep(0.55, 0.85, s.y / max(length(s.xyz), 1e-3));
     // lumps and hollows, sharp-edged where stone has broken
     float a = cn(p * 2.3), b = cn(p * 5.9 + 11.0);
-    float lump = 0.105 * (0.5 - abs(a - 0.5) * 2.0) + 0.050 * (b - 0.5);
-    if (t < 5.0) lump += (0.022 * (0.5 - abs(cn(p * 13.0 + 5.0) - 0.5) * 2.0) + 0.009 * (cn(p * 31.0) - 0.5)) * smoothstep(5.0, 2.5, t);
-    // beds: thin layers that stand out and recede
-    float bed = p.y * 4.3 + 2.0 * a + 0.35 * p.x;
-    float fr = fract(bed);
-    lump += 0.028 * (smoothstep(0.0, 0.3, fr) - smoothstep(0.75, 1.0, fr) - 0.5) * b;
+    // three sets of planes, bent only slowly: where they cross they leave flat faces with sharp edges
+    float wa = cn(p * 0.6 + 3.0);
+    vec3 tri = abs(fract(vec3(dot(p, vec3(1.45, 0.40, 0.85)) + 0.6 * wa, dot(p, vec3(-0.70, 0.60, 1.40)) - 0.6 * wa,
+                              dot(p, vec3(0.25, 1.85, -0.55)) + 0.4 * wa)) - 0.5) * 2.0 - 0.5;
+    float lump = 0.085 * min(tri.x, min(tri.y, tri.z)) + 0.030 * max(tri.x, tri.y) + 0.026 * (b - 0.5);
+    if (t < 5.0) lump += (0.012 * (cn(p * 13.0 + 5.0) - 0.5) + 0.008 * (cn(p * 31.0) - 0.5)) * smoothstep(5.0, 2.5, t);
+    // beds: hard layers stand out as sharp-edged ledges, soft ones are worn back
+    float bed = bedAt(p, a);
+    float fr = fract(bed), hard = cn(vec3(floor(bed) * 7.31, 0.5, 0.5));
+    lump += (0.085 * (0.5 - hard)) * smoothstep(0.0, 0.16, fr) * smoothstep(1.0, 0.80, fr) +
+            0.034 * smoothstep(0.17, 0.0, min(fr, 1.0 - fr)) * smoothstep(0.48, 0.70, cn(p * vec3(1.4, 0.6, 1.4) + floor(bed + 0.5) * 9.0));
+    // planes of fracture, across the beds
+    float u = dot(p, vec3(1.15, 0.30, 0.65)) + 0.2 * a, v = dot(p, vec3(-0.45, 0.2, 1.0)) + 0.2 * a;
+    float fu = abs(fract(u) - 0.5), fv = abs(fract(v) - 0.5);
+    // the two sides of a break do not stand level
+    lump += 0.035 * (smoothstep(0.0, 0.06, fu) - 0.5) * smoothstep(0.4, 0.6, b) + 0.006 * smoothstep(0.08, 0.0, fv);
     d += near_ * mix(lump, 0.028 * (cn(p * 6.0) - 0.5) + 0.012 * (cn(p * 17.0) - 0.5), ground);
   }
   float r = roots(p, d);
@@ -134,25 +156,29 @@ vec4 field(vec3 p, float t) {
 
 struct Mix {
   vec4 a, b;  // limestone, basalt, dirt, gravel; coal, iron, flint, crystal
-  float moss;
+  float moss, copper;
+  vec4 marks;  // green stain, rust stain, grown flowstone, broken by the pickaxe
 };
 
 Mix matter(vec3 p) {
   vec3 q = clamp(p / CC - 0.5, vec3(0.0), vec3(CN) - 1.001);
   ivec3 i = ivec3(q);
   vec3 f = q - vec3(i);
-  Mix m = Mix(vec4(0.0), vec4(0.0), 0.0);
+  Mix m = Mix(vec4(0.0), vec4(0.0), 0.0, 0.0, vec4(0.0));
   int at = cellAt(i);
   [[unroll]] for (int k = 0; k < 4; k++) {
     int j = at + ((k & 1) != 0 ? CN.x * CN.z : 0) + ((k & 2) != 0 ? CN.x : 0);
     uvec2 v = two(j);
     float w = ((k & 1) != 0 ? f.y : 1.0 - f.y) * ((k & 2) != 0 ? f.z : 1.0 - f.z);
     [[unroll]] for (int n = 0; n < 2; n++) {
-      int id = int((n == 0 ? v.x : v.y) >> 8);
+      uint h = (n == 0 ? v.x : v.y) >> 8;
+      int id = int(h & 15u);
       float wn = w * (n == 0 ? 1.0 - f.x : f.x);
       m.a += wn * vec4(equal(ivec4(id), ivec4(0, 1, 2, 3)));
       m.b += wn * vec4(equal(ivec4(id), ivec4(4, 5, 6, 7)));
       m.moss += wn * float(id == 8);
+      m.copper += wn * float(id == 9);
+      m.marks += wn * vec4((uvec4(h) >> uvec4(4u, 5u, 6u, 7u)) & 1u);
     }
   }
   return m;
@@ -188,10 +214,11 @@ Look surfaceAt(vec3 p, vec3 N, vec3 V, float foot, Mix m, float root) {
   Look l;
   l.N = N;
   l.glint = vec3(0.0);
+  l.spec = 0.0;
   l.metal = 0.0;
   l.ao = 1.0;
   float fine = clamp(1.6 - foot * 60.0, 0.0, 1.0), mid = clamp(1.6 - foot * 12.0, 0.0, 1.0);
-  float big = cn(p * 0.55), a = cn(p * 2.1 + 3.0 * big), b = cn(p * 7.3), c = fine > 0.0 ? cn(p * 29.0) : 0.5,
+  float big = cn(p * 0.55), a = cn(p * 2.1 + 0.7 * big), b = cn(p * 7.3), c = fine > 0.0 ? cn(p * 29.0) : 0.5,
         e = fine > 0.0 ? cn(p * 83.0) : 0.5;
   float up = N.y;
   // bumps: the slope of two noises, taken along the surface
@@ -210,22 +237,29 @@ Look surfaceAt(vec3 p, vec3 N, vec3 V, float foot, Mix m, float root) {
 
   // the four rocks of the ground and walls, mixed with ragged borders
   // (under moss and between ore there is limestone)
-  vec4 rock = m.a + vec4(m.moss + dot(m.b, vec4(1.0)), 0.0, 0.0, 0.0);
+  vec4 rock = m.a + vec4(m.moss + m.copper + dot(m.b, vec4(1.0)), 0.0, 0.0, 0.0);
   vec4 w = max(rock + (vec4(a, big, b, cn(p * 3.7 + 19.0)) - 0.5) * 0.55 * step(vec4(0.001), rock), 0.0);
   w *= w;
   w /= max(dot(w, vec4(1.0)), 1e-4);
-  // limestone: pale buff and grey, in beds, stained with rust and black
-  float bed = p.y * 4.3 + 2.2 * cn(p * 0.7) + 0.6 * a;
-  float layer = cn(vec3(floor(bed) * 3.3, floor(bed) * 1.7, 0.5));
+  // limestone: beds of pale buff, grey, ochre and dark shale, stained with rust and black
+  float bed = bedAt(p, cn(p * 2.3));
+  float layer = cn(vec3(floor(bed) * 7.31, 0.5, 0.5)), kin = cn(vec3(floor(bed) * 3.7 + 11.0, 2.5, 0.5));
   vec3 lime = vec3(0.0), bas = vec3(0.0);
   if (w.x > 0.01) {
-    lime = mix(vec3(0.20, 0.175, 0.14), vec3(0.42, 0.37, 0.29), smoothstep(0.25, 0.75, a * 0.6 + layer * 0.4));
-    lime = mix(lime, vec3(0.34, 0.22, 0.12), smoothstep(0.55, 0.80, cn(p * vec3(1.1, 0.35, 1.1) + 7.0)) * 0.6);
-    lime = mix(lime, vec3(0.085, 0.078, 0.070), smoothstep(0.58, 0.85, cn(p * vec3(1.6, 0.5, 1.6) + 31.0)) * 0.7);
-    lime *= 0.72 + 0.55 * b + 0.45 * (c - 0.5) + 0.2 * (e - 0.5) - 0.18 * smoothstep(0.12, 0.0, fract(bed)) * layer;
+    vec3 pale = kin < 0.42 ? vec3(0.40, 0.36, 0.29) : kin < 0.58 ? vec3(0.36, 0.26, 0.15) : vec3(0.27, 0.265, 0.25);
+    lime = mix(vec3(0.19, 0.17, 0.14), pale, smoothstep(0.25, 0.75, a * 0.5 + layer * 0.5));
+    lime = mix(lime, vec3(0.095, 0.085, 0.072), smoothstep(0.34, 0.22, layer));  // soft dark shale
+    lime = mix(lime, vec3(0.34, 0.20, 0.10), smoothstep(0.55, 0.80, cn(p * vec3(1.1, 0.35, 1.1) + 7.0)) * 0.6);
+    lime = mix(lime, vec3(0.075, 0.070, 0.064), smoothstep(0.58, 0.85, cn(p * vec3(1.6, 0.5, 1.6) + 31.0)) * 0.7);
+    // grain, and the thin partings between one bed and the next
+    lime *= 0.72 + 0.55 * b + 0.45 * (c - 0.5) + 0.25 * (e - 0.5);
+    lime *= 1.0 - 0.07 * smoothstep(0.3, 0.0, abs(fract(bed * 5.0 + 0.6 * b) - 0.5)) * mid * smoothstep(0.4, 0.6, kin);
+    // white veins of calcite
+    lime = mix(lime, vec3(0.55, 0.52, 0.45), 0.6 * fine * smoothstep(0.016, 0.0, abs(cn(p * vec3(2.1, 1.3, 2.1) + 0.7 * a) - 0.5)) *
+                                                 smoothstep(0.62, 0.75, cn(p * 0.7 + 3.0)));
     // pale crust of flowstone where water has run
-    float crust = smoothstep(0.56, 0.74, cn(p * vec3(0.9, 0.22, 0.9) + 13.0));
-    lime = mix(lime, vec3(0.52, 0.45, 0.33) * (0.85 + 0.3 * cn(p * vec3(9.0, 1.2, 9.0))), crust);
+    float crust = smoothstep(0.58, 0.76, cn(p * vec3(0.9, 0.22, 0.9) + 13.0));
+    lime = mix(lime, vec3(0.50, 0.42, 0.29) * (0.85 + 0.3 * cn(p * vec3(9.0, 1.2, 9.0))), crust);
   }
   if (w.y > 0.01) {  // basalt: dark, broken along upright joints, full of small holes
     float joint = abs(cn(vec3(p.x * 3.1, p.y * 0.45, p.z * 3.1) + 0.6 * a) - 0.5);
@@ -268,9 +302,9 @@ Look surfaceAt(vec3 p, vec3 N, vec3 V, float foot, Mix m, float root) {
     l.rough = mix(l.rough, top > 0.0 ? 0.55 : 0.92, loose);
   }
   // cracks in the bare rock
-  float crack = abs(cn(p * 3.3 + 2.0 * vec3(a, b, big)) - 0.5);
-  float open = fine * smoothstep(0.014, 0.0, crack) * smoothstep(0.55, 0.72, cn(p * 0.9 + 77.0)) * smoothstep(0.35, 0.65, b) * (1.0 - loose);
-  l.alb *= 1.0 - 0.25 * open;
+  float crack = abs(cn(p * 3.3 + 0.5 * vec3(a, b, big)) - 0.5);
+  float open = fine * smoothstep(0.010, 0.0, crack) * smoothstep(0.62, 0.78, cn(p * 0.9 + 77.0)) * smoothstep(0.45, 0.70, b) * (1.0 - loose);
+  l.alb *= 1.0 - 0.08 * open;
 
   // ore
   vec4 ore = smoothstep(0.34, 0.62, m.b + (vec4(b, a, a, b) - 0.5) * 0.45 * step(0.02, m.b));
@@ -280,11 +314,13 @@ Look surfaceAt(vec3 p, vec3 N, vec3 V, float foot, Mix m, float root) {
     bump += ore.x * fine * (vec3(cn(p * 23.0), cn(p * 23.0 + 9.0), cn(p * 23.0 + 5.0)) - 0.5) * 1.3;
   }
   if (ore.y > 0.0) {  // iron: rust, with metal in it
-    float shiny = smoothstep(0.55, 0.72, cn(p * 17.0 + 3.0));
-    l.alb = mix(l.alb, mix(vec3(0.20, 0.055, 0.022), vec3(0.36, 0.16, 0.05), b) * (0.6 + 0.8 * c), ore.y);
-    l.alb = mix(l.alb, vec3(0.32, 0.27, 0.25), ore.y * shiny);
+    float knob = cn(p * 9.5 + 3.0), shiny = smoothstep(0.54, 0.62, knob);
+    l.alb = mix(l.alb, mix(vec3(0.062, 0.024, 0.012), vec3(0.150, 0.066, 0.028), b) * (0.6 + 0.8 * c), ore.y);
+    l.alb = mix(l.alb, vec3(0.085, 0.072, 0.068) * (0.6 + 0.8 * e), ore.y * shiny);
     l.metal = ore.y * shiny;
-    l.rough = mix(l.rough, mix(0.75, 0.3, shiny), ore.y);
+    l.rough = mix(l.rough, mix(0.85, 0.52, shiny), ore.y);
+    vec3 slope_ = vec3(cn(p * 9.5 + vec3(3.25, 3.0, 3.0)), cn(p * 9.5 + vec3(3.0, 3.25, 3.0)), cn(p * 9.5 + vec3(3.0, 3.0, 3.25))) - knob;
+    bump -= ore.y * smoothstep(0.46, 0.58, knob) * slope_ * 4.0 * mid;
   }
   if (ore.z > 0.0) {  // flint: dark, smooth as glass, with a white rind
     float rind = smoothstep(0.85, 0.3, ore.z);
@@ -303,9 +339,65 @@ Look surfaceAt(vec3 p, vec3 N, vec3 V, float foot, Mix m, float root) {
     l.spec = ore.w;
   }
 
+  // green round the copper, rust round the iron: the water carries them out of the veins
+  float patchy = smoothstep(0.34, 0.66, 0.6 * cn(p * vec3(3.1, 1.2, 3.1)) + 0.4 * b);
+  float run_ = smoothstep(0.32, 0.68, cn(p * vec3(9.0, 0.8, 9.0) + 5.0));
+  float green = smoothstep(0.08, 0.5, m.marks.x) * patchy, rust = smoothstep(0.08, 0.6, m.marks.y) * (0.25 + 0.75 * run_);
+  if (green > 0.0)
+    l.alb = mix(l.alb, mix(vec3(0.025, 0.105, 0.065), vec3(0.090, 0.225, 0.140), c) * (0.6 + 0.8 * e), green * 0.7);
+  if (rust > 0.0) l.alb = mix(l.alb, mix(vec3(0.085, 0.032, 0.012), vec3(0.19, 0.085, 0.028), a) * (0.6 + 0.8 * c), rust * 0.7);
+  // copper: a green crust, blue where it is thickest, and the red metal where the crust has broken
+  float cu = smoothstep(0.28, 0.55, m.copper + (a - 0.5) * 0.45 * step(0.02, m.copper));
+  if (cu > 0.0) {
+    float crust = cn(p * 12.0 + 21.0), blue = smoothstep(0.72, 0.84, cn(p * 4.3 + 47.0));
+    vec3 col = mix(vec3(0.006, 0.085, 0.052), vec3(0.050, 0.235, 0.150), crust) * (0.6 + 0.8 * c);
+    col = mix(col, vec3(0.022, 0.050, 0.105), blue * 0.7);
+    // the crust is thin at its edge: the stone shows through it
+    col = mix(l.alb, col, 0.65 + 0.33 * smoothstep(0.35, 0.65, crust));
+    float knob = cn(p * 11.0 + 91.0), native = smoothstep(0.60, 0.66, knob);
+    col = mix(col, vec3(0.55, 0.210, 0.075) * (0.7 + 0.6 * e), native);
+    vec3 slope_ = vec3(cn(p * 11.0 + vec3(91.25, 91.0, 91.0)), cn(p * 11.0 + vec3(91.0, 91.25, 91.0)), cn(p * 11.0 + vec3(91.0, 91.0, 91.25))) - knob;
+    bump -= cu * smoothstep(0.53, 0.62, knob) * slope_ * 4.0 * mid;
+    l.metal = max(l.metal, cu * native);
+    l.rough = mix(l.rough, mix(0.66, 0.46, native), cu);
+    bump += cu * mid * (vec3(cn(p * 17.0), cn(p * 17.0 + 9.0), cn(p * 17.0 + 5.0)) - 0.5) * 1.1;
+    // specks of it catch any light, so that a vein is seen from across the room
+    float spark = cu * native * fine * smoothstep(0.66, 0.78, cn(p * 47.0));
+    if (spark > 0.0) {
+      l.glint = normalize(N + (vec3(cn(p * 31.0), cn(p * 31.0 + 7.0), cn(p * 31.0 + 3.0)) - 0.5) * 1.4) * spark;
+      l.spec = spark * 0.2;
+    }
+  }
+  // grown stone: cream and honey, banded as it grew, wet and smooth, the hanging tips dripping
+  float flow = smoothstep(0.3, 0.7, m.marks.z);
+  if (flow > 0.0) {
+    float band = cn(vec3(p.y * 9.0 + 2.0 * a, 0.5, 0.5)), ribs = cn(p * vec3(11.0, 1.1, 11.0));
+    vec3 col = mix(vec3(0.33, 0.23, 0.12), vec3(0.60, 0.51, 0.35), 0.55 * band + 0.45 * ribs) * (0.8 + 0.4 * c);
+    col = mix(col, vec3(0.16, 0.11, 0.07), smoothstep(0.62, 0.8, cn(p * 2.0 + 8.0)) * 0.6);
+    l.alb = mix(l.alb, col, flow * 0.9);
+    l.rough = mix(l.rough, 0.38, flow);
+    bump = mix(bump, bump * 0.4 + (vec3(cn(p * 19.0), 0.5, cn(p * 19.0 + 5.0)) - 0.5) * vec3(0.8, 0.0, 0.8) * mid, flow);
+  }
+  // broken by the pickaxe: sharp facets of fresh stone, paler, with no growth and no damp
+  float broke = smoothstep(0.08, 0.40, m.marks.w);
+  if (broke > 0.0) {
+    ivec3 cell = ivec3(floor(p * 11.0 + 1.4 * vec3(cn(p * 5.0), cn(p * 5.0 + 7.0), cn(p * 5.0 + 3.0))));
+    vec3 h = vec3(pcg(uvec3(cell + 4096)) >> 8u) / 16777216.0;
+    ivec3 chip = ivec3(floor(p * 31.0 + 1.2 * vec3(cn(p * 17.0), cn(p * 17.0 + 7.0), cn(p * 17.0 + 3.0))));
+    vec3 k_ = vec3(pcg(uvec3(chip + 4096)) >> 8u) / 16777216.0;
+    bump = mix(bump, (h - 0.5) * 0.9 * mid + (k_ - 0.5) * 0.7 * fine + bump * 0.3, broke);
+    float ores = clamp(ore.x + ore.y + ore.z + ore.w + cu, 0.0, 1.0);
+    // (the beds run on through it)
+    vec3 fresh = mix(vec3(0.19, 0.17, 0.135), vec3(0.34, 0.31, 0.245), layer * 0.75 + h.x * 0.25) * (0.7 + 0.6 * c) * (0.7 + 0.6 * e);
+    l.alb = mix(l.alb, fresh, broke * (1.0 - ores) * 0.8);
+    l.alb *= 1.0 + broke * (k_.z - 0.5) * 0.45 * fine;
+    l.rough = mix(l.rough, 0.95, broke * (1.0 - ores));
+  }
+
   // moss where daylight reaches: thick on what faces up
-  float day = smoothstep(11.0, 4.0, length(p - mouthAt));
-  float moss = day <= 0.02 ? 0.0 : smoothstep(0.42, 0.62, m.moss * 0.55 + day * 0.35 + 0.35 * up + 0.8 * (cn(p * 1.9 + 61.0) - 0.5) + 0.3 * (b - 0.5)) * smoothstep(-0.5, 0.2, up) * smoothstep(0.02, 0.4, day);
+  float under_ = down(p) * step(p.y, SKYY);
+  float day = max(smoothstep(8.0, 3.0, length(p - mouthAt)), under_ * 0.95) * (1.0 - broke) * (1.0 - max(green, cu));
+  float moss = day <= 0.02 ? 0.0 : smoothstep(0.58, 0.76, max(m.moss, under_) * 0.45 + day * 0.25 + 0.55 * up + 0.8 * (cn(p * 1.9 + 61.0) - 0.5) + 0.3 * (b - 0.5)) * smoothstep(0.05, 0.55, up) * smoothstep(0.02, 0.4, day);
   if (moss > 0.0) {
     float tuft = cn(p * 43.0), pad = cn(p * 14.0);
     vec3 green = mix(vec3(0.022, 0.040, 0.010), vec3(0.105, 0.135, 0.032), pad * 0.7 + tuft * 0.5 - 0.1) * (0.6 + 0.8 * e);
@@ -327,13 +419,22 @@ Look surfaceAt(vec3 p, vec3 N, vec3 V, float foot, Mix m, float root) {
   wet = max(wet, smoothstep(0.66, 0.78, cn(p * 0.9 + 41.0)) * flat_);
   float pool = headF(11) - headF(1);
   wet = max(wet, smoothstep(pool + 0.35, pool + 0.04, p.y) * step(length(p.xz - vec2(headF(12), headF(13))), headF(14)));
-  wet *= (1.0 - moss * 0.7) * (1.0 - ore.w) * (1.0 - 0.85 * smoothstep(17.0, 7.0, length(p - mouthAt)));
-  if (ore.w <= 0.0) l.spec = 0.0;
+  wet = max(wet, flow * (0.45 + 0.55 * smoothstep(0.0, -0.6, up)));
+  // puddles where the floor is level: still water lies on it, and the stone under it looks dark
+  float puddle = smoothstep(0.90, 0.97, up) * smoothstep(0.64, 0.70, cn(p * vec3(1.1, 0.4, 1.1) + 71.0) - 0.06 * (b - 0.5));
+  puddle *= 1.0 - moss;
+  wet = max(wet, puddle);
+  wet *= (1.0 - moss * 0.7) * (1.0 - ore.w) * (1.0 - 0.85 * smoothstep(17.0, 7.0, length(p - mouthAt))) * (1.0 - broke);
+  if (ore.w <= 0.0 && cu <= 0.0) l.spec = 0.0;
   l.alb *= 1.0 - 0.42 * wet * (1.0 - l.metal);
   l.alb = max(mix(vec3(dot(l.alb, vec3(0.3, 0.6, 0.1))), l.alb, 1.0 + 0.3 * wet), 0.0);
   l.rough = mix(l.rough, 0.24, wet);
   l.rough = max(l.rough, 0.45 * smoothstep(12.0, 6.0, length(p - mouthAt)) * (1.0 - ore.z));
   l.N = normalize(mix(l.N, N, wet * 0.45 * flat_));
+  l.N = normalize(mix(l.N, vec3(0.0, 1.0, 0.0), puddle * wet));
+  l.alb *= 1.0 - 0.35 * puddle * wet;
+  l.rough = mix(l.rough, 0.07, puddle * wet);
+  l.rough = mix(l.rough, max(l.rough, 0.92), broke * (1.0 - l.metal));
   l.ao *= 1.0 - 0.35 * open;
   return l;
 }
@@ -407,6 +508,9 @@ void main() {
   mouthAt = vec3(headF(4), headF(5), headF(6)) - corner;
   outDir = vec3(headF(8), headF(9), headF(10));
   mouthR = headF(7);
+  float hole = headF(15);
+  holeAt = vec2(mod(hole, 256.0), floor(hole / 256.0)) * 0.25 + 0.12;
+  holeDir = normalize(vec3(0.0, 1.0, 0.0) + pc.g.sun * 0.35 * smoothstep(0.05, 0.3, pc.g.sun.y));
   vec3 eye = pc.g.cam - corner, d = normalize(vD);
   vec3 inv = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
   vec3 t0 = -eye * inv, t1 = (CSIZE - eye) * inv, lo = min(t0, t1), hi = max(t0, t1);
@@ -498,7 +602,7 @@ void main() {
       if (pool > -1e8 && rd.y < -1e-4 && ro.y > pool) {
         float tw = (pool - ro.y) / rd.y;
         vec3 w = ro + rd * tw;
-        water = tw < tHit && length(w.xz - vec2(headF(12), headF(13))) < headF(14);
+        water = tw < tHit && length(w.xz - vec2(headF(12), headF(13))) < headF(14) && vol(w) > 0.0;
         if (water) seenT = tw;
       }
     }
@@ -508,7 +612,7 @@ void main() {
     if (!hit) {
       // out through the way in, or lost in the dark
       vec3 end = ro + rd * tEnd;
-      if (length(end - mouthAt) < mouthR * 2.6 && vol(end) > 0.0) c = outside(rd) * 1.15;
+      if (length(end - mouthAt) < mouthR * 2.6 && vol(end) > 0.0 || end.y > 23.0 && vol(end) > 0.0) c = outside(rd) * 1.15;
       else c = vec3(0.001) * unex;
     } else {
       vec3 N = dot(n, n) > 1e-12 ? normalize(n) : normalize(slope + 1e-5);
@@ -541,8 +645,9 @@ void main() {
       float beam = shaft(P, B);
       vec3 sum = vec3(0.0);
       vec3 from = P + N * 0.07;
-      // shadows of the opening, the shaft and the two torches
-      [[dont_unroll]] for (int s = 0; s < 4; s++) {
+      float roof = P.y < SKYY + 1.0 ? down(P) : 1.0;
+      // shadows of the opening, the shaft, the two torches and the hole in the roof
+      [[dont_unroll]] for (int s = 0; s < 5; s++) {
         vec3 L;
         vec3 light;
         float reach, soft;
@@ -559,6 +664,12 @@ void main() {
           reach = md + 0.5;
           soft = 9.0;
           light = day * beam * 1.1;
+        } else if (s == 4) {
+          if (roof < 0.03) continue;
+          L = holeDir;
+          reach = clamp((SKYY + 2.0 - P.y) / holeDir.y, 0.5, 12.0);
+          soft = 10.0;
+          light = day * roof * 1.5;
         } else {
           int k = s == 2 ? best0 : best1;
           if (k < 0 || (s == 3 && w1 < 0.65 * w0)) continue;
@@ -570,12 +681,12 @@ void main() {
           light = FLAME * unex * pc.g.GEAR.lamp[k].w * flicker(k) * 15.0 / (r2 + 1.1) * smoothstep(20.0, 12.0, sqrt(r2));
         }
         // what comes back off the rock round about: it reaches the faces turned away too, and more of it in a narrow place
-        if (s != 1) sum += l.alb * light * (0.25 + 0.75 * ao) * (0.05 + 0.03 * (1.0 - N.y) + (s >= 2 ? 0.06 / (0.6 + reach) : 0.0));
+        if (s != 1 && s != 4) sum += l.alb * light * (0.25 + 0.75 * ao) * (0.05 + 0.03 * (1.0 - N.y) + (s >= 2 ? 0.06 / (0.6 + reach) : 0.0));
         if (dot(l.N, L) <= 0.0 && l.spec <= 0.0) continue;
         float facing = max(dot(N, L), 0.0);
         float see = facing > 0.0 && dot(light, vec3(0.33)) * facing > 0.012 * unex ? shade(from, L, reach, soft, jit) : 0.0;
         Look as = l;
-        if (s < 2) as.rough = max(as.rough, 0.55);
+        if (s < 2 || s == 4) as.rough = max(as.rough, 0.55);
         sum += lit(as, V, L, light) * see;
       }
       // the other torches: no shadows, only the rock half way there
@@ -590,6 +701,9 @@ void main() {
       // daylight that has bounced further in, and what little an eye in the dark still makes out
       float spill = exp(-md / 8.0);
       // (the roof gets what the lit floor sends up)
+      // and what comes back off the bright patch under the hole in the roof
+      vec3 patch_ = vec3(holeAt.x, 8.5, holeAt.y) - P;
+      spill += 0.55 * exp(-length(patch_) / 5.0);
       vec3 amb = day * spill * (0.30 + 0.08 * N.y) + vec3(0.0042, 0.0046, 0.0055) * unex * (0.7 + 0.3 * N.y);
       sum += l.alb * amb * ao;
       // wet rock mirrors the bright opening
@@ -663,6 +777,20 @@ void main() {
     float mu = dot(d, B);
     air += day * sum * step_ * 0.020 * (0.6 + 1.2 * raised(0.5 + 0.5 * mu, 4.0));
   }
+  // the shaft under the hole in the roof stands in the damp air: only the part of the ray near it is walked
+  vec2 rel = holeAt - eye.xz;
+  float flat2 = max(dot(d.xz, d.xz), 1e-4), near2 = dot(rel, d.xz) / flat2, miss = length(rel - d.xz * near2);
+  if (miss < 4.5) {
+    float half_ = sqrt((20.25 - miss * miss) / flat2), t0_ = max(near2 - half_, 0.0), t1_ = min(near2 + half_, min(seenT, 34.0));
+    if (t1_ > t0_) {
+      float sum = 0.0, step_ = (t1_ - t0_) / 6.0;
+      [[dont_unroll]] for (int i = 0; i < 6; i++) {
+        vec3 p = eye + d * (t0_ + (float(i) + jit) * step_);
+        if (p.y < SKYY + 4.0) sum += down(p) * (0.5 + 1.0 * cn(p * 1.3 + vec3(0.0, -pc.g.time * 0.09, pc.g.time * 0.05)));
+      }
+      air += day * sum * step_ * 0.0030;
+    }
+  }
   // round each torch: the light the air scatters towards the eye, summed along the ray exactly
   for (int k = 0; k < int(min(pc.g.GEAR.lamps, 8u)); k++) {
     vec3 D = pc.g.GEAR.lamp[k].xyz - corner - eye;
@@ -675,6 +803,8 @@ void main() {
   if (eye.y < pool && length(eye.xz - vec2(headF(12), headF(13))) < headF(14))
     col = col * exp(-vec3(0.55, 0.17, 0.13) * min(seenT, 8.0)) + vec3(0.002, 0.01, 0.011) * unex;
 
+  // the eyes are not yet used to the dark: it opens up as they are
+  col *= 1.0 - 0.82 * headF(3);
   gl_FragDepth = 0.015 / max(seenT * dot(d, pc.g.fwd), 1e-4);
   o = vec4(display(col, gl_FragCoord.xy), water ? 0.945 : 1.0);
 }
