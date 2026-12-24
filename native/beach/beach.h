@@ -222,10 +222,10 @@ struct Beach {
   // the letters of the menu, grey levels: drawn by Windows for the size they are shown at, not a file
   void letters(const std::vector<uint8_t>& grey) {
     if (FONT.at) vkDeviceWaitIdle(vk->dev);
-    else {
-      FONT = vk->buffer(grey.size(), true);
-      fontStage = vk->buffer(grey.size(), false);
-    }
+    else FONT = vk->buffer(grey.size(), true);
+    // makeSky throws the copy away once it has been used: for letters of another size there has to be a new one
+    if (!fontStage.b) fontStage = vk->buffer(grey.size(), false);
+    stageAge = 0;
     memcpy(fontStage.map, grey.data(), grey.size());
     newLetters = true;
   }

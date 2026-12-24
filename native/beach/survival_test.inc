@@ -1077,6 +1077,19 @@ std::string testSurvival(void (*pump)()) {
       for (int i = 0; i < int(60 * seconds) && !done(); i++) run(1);
       return done();
     };
+    // the window: so many dots inside its frame
+    HWND parent = GetAncestor(hwnd, GA_ROOT);
+    RECT full, in_;
+    GetWindowRect(parent, &full);
+    auto size = [&](int w, int h) {
+      RECT o_;
+      GetWindowRect(parent, &o_);
+      GetClientRect(parent, &in_);
+      SetWindowPos(parent, nullptr, 0, 0, w + (o_.right - o_.left) - in_.right, h + (o_.bottom - o_.top) - in_.bottom,
+                   SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+      run(20);
+    };
+    size(1920, 1080);
     // the pictures of the things are made while you play
     const double t0 = now();
     until(60, [&] { return G.beach.crafting.made >= (int)G.beach.crafting.things.size(); });
@@ -1096,6 +1109,20 @@ std::string testSurvival(void (*pump)()) {
     away();
     pic(L"k0_empty");
     speed("with the screen open");
+    {  // what making the board costs: once a frame here, else only when its size or the station changes
+      double t[2];
+      for (int k = 0; k < 2; k++) {
+        vkDeviceWaitIdle(ctx.dev);
+        const double t1 = now();
+        for (int i = 0; i < 40; i++) {
+          G.beach.crafting.fresh = k == 1;
+          run(1);
+        }
+        vkDeviceWaitIdle(ctx.dev);
+        t[k] = (now() - t1) * 1000 / 40;
+      }
+      note("  making the board: %.1f ms, once (%d x %d dots)\n", t[1] - t[0], G.beach.crafting.wide, G.beach.crafting.high);
+    }
     const int rope = recipe(Sv::ROPE), knife = recipe(Sv::KNIFE);
     {
       click('r', knife);
@@ -1178,16 +1205,6 @@ std::string testSurvival(void (*pump)()) {
     away();
     pic(L"k4_only");
     click('o', 0);
-    // the wheel, over the book
-    point('r', o.hot.empty() ? 0 : [&] {
-      for (auto& h : o.hot)
-        if (h.what == 'r') return h.which;
-      return 0;
-    }());
-    ui.wheel = -2;
-    run(1);
-    note("  first row after the wheel: %d\n", o.from);
-    o.from = 0;
     press(VK_ESCAPE);
     say("Esc closes it", !menuOpen);
     press(VK_ESCAPE);
@@ -1244,11 +1261,7 @@ std::string testSurvival(void (*pump)()) {
     if (hot('r', knife)) point('r', knife);
     pic(L"k6_hint");
     // small window, then larger and smaller letters
-    HWND parent = GetAncestor(hwnd, GA_ROOT);
-    RECT full;
-    GetWindowRect(parent, &full);
-    SetWindowPos(parent, nullptr, 0, 0, 1280, 720, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    run(20);
+    size(1280, 720);
     away();
     pic(L"k7_small");
     const float size0 = set_.v[Settings::UISIZE];
@@ -1256,10 +1269,23 @@ std::string testSurvival(void (*pump)()) {
       set_.v[Settings::UISIZE] = k;
       run(8);
       pic(k > 1 ? L"k8_small140" : L"k8_small80");
+      if (k < 1) continue;
+      for (auto& q : o.hot)  // the wheel, over the book
+        if (q.what == 'r') {
+          ui.px = int((q.x + 9) * ui.scale);
+          ui.py = int((q.y + 9) * ui.scale);
+          break;
+        }
+      const int row = o.from;
+      ui.wheel = -2;
+      run(2);
+      say("the wheel turns the book", o.from > row);
+      o.from = 0;
+      away();
     }
     set_.v[Settings::UISIZE] = size0;
-    SetWindowPos(parent, nullptr, 0, 0, full.right - full.left, full.bottom - full.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    run(20);
+    size(1920, 1080);
+    say("another size of letters does no harm", menuOpen && !o.hot.empty());
     G.setMenu(false);
     go(Sv::B_FURNACE);
     G.openPage(Settings::POWERPAGE);
@@ -1313,6 +1339,8 @@ std::string testSurvival(void (*pump)()) {
     set_.v[Settings::CREATIVE] = 0;
     run(5);
     say("and your own things come back", s.have[Sv::STONE] < 900);
+    SetWindowPos(parent, nullptr, 0, 0, full.right - full.left, full.bottom - full.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    run(5);
     return log;
   }
   if (wcsstr(GetCommandLineW(), L" forge")) {
