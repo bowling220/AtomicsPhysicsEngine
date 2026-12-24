@@ -76,6 +76,12 @@ void lifeMouth(vec3 p, float seed, float pose) {
   vec4 S = mouthSize(form);
   float ow = S.x, oh = S.y, H = S.z, W = S.w;
   float g = -slope * p.z;  // the ground here
+  // well clear of all of it: nothing more to ask
+  float clear_ = max(max(p.y - (max(H, oh + 1.25) + 0.45), abs(p.x) - (ow + 4.9)), max(p.z - 5.0, -6.9 - p.z));
+  if (clear_ > 0.3) {
+    lifeAdd(clear_ * 0.70, LIFE_CLIFF, p);
+    return;
+  }
   // ---- the rock that stands out of the hill. The two flanks are one, mirrored and made unlike
   bool left = p.x < 0.0;
   vec3 r0 = lifeRand(seed, 50), r1 = lifeRand(seed, left ? 51 : 52);
@@ -100,37 +106,40 @@ void lifeMouth(vec3 p, float seed, float pose) {
                            vec3(2.0 + 0.5 * r1.y, 0.85 + 0.75 * r1.x, 2.3)), 0.7);
   d = mouthSmin(d, lifeEgg(p - vec3(1.2 * (r0.y - 0.5), slope * 4.0 + 0.15, -4.0), vec3(3.6, 1.25 + 0.8 * r0.z, 2.6)), 0.8);
   // ---- beds, joints and breaks: only near the rock, for they cost
-  if (d < 0.55) {
+  if (d < 0.30) {
     float bed = mouthBed(p, seed), lay = floor(bed), fr = bed - lay;
     float hard = fract(lay * 0.618 + seed * 0.137);
-    float edge = smoothstep(0.0, 0.26, fr) * smoothstep(1.0, 0.72, fr);
-    d -= (hard - 0.42) * 0.34 * edge;
-    d += 0.04 * smoothstep(0.14, 0.0, min(fr, 1.0 - fr));
+    float edge = smoothstep(0.0, 0.36, fr) * smoothstep(1.0, 0.64, fr);
+    d -= (hard - 0.42) * 0.24 * edge;
+    d += 0.022 * smoothstep(0.18, 0.0, min(fr, 1.0 - fr));
     float a = n3(p * 1.9 + seed);
     float u = p.x * 0.80 + p.z * 0.50 + 0.35 * a + hard * 3.0;
     float joint = abs(fract(u) - 0.5);
     // each block between two joints stands a little in or out; at the partings all come together again
-    d += (0.11 * smoothstep(0.15, 0.0, joint) -
-          0.15 * (fract(floor(u + 0.5) * 0.73 + lay * 0.41) - 0.5) * smoothstep(0.0, 0.20, joint)) * edge;
-    d += 0.14 * (a - 0.5);
-    if (d < 0.14) {
-      d += 0.075 * (0.5 - abs(n3(p * 5.3) - 0.5) * 2.0);
-      if (px < 0.010) d += 0.024 * (n3(p * 17.0) - 0.5);
-      if (px < 0.004) d += 0.007 * (n3(p * 51.0) - 0.5);
+    d += (0.065 * smoothstep(0.18, 0.0, joint) -
+          0.10 * (fract(floor(u + 0.5) * 0.73 + lay * 0.41) - 0.5) * smoothstep(0.0, 0.25, joint)) * edge;
+    d += 0.10 * (a - 0.5);
+    // (finer breaks only from near by; farther off they are shading alone, mouthLook)
+    if (d < 0.09 && px < 0.008) {
+      d += 0.032 * (0.5 - abs(n3(p * 5.3) - 0.5) * 2.0);
+      if (px < 0.004) d += 0.008 * (n3(p * 17.0) - 0.5);
     }
-  } else d -= 0.30;
+  } else d -= 0.19;  // no relief reaches farther than this
   // ---- earth and rubble banked against it, sunk into the ground at the edge
   float fall = length(vec2(p.x * 0.74, p.z + 0.9));
   float bank = (p.y - g - 0.62) * 0.7;
-  if (bank < 0.15) {
+  if (bank < 0.15 && fall < 6.3) {
     float high = 0.95 * smoothstep(6.0, 2.8, fall) - 0.62 - 0.45 * max(fall - 4.2, 0.0);
     high -= 0.40 * smoothstep(ow + 0.7, ow - 0.6, abs(p.x)) * smoothstep(-1.2, 0.2, p.z);
     high += 0.30 * (n3(vec3(p.xz * 1.7, seed)) - 0.5) + 0.20 * max(n3(vec3(p.xz * 4.1, 3.0)) - 0.45, 0.0);
     d = mouthSmin(d, max(max((p.y - g - high) * 0.7, g - 1.1 - p.y), fall - 6.0), 0.18);
-  } else d = min(d, bank);
+  } else d = min(d, max(max(bank, fall - 6.0), 0.1));
   // below the ground, where the passage runs
-  float front = form == 2 ? 3.6 : 0.5 + 1.1 * (n3(vec3(p.x * 1.7, seed, 0.5)) - 0.5), lid = form == 2 ? -0.10 : -0.03;
-  d = min(d, max(max(abs(p.x) - (ow + 0.5), p.y - (min(g, 0.0) + lid)), max(max(p.z - front, -3.6 - p.z), -2.3 - p.y)));
+  float lid = form == 2 ? -0.10 : -0.03, under = max(max(abs(p.x) - (ow + 0.5), p.y - (min(g, 0.0) + lid)), max(-3.6 - p.z, -2.3 - p.y));
+  if (under < d) {
+    float front = form == 2 ? 3.6 : 0.5 + 1.1 * (n3(vec3(p.x * 1.7, seed, 0.5)) - 0.5);
+    d = min(d, max(under, p.z - front));
+  }
   // ---- what has broken off and lies before it: three blocks to a side
   if (p.y < g + 1.5 && p.z > -1.0 && abs(p.x) > ow * 0.72 - 0.7) {
     float side = left ? -1.0 : 1.0;
@@ -147,7 +156,8 @@ void lifeMouth(vec3 p, float seed, float pose) {
     if (fallen < 0.1 && px < 0.012) fallen += 0.05 * (n3(p * 7.0) - 0.5) + 0.015 * (n3(p * 23.0) - 0.5);
     // (the other side's blocks are beyond the middle)
     d = min(d, min(fallen, abs(p.x) + ow * 0.72 - 0.7));
-  }
+  } else
+    d = min(d, max(max(p.y - g - 1.0, max(-0.75 - p.z, ow * 0.72 - 0.6 - abs(p.x))), 0.12));
   // ---- scree: stones of all sizes strewn before it, one to a square, thinner the farther out
   float over = p.y - g;
   if (over < 0.45 && px < 0.035) {
@@ -168,9 +178,11 @@ void lifeMouth(vec3 p, float seed, float pose) {
   } else if (over >= 0.45)
     d = min(d, over - 0.37);
   // ---- the way in
-  float hole = mouthHole(p, seed, form, slope);
-  if (hole < 0.4) hole += 0.34 * (n3(p * 1.7 + 5.0) - 0.5);
-  d = max(d, -hole);
+  if (abs(p.x) < ow + 2.5 && p.y < oh + 1.0 && p.z < 4.5) {  // (only there is any of the passage)
+    float hole = mouthHole(p, seed, form, slope);
+    if (hole < 0.3 && hole > -0.5) hole += 0.28 * (n3(p * 1.7 + 5.0) - 0.5);
+    d = max(d, -hole);
+  }
   lifeAdd(d * 0.70, LIFE_CLIFF, p);
   if (px < 0.022 && p.y > oh - 1.6 && p.y < oh + 0.6 && abs(p.z - (jut - 0.67)) < 0.5 && abs(p.x) < ow + 0.4)
     lifeAdd(mouthRoots(p, S, seed, jut - 0.45), LIFE_CHAR, vec3(p.y, p.x, p.z));
@@ -225,6 +237,12 @@ void mouthLook(vec3 p, vec3 n, float seed, float pose, float foot, inout GearLoo
   col = mix(col, vec3(0.30, 0.22, 0.06), 0.3 * smoothstep(0.72, 0.82, n3(w * 9.0 + 41.0)) * fine);
   g.alb = col;
   g.rough = 0.86;
+  if (foot < 0.03) {  // small breaks, as shading (asked once, where the ray met the rock)
+    vec3 q = w * 5.3, k_ = q + 0.0;
+    float here = abs(n3(q) - 0.5);
+    vec3 grad = vec3(abs(n3(k_ + vec3(0.2, 0, 0)) - 0.5), abs(n3(k_ + vec3(0, 0.2, 0)) - 0.5), abs(n3(k_ + vec3(0, 0, 0.2)) - 0.5)) - here;
+    g.bump = (grad - n * dot(grad, n)) * 2.2;
+  }
   // earth and pale stones at its foot
   float low = smoothstep(0.55, 0.15, p.y + slope * p.z + 0.25 * (a - 0.5));
   float stone = smoothstep(0.55, 0.66, n3(w * 11.0));

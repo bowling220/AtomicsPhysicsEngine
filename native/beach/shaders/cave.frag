@@ -344,16 +344,17 @@ Look surfaceAt(vec3 p, vec3 N, vec3 V, float foot, Mix m, float root) {
   float run_ = smoothstep(0.32, 0.68, cn(p * vec3(9.0, 0.8, 9.0) + 5.0));
   float green = smoothstep(0.08, 0.5, m.marks.x) * patchy, rust = smoothstep(0.08, 0.6, m.marks.y) * (0.25 + 0.75 * run_);
   if (green > 0.0)
-    l.alb = mix(l.alb, mix(vec3(0.025, 0.105, 0.065), vec3(0.090, 0.225, 0.140), c) * (0.6 + 0.8 * e), green * 0.7);
+    l.alb = mix(l.alb, mix(vec3(0.025, 0.105, 0.065), vec3(0.090, 0.225, 0.140), c) * (0.6 + 0.8 * e), green * 0.88);
   if (rust > 0.0) l.alb = mix(l.alb, mix(vec3(0.085, 0.032, 0.012), vec3(0.19, 0.085, 0.028), a) * (0.6 + 0.8 * c), rust * 0.7);
   // copper: a green crust, blue where it is thickest, and the red metal where the crust has broken
-  float cu = smoothstep(0.28, 0.55, m.copper + (a - 0.5) * 0.45 * step(0.02, m.copper));
+  float cu = smoothstep(0.10, 0.36, m.copper + (a - 0.5) * 0.40 * step(0.02, m.copper));
   if (cu > 0.0) {
     float crust = cn(p * 12.0 + 21.0), blue = smoothstep(0.72, 0.84, cn(p * 4.3 + 47.0));
-    vec3 col = mix(vec3(0.006, 0.085, 0.052), vec3(0.050, 0.235, 0.150), crust) * (0.6 + 0.8 * c);
+    vec3 col = mix(vec3(0.016, 0.100, 0.060), vec3(0.085, 0.250, 0.150), crust) * (0.6 + 0.8 * c);
     col = mix(col, vec3(0.022, 0.050, 0.105), blue * 0.7);
     // the crust is thin at its edge: the stone shows through it
-    col = mix(l.alb, col, 0.65 + 0.33 * smoothstep(0.35, 0.65, crust));
+    // broken into crumbs, the stone between them
+    col = mix(l.alb, col, 0.55 + 0.43 * smoothstep(0.38, 0.55, 0.6 * cn(p * 27.0) + 0.4 * crust));
     float knob = cn(p * 11.0 + 91.0), native = smoothstep(0.60, 0.66, knob);
     col = mix(col, vec3(0.55, 0.210, 0.075) * (0.7 + 0.6 * e), native);
     vec3 slope_ = vec3(cn(p * 11.0 + vec3(91.25, 91.0, 91.0)), cn(p * 11.0 + vec3(91.0, 91.25, 91.0)), cn(p * 11.0 + vec3(91.0, 91.0, 91.25))) - knob;
@@ -383,14 +384,16 @@ Look surfaceAt(vec3 p, vec3 N, vec3 V, float foot, Mix m, float root) {
   if (broke > 0.0) {
     ivec3 cell = ivec3(floor(p * 11.0 + 1.4 * vec3(cn(p * 5.0), cn(p * 5.0 + 7.0), cn(p * 5.0 + 3.0))));
     vec3 h = vec3(pcg(uvec3(cell + 4096)) >> 8u) / 16777216.0;
-    ivec3 chip = ivec3(floor(p * 31.0 + 1.2 * vec3(cn(p * 17.0), cn(p * 17.0 + 7.0), cn(p * 17.0 + 3.0))));
+    // (the lattice lies askew, and is bent only a little: straight sharp edges)
+    vec3 askew = vec3(dot(p, vec3(0.80, 0.48, 0.36)), dot(p, vec3(-0.60, 0.64, 0.48)), dot(p, vec3(0.0, -0.60, 0.80)));
+    ivec3 chip = ivec3(floor(askew * 24.0 + 0.5 * vec3(cn(p * 17.0), cn(p * 17.0 + 7.0), cn(p * 17.0 + 3.0))));
     vec3 k_ = vec3(pcg(uvec3(chip + 4096)) >> 8u) / 16777216.0;
-    bump = mix(bump, (h - 0.5) * 0.9 * mid + (k_ - 0.5) * 0.7 * fine + bump * 0.3, broke);
+    bump = mix(bump, (h - 0.5) * 0.8 * mid + (k_ - 0.5) * 1.5 * fine + bump * 0.2, broke);
     float ores = clamp(ore.x + ore.y + ore.z + ore.w + cu, 0.0, 1.0);
     // (the beds run on through it)
     vec3 fresh = mix(vec3(0.19, 0.17, 0.135), vec3(0.34, 0.31, 0.245), layer * 0.75 + h.x * 0.25) * (0.7 + 0.6 * c) * (0.7 + 0.6 * e);
     l.alb = mix(l.alb, fresh, broke * (1.0 - ores) * 0.8);
-    l.alb *= 1.0 + broke * (k_.z - 0.5) * 0.45 * fine;
+    l.alb *= 1.0 + broke * (k_.z - 0.5) * 0.75 * fine;
     l.rough = mix(l.rough, 0.95, broke * (1.0 - ores));
   }
 

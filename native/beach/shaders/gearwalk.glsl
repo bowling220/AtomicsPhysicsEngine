@@ -65,7 +65,7 @@ void main() {
   bool mouth = false;
 #if FAMILY == 0
   mouth = kind == LIFE_MOUTH;
-  if (mouth) thin = 1.0, steps = min(steps, 48);
+  if (mouth) thin = 1.0, steps = min(steps, 56);
 #endif
   float reach = min(1.0, 2.0 * length(h));  // how far round a place its openness is asked
 
@@ -94,12 +94,15 @@ void main() {
     float far = kindDist(kind, q, is.seed, is.pose);
     if (phase == WALK) {
       bool close = far < 0.0002 + thin * px;
+      // a step that went into the outcrop is taken back, else a thin fold is met from inside and looks like a black slit
+      bool deep_ = mouth && far < -px && k < steps - 1;
       k++;
-      if (!close && k < steps) {
-        t += far * (mouth ? 1.25 : STRIDE);  // (the outcrop's formula says less than it could)
+      if ((!close || deep_) && k < steps) {
+        t += far * (mouth ? (deep_ ? 0.7 : 1.0) : STRIDE);  // (the outcrop's formula says less than it could)
         if (t >= end) phase = DONE;
       } else {
-        if (close || far < 0.002 + 2.0 * px) {
+        // (out of steps along the outcrop: what is so near is taken for met, never seen through)
+        if (close || far < (mouth ? 0.12 : 0.002 + 2.0 * px)) {
           hit = true;
           x = q;
           e = max(0.0004, 0.6 * px);
