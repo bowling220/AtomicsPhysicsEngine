@@ -12,9 +12,12 @@ layout(location = 0) out vec4 o;
 layout(depth_less) out float gl_FragDepth;  // see gear.vert
 
 #ifdef GEAR_SHADE
-const int SHADOW_STEPS = 8;  // animals are long formulas, and their own shadow is broad
+// animals are long formulas: their own shadow is broad, and their distances are good enough for longer steps
+const int SHADOW_STEPS = 6, NEAR_STEPS = 56;
+const float STRIDE = 0.94;
 #else
-const int SHADOW_STEPS = 14;
+const int SHADOW_STEPS = 14, NEAR_STEPS = 72;
+const float STRIDE = 0.8;
 #endif
 const int WALK = 0, SLOPE = 1, SHADOW = 2, OPEN = 3, AGAIN = 4, DONE = 5;
 
@@ -55,7 +58,7 @@ void main() {
   float away = distance(base, pc.g.cam);
   bool near_ = away < 25.0, shady = away < 14.0 && !kindThin(kind), flat_ = away > 60.0;
   // thin stems in a wide box: fewer steps, and a stem may be taken for hit from a pixel off
-  int steps = !near_ ? 32 : away > 12.0 && !kindThin(kind) ? 48 : kindThin(kind) ? 48 : 72;
+  int steps = !near_ ? 32 : away > 12.0 && !kindThin(kind) ? 48 : kindThin(kind) ? 48 : NEAR_STEPS;
   float thin = kindThin(kind) ? 1.1 : 0.5;
   float reach = min(1.0, 2.0 * length(h));  // how far round a place its openness is asked
 
@@ -78,7 +81,7 @@ void main() {
       bool close = far < 0.0002 + thin * px;
       k++;
       if (!close && k < steps) {
-        t += far * 0.8;
+        t += far * STRIDE;
         if (t >= end) phase = DONE;
       } else {
         if (close || far < 0.002 + 2.0 * px) {
